@@ -15,12 +15,14 @@
 import { STARTERS } from '../../data/team';
 import { SIM } from '../config';
 import { rollDistance, rollStopTime } from '../ballphysics';
+import { tiredFactor } from '../body';
 import type { Rng } from '../rng';
 import { turnRate, wrapPi, type Player, type SimInput } from '../world';
 import {
   aimFrom,
   chanceWithin,
   errorSigma,
+  computerShootScale,
   launchSpeeds,
   longLanding,
   planLong,
@@ -107,7 +109,7 @@ export function buildCtx(m: AiMatch, t: TeamBrain, slot: number): Ctx {
     slot,
     index,
     me,
-    body: { x: me.x, y: me.y, heading: me.heading, speed: me.speed, strongFoot: me.strongFoot },
+    body: { x: me.x, y: me.y, heading: me.heading, speed: me.speed, strongFoot: me.strongFoot, shotMax: w.bodyOf(me).shotMax },
     dir: m.attackDir[t.team] as number,
     opps,
     near,
@@ -307,7 +309,7 @@ function evalShot(ctx: Ctx, rng: Rng): Action | null {
     sprint: rel.sprint,
     stamina: me.stamina,
     range: plan.distance,
-  });
+  }) * computerShootScale(plan.distance);
   // the chance the error leaves the ball between the posts: the angles to the two posts, from where the ball leaves
   const post = SIM.goal.width / 2 - SIM.goal.post;
   const aim = Math.atan2(aimY - plan.oy, goalX - plan.ox);
@@ -629,7 +631,7 @@ const BUTTON = { pass: 'pass', shoot: 'shoot', long: 'long', through: 'through' 
 
 /** Where the ball should be sent now, with the receiver's current position, as a unit direction and where it leaves from. */
 function aimNow(m: AiMatch, me: Player, a: KickAct): { dx: number; dy: number } {
-  const body: Body = { x: me.x, y: me.y, heading: me.heading, speed: me.speed, strongFoot: me.strongFoot };
+  const body: Body = { x: me.x, y: me.y, heading: me.heading, speed: me.speed, strongFoot: me.strongFoot, shotMax: m.world.bodyOf(me).shotMax };
   const w = m.world;
   let tx = a.tx;
   let ty = a.ty;
@@ -687,7 +689,7 @@ export function applyBall(m: AiMatch, t: TeamBrain, slot: number, index: number,
           sprint: sprintShare(me),
           stamina: me.stamina,
           range: Math.hypot(act.tx - me.x, act.ty - me.y),
-        });
+        }) * (act.kind === 'shoot' ? computerShootScale(Math.hypot(act.tx - me.x, act.ty - me.y)) : 1);
         const dir = rotate(aim.dx, aim.dy, sampleError(rng, sigma));
         out.x = dir.x * 0.15;
         out.y = dir.y * 0.15;
@@ -889,8 +891,10 @@ export function interceptPoint(m: AiMatch, me: Player): { x: number; y: number; 
   const uy = v0 > 1e-6 ? b.vy / v0 : 0;
   const air = b.z > r + 0.05 || b.vz > 0.5;
   const tLand = air ? (b.vz + Math.sqrt(Math.max(0, b.vz * b.vz + 2 * g * (b.z - r)))) / g : 0;
-  const accel = SIM.player.accel;
-  const top = SIM.player.sprintSpeed;
+  // his own body (`body.ts`): a slow or a tired man cannot meet the balls a quick one can, and the receiver's real speed is what decides where the ball is met
+  const body = m.world.bodyOf(me);
+  const accel = body.accel;
+  const top = body.top * tiredFactor(me.stamina, me.exhausted);
   // the seconds to cover `d` metres from a running start of `v0` m/s towards it (accelerating to the top speed): a player already
   // running at the ball is not counted from a standstill, which put him a step behind every ball he could in fact have met
   const reachTime = (d: number, v0: number) => {

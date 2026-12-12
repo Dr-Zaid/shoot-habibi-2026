@@ -5,16 +5,19 @@ import { playBalanced, type BalanceReport } from '../tools/balance-lib';
 
 /**
  * Milestone 3, step 5: the fast version of the balance run, part of `verify`. Five whole computer-against-computer matches
- * with 3-minute halves and fixed seeds, the full game (the default `Match`): nothing crashes, the ball never sticks for 10 s of
+ * with 5-minute halves and fixed seeds, the full game (the default `Match`): nothing crashes, the ball never sticks for 10 s of
  * live play, every match ends at full time, and the same seed twice gives the same match. (`npm run balance` is the 200-match,
  * 5-minute-half version, with the numbers.)
  */
 const SEEDS = [1, 2, 3, 4, 5];
-const STEPS = 2 * 3 * 60 * 60; // two halves of 3 minutes at 60 steps a second
+// Five-minute halves, not three: the bar "more than 300 shape samples a match" sat inside the spread of 3-minute matches (268 to 338 after the restarts
+// cut open play, 356 to 420 later: it flipped with any change to the computer); a 5-minute match gives 630 to 720 for the same bar.
+const HALF_MINUTES = 5;
+const STEPS = 2 * HALF_MINUTES * 60 * 60; // two halves at 60 steps a second
 
 const reports: BalanceReport[] = [];
 const results = () => {
-  if (reports.length === 0) for (const seed of SEEDS) reports.push(playBalanced(seed, { halfMinutes: 3 }));
+  if (reports.length === 0) for (const seed of SEEDS) reports.push(playBalanced(seed, { halfMinutes: HALF_MINUTES }));
   return reports;
 };
 
@@ -44,10 +47,10 @@ describe('five short matches with the full game', () => {
   }, 120_000);
 
   it('the same seed twice gives the same report and the same final snapshot', () => {
-    const again = playBalanced(3, { halfMinutes: 3 });
+    const again = playBalanced(3, { halfMinutes: HALF_MINUTES });
     expect(JSON.stringify(again)).toBe(JSON.stringify(results()[2]));
     const play = () => {
-      const m = new Match(HOME_TEST, AWAY_TEST, { seed: 3, halfMinutes: 3 });
+      const m = new Match(HOME_TEST, AWAY_TEST, { seed: 3, halfMinutes: HALF_MINUTES });
       while (!m.finished) m.step();
       return JSON.stringify(m.snapshot());
     };

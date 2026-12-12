@@ -328,6 +328,14 @@ export class TeamBrain {
       this.helper = this.cover;
       this.cover = this.nearest(w, owner.x, owner.y, this.presser, -1, human, penalty, this.helper);
     }
+    // the states follow the roles at once: the man who has just lost the press or the cover is no longer in it, and the man who takes it
+    // is in it, not up to a decision tick later (a tenth of a second in which two men were seen covering and nobody pressing)
+    for (let s = 1; s < STARTERS; s++) {
+      const pb = this.players[s] as PlayerBrain;
+      if (s === this.presser || s === this.helper) pb.state = 'press';
+      else if (s === this.cover) pb.state = 'cover';
+      else if (pb.state === 'press' || pb.state === 'cover') pb.state = 'hold';
+    }
     const oppBase = (1 - this.team) * STARTERS;
     for (let s = 1; s < STARTERS; s++) {
       if (s === this.presser || s === this.cover || s === this.helper || !this.eligible(s, human)) continue;

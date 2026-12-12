@@ -69,6 +69,10 @@ export const AI = {
     apartPenalty: 1.5,
     stickRadius: 3,
     stickBonus: 0.3,
+    /** A role leaves the place it stood in a moment ago (if that place is still at least `minDistance` from the carrier) only for one that scores this much more: no turning round half way. */
+    holdMargin: 0.3,
+    /** A supporter whose run to his spot would pass within this many m of the carrier goes round him instead (a point on a circle 15 % wider). */
+    avoid: 9,
     /** The cost of taking a spot is the distance he runs, plus this share of the distance from his own place in the shape; the player who had the role last time gets `roleBonus` m off. */
     shapeShare: 0.7,
     /** The ten outfield players stay at least the team's width less `widthSlack` m wide: each metre short adds `widthCost` m to the cost of an assignment. */
@@ -244,8 +248,12 @@ export const AI = {
   error: {
     pass: { best: 0.5, spread: 4 },
     shoot: { best: 0.6, spread: 3 },
+    /** The computer's shots only (a person's shot keeps the plain error): their spread is multiplied by up to this (see `computerShootScale`), in what he expects of a shot and in the shot itself. Merge reconciliation (2026-12-12): 1 before (shots on target 48.3 % with the merged support play and ratings; 3.5 over 5 m gives 42.4 %); see docs/plans/balance-m4.md tuning log. */
+    computerShoot: 3.5,
+    /** ... rising from 1 at `shootFree` m to the full factor this many metres further out (a shot from 11 m is as accurate as ever: 90 % into an empty goal). */
+    computerRamp: 5,
     /** A lofted ball is harder to place. */
-    longFactor: 1.5,
+    longFactor: 1.25, // merge reconciliation (2026-12-12): was 1.5 (with longControl 1.0 the lofted balls to a teammate go from 0.5 to 1.6 a match)
     /** Kick direction against where he faces: 0 degrees adds nothing, 90 degrees adds this much, 180 degrees twice as much. */
     bodyAt90: 0.6,
     /** Power 0 to 1: a full-power pass adds `passPower`, a full-power shot adds `shootPower` (too much power spoils the aim). */
@@ -306,7 +314,7 @@ export const AI = {
     scrumSeconds: 4,
     /** Value of a goal and of a missed shot, in the same units as the value of a place on the pitch (0 own goal line, about 0.9 the edge of their box). */
     goalValue: 16, // teammates-with-purpose fix: was 8 (support play and a firmer pass assist put the shots on target at 54 %; 16 brings them back to 47.9 %, docs/plans/balance-m4.md tuning log). Milestone 4, step 2: was 5; the restarts take time out of live play (shots fell from 17.0 to 13.5 a match), so the carrier shoots a little more readily (docs/plans/balance-m4.md, tuning log)
-    missValue: -0.1,
+    missValue: -0.5, // merge reconciliation: was -0.1 (a bad shot costs more, so fewer are taken: 21.1 to 19.2 a match)
     /** Shots are only considered from within this range (m) of the goal line. */
     shootRange: 30,
     /** A shot aims this far inside the post (m). */
@@ -335,7 +343,7 @@ export const AI = {
     openRange: 8,
     openPenalty: 0.25,
     /** A lofted ball is taken cleanly this often (it bounces), and a clearance reaches a teammate or safe space this often. */
-    longControl: 0.95,
+    longControl: 1.0, // merge reconciliation: was 0.95
     clearKeep: 0.4,
     /** A clearance is only considered with an opponent this close (m), and only in his own part of the pitch: further back than this share of the half-length from the middle. */
     clearRadius: 2.2,

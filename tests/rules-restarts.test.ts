@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AWAY_TEST, HOME_TEST } from '../src/data/teams';
+import { bodyOf } from '../src/sim/body';
 import { SIM } from '../src/sim/config';
 import { Match, type MatchOptions } from '../src/sim/match';
 import { RESTART, inPenaltyArea, type RestartKind, type SetPiece } from '../src/sim/rules/restarts';
@@ -103,7 +104,8 @@ function attack(m: Match, team: 0 | 1, side: -1 | 1): void {
 }
 
 /** The most a player can move in a step by his own legs: a sprint step (8.5 m/s at 60 steps a second), and a hair for rounding. */
-const MAX_LEG_STEP = SIM.player.sprintSpeed * SIM.dt + 0.01;
+// ratings (2026-12-12): each player's own top speed, not one speed for all
+const MAX_LEG_STEP = Math.max(...[...HOME_TEST.players, ...AWAY_TEST.players].map((p) => bodyOf(p.ratings).top)) * SIM.dt + 0.01;
 
 const teamOfIdx = (i: number) => (i < 11 ? 0 : 1);
 const distTo = (p: { x: number; y: number }, x: number, y: number) => Math.hypot(p.x - x, p.y - y);

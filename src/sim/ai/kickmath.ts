@@ -46,8 +46,8 @@ export function stepsForPower(kind: KickKind, power: number): number {
   return clamp(Math.round(clamp(power, 0, 1) * HOLD_STEPS[kind]), 1, HOLD_STEPS[kind]);
 }
 
-/** Horizontal and vertical launch speed (m/s) of a kick at this power: exactly what `World.launch` does. */
-export function launchSpeeds(kind: KickKind, power: number): { h: number; vz: number } {
+/** Horizontal and vertical launch speed (m/s) of a kick at this power: exactly what `World.launch` does. `shotMax` is the kicker's own fastest shot (`body.ts`, from his shot power): a weak shooter's full hold is slower than a strong one's. */
+export function launchSpeeds(kind: KickKind, power: number, shotMax: number = K.shootMax): { h: number; vz: number } {
   const pw = clamp(power, 0, 1);
   switch (kind) {
     case 'pass':
@@ -55,7 +55,7 @@ export function launchSpeeds(kind: KickKind, power: number): { h: number; vz: nu
     case 'through':
       return { h: lerp(K.passMin, K.passMax, pw) * K.throughFactor, vz: 0 };
     case 'shoot': {
-      const v = lerp(K.shootMin, K.shootMax, pw);
+      const v = lerp(K.shootMin, shotMax, pw);
       return { h: v, vz: v * lerp(K.shootLiftMin, K.shootLiftMax, pw) };
     }
     case 'long': {
@@ -125,6 +125,8 @@ export interface Body {
   heading: number;
   speed: number;
   strongFoot: 'left' | 'right';
+  /** His own fastest shot (m/s), from his ratings (`body.ts`); the world launches with it, so the shot maths must too (absent: the 75 value). */
+  shotMax?: number;
 }
 
 /**
@@ -249,11 +251,11 @@ interface Track {
   land: number;
 }
 const tracks = new Map<string, Track>();
-function trackOf(kind: 'shoot' | 'long', steps: number): Track {
-  const key = `${kind}${steps}`;
+function trackOf(kind: 'shoot' | 'long', steps: number, shotMax: number = K.shootMax): Track {
+  const key = kind === 'shoot' ? `${kind}${steps}@${shotMax}` : `${kind}${steps}`;
   let tr = tracks.get(key);
   if (!tr) {
-    const { h, vz } = launchSpeeds(kind, powerOfSteps(kind, steps));
+    const { h, vz } = launchSpeeds(kind, powerOfSteps(kind, steps), shotMax);
     const seconds = kind === 'shoot' ? 3 : 5;
     const n = Math.round(seconds / DT);
     const d = new Float64Array(n + 1);
@@ -420,7 +422,7 @@ export function planShot(p: Body, goalX: number, aimY: number, maxSteps: number 
   let zAt = 0;
   let tAt = 0;
   for (let n = maxSteps; n >= 6; n -= 2) {
-    const at = trackAt(trackOf('shoot', n), dLine);
+    const at = trackAt(trackOf('shoot', n, p.shotMax ?? K.shootMax), dLine);
     if (!at) continue; // never got there
     const { z, t } = at;
     if (z >= zMin && z <= zMax) {
@@ -439,7 +441,7 @@ export function planShot(p: Body, goalX: number, aimY: number, maxSteps: number 
   plan.feasible = chosen >= 0;
   plan.steps = steps;
   plan.power = powerOfSteps('shoot', steps);
-  plan.speed = launchSpeeds('shoot', plan.power).h;
+  plan.speed = launchSpeeds('shoot', plan.power, p.shotMax ?? K.shootMax).h;
   plan.ox = a.ox;
   plan.oy = a.oy;
   plan.dx = a.dx;
@@ -513,6 +515,16 @@ export function rotate(dx: number, dy: number, angle: number): { x: number; y: n
 }
 
 /** How far a kick direction is on the side of his weaker foot (0 on the strong side or straight, 1 for 90 degrees or more out to the weak side). */
+/**
+ * How much wilder a COMPUTER player's shot is than the plain error model says (a person's shot keeps the plain one): 1 up to `shootFree`
+ * metres, rising to `computerShoot` over the next `computerRamp` metres, so a tap-in stays a tap-in and the speculative long ones are the
+ * ones that miss.
+ */
+export function computerShootScale(range: number): number {
+  const E = AI.error;
+  return 1 + (E.computerShoot - 1) * clamp((range - E.shootFree) / E.computerRamp, 0, 1);
+}
+
 export function weakShare(p: { heading: number; strongFoot: 'left' | 'right' }, dx: number, dy: number): number {
   const rel = wrapPi(Math.atan2(dy, dx) - p.heading); // + is to his left
   const toWeak = p.strongFoot === 'right' ? rel : -rel;

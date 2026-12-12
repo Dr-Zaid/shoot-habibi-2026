@@ -6,6 +6,8 @@ Read [../../CLAUDE.md](../../CLAUDE.md) first, in full. Its section "The line th
 
 ## How to work with the main build
 
+- **Model (Zaid, 2026-12-12):** GPT-6.3 Astra at high reasoning effort, and no other model: `codex exec -m gpt-6.3-astra -c model_reasoning_effort="high" …`.
+
 - **Work in your own git worktree and branch**, never in the main folder (another agent builds there):
   `git worktree add ../shoot-habibi-graphics -b graphics/m6 main` then work in `../shoot-habibi-graphics`. Link the dependencies: `ln -s "<main folder>/node_modules" node_modules`.
 - **Your area:** `src/render/` (except the files below), new files under `src/render/stadium/`, `src/ui/` (new), `public/assets/` (each asset with a licence note beside it), `index.html` styling, `tools/shots.mjs`.

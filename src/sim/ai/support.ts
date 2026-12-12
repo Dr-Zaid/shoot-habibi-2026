@@ -64,6 +64,35 @@ function nearestOpp(opps: readonly Opp[], x: number, y: number): number {
   return d;
 }
 
+/**
+ * The way to a spot when the straight run would pass within `S.avoid` m of the carrier: a point on that circle round him, on the side the
+ * run is already bending towards, else null (the run is clear, or he is already inside the circle and just leaves).
+ */
+function detour(owner: Player, me: Player, tx: number, ty: number): { x: number; y: number } | null {
+  const dx = tx - me.x;
+  const dy = ty - me.y;
+  const len2 = dx * dx + dy * dy;
+  if (len2 < 1e-6) return null;
+  const u = clamp(((owner.x - me.x) * dx + (owner.y - me.y) * dy) / len2, 0, 1);
+  const px = me.x + dx * u;
+  const py = me.y + dy * u;
+  const gap = Math.hypot(px - owner.x, py - owner.y);
+  const own = Math.hypot(me.x - owner.x, me.y - owner.y);
+  if (gap >= S.avoid || own < S.avoid * 0.9) return null;
+  // the side of the carrier the closest point is on (straight through him: the side his body is turned away from the run)
+  let sx = px - owner.x;
+  let sy = py - owner.y;
+  let sl = Math.hypot(sx, sy);
+  if (sl < 0.5) {
+    const L = Math.sqrt(len2);
+    sx = -dy / L;
+    sy = dx / L;
+    sl = 1;
+  }
+  const r = S.avoid * 1.15;
+  return { x: owner.x + (sx / sl) * r, y: owner.y + (sy / sl) * r };
+}
+
 const ROLES: readonly SupportRole[] = ['ahead', 'square', 'back'];
 
 /**
@@ -110,6 +139,19 @@ export function planSupport(t: TeamBrain, m: AiMatch, owner: Player, human: Huma
     const role = ROLES[k] as SupportRole;
     const win = S.roles[role];
     let best: Cand | null = null;
+    // the worth of a spot for this role (without the liking for where the role stood a moment ago)
+    const worth = (x: number, y: number): number => {
+      const d = Math.hypot(x - owner.x, y - owner.y);
+      const lane = clamp((clearance(opps, owner.x, owner.y, x, y, 2.5) - S.laneBad) / (S.laneGood - S.laneBad), 0, 1);
+      const free = clamp((nearestOpp(opps, x, y) - S.markBad) / (S.markGood - S.markBad), 0, 1);
+      let score = S.laneWeight * lane + S.freeWeight * free - Math.abs(d - win.ideal) * S.rangeWeight;
+      if (role === 'ahead') score += S.progressWeight * valueAt(x, dir);
+      score += S.wideWeight * (Math.abs(y) / vLim);
+      // far enough from the spots already taken
+      for (const o of spots) if (Math.hypot(o.x - x, o.y - y) < S.apart) score -= S.apartPenalty;
+      return score;
+    };
+    const prev = t.supLast[k];
     for (const deg of win.angles) {
       for (const r of win.ranges) {
         const a = deg * DEG;
@@ -120,18 +162,17 @@ export function planSupport(t: TeamBrain, m: AiMatch, owner: Player, human: Huma
         const y = clamp(clamp(y0 * dir, t.shift - t.half - S.blockSlack, t.shift + t.half + S.blockSlack) * dir, -vLim, vLim);
         const d = Math.hypot(x - owner.x, y - owner.y);
         if (d < S.minDistance - 0.01) continue;
-        const lane = clamp((clearance(opps, owner.x, owner.y, x, y, 2.5) - S.laneBad) / (S.laneGood - S.laneBad), 0, 1);
-        const free = clamp((nearestOpp(opps, x, y) - S.markBad) / (S.markGood - S.markBad), 0, 1);
-        let score = S.laneWeight * lane + S.freeWeight * free - Math.abs(d - win.ideal) * S.rangeWeight;
-        if (role === 'ahead') score += S.progressWeight * valueAt(x, dir);
-        score += S.wideWeight * (Math.abs(y) / vLim);
-        // far enough from the spots already taken
-        for (const o of spots) if (Math.hypot(o.x - x, o.y - y) < S.apart) score -= S.apartPenalty;
+        let score = worth(x, y);
         // keeps its place: near where this role stood a moment ago
-        const prev = t.supLast[k];
         if (prev && Math.hypot(prev.x - x, prev.y - y) < S.stickRadius) score += S.stickBonus;
         if (!best || score > best.score) best = { x, y, score };
       }
+    }
+    // a role that stood somewhere decent a moment ago changes sides or depth only for a clearly better place: otherwise the man
+    // sent to the old spot (often one who is a long way off and slow) would turn round half way and cut back through the carrier
+    if (best && prev && Math.hypot(prev.x - owner.x, prev.y - owner.y) >= S.minDistance - 0.01 && Math.hypot(prev.x - best.x, prev.y - best.y) >= S.stickRadius) {
+      const keep = worth(prev.x, prev.y) + S.stickBonus;
+      if (best.score < keep + S.holdMargin) best = { x: prev.x, y: prev.y, score: keep };
     }
     if (!best) {
       // no spot of this role is far enough (the carrier is in a corner): straight out from him towards the middle
@@ -147,7 +188,9 @@ export function planSupport(t: TeamBrain, m: AiMatch, owner: Player, human: Huma
     const pb = t.players[slot] as PlayerBrain;
     const p = w.players[t.base + slot] as Player;
     const sp = spots[k] as Cand;
-    let c = (1 - S.shapeShare) * Math.hypot(p.x - sp.x, p.y - sp.y) + S.shapeShare * Math.hypot(pb.spotX - sp.x, pb.spotY - sp.y);
+    // the run counts in time, not metres: a slow man (his own top speed, `body.ts`) is further from the spot than a quick one, so the quick man goes to the far one
+    const slow = SIM.player.sprintSpeed / w.bodyOf(p).top;
+    let c = (1 - S.shapeShare) * Math.hypot(p.x - sp.x, p.y - sp.y) * slow + S.shapeShare * Math.hypot(pb.spotX - sp.x, pb.spotY - sp.y);
     if (pb.supRoleLast === ROLES[k]) c -= S.roleBonus;
     return c;
   };
@@ -236,6 +279,13 @@ export function planSupport(t: TeamBrain, m: AiMatch, owner: Player, human: Huma
         pb.checking = true;
       } else pb.checking = false;
     } else pb.checking = false;
+    // a spot on the far side of the carrier is reached round him, never through him (a slow man whose spot flipped to the other
+    // flank would otherwise run straight at the ball carrier and stand on him)
+    const around = detour(owner, me, tx, ty);
+    if (around) {
+      tx = around.x;
+      ty = around.y;
+    }
     pb.supX = tx;
     pb.supY = ty;
     pb.supRole = ROLES[k] as SupportRole;

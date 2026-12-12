@@ -237,7 +237,7 @@ export function assistKick(m: AiMatch, index: number, kindIn: KickKind, stickX: 
   const w = m.world;
   const me = w.players[index] as Player;
   const aim = aimOf(me, stickX, stickY);
-  const body: Body = { x: me.x, y: me.y, heading: me.heading, speed: me.speed, strongFoot: me.strongFoot };
+  const body: Body = { x: me.x, y: me.y, heading: me.heading, speed: me.speed, strongFoot: me.strongFoot, shotMax: w.bodyOf(me).shotMax };
   const out: KickAssist = { dx: Math.cos(aim), dy: Math.sin(aim), power, receiver: -1, ax: Number.NaN, ay: Number.NaN, eta: 0 };
   let range: number = ASSIST.freeRange;
 

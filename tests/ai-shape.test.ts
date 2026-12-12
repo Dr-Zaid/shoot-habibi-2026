@@ -24,7 +24,9 @@ const share = (xs: Sample[], pick: (s: Sample) => boolean) => xs.filter(pick).le
 
 const runs: RunResult[] = [];
 function results(): RunResult[] {
-  if (runs.length === 0) for (const seed of [11, 12]) runs.push(runScripted({ seed, halfMinutes: 5 }));
+  // Twelve matches, not two: per match the share of samples inside the researched range scatters by about 2 points (87 to 94 % in possession),
+  // so two matches put a 90 % bar within one standard error of the mean and it flipped with any change; twelve put it 2.5 errors from it.
+  if (runs.length === 0) for (let seed = 11; seed <= 22; seed++) runs.push(runScripted({ seed, halfMinutes: 5 }));
   return runs;
 }
 const allSamples = () => results().flatMap((r) => r.samples);
@@ -34,7 +36,9 @@ let pressRuns: RunResult[] = [];
 const seen = new Set<string>();
 function pressResults(): RunResult[] {
   if (pressRuns.length === 0) {
-    pressRuns = [13, 14].map((seed) =>
+    // Eight matches, not two: a bar on the share of 10 to 25 m receipts (26 of them in two matches, 109 in ten) and the ones on every receipt
+    // were decided by a handful of receipts each.
+    pressRuns = [13, 14, 15, 16, 17, 18, 19, 20].map((seed) =>
       runScripted({
         seed,
         halfMinutes: 5,
