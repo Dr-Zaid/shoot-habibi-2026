@@ -35,6 +35,10 @@ import {
   TRACE_SHOT_LOW,
   TRACE_SHOT_SPRINT,
   TRACE_STAND,
+  TRACE_SLIDE,
+  TRACE_SLIDE_JOG,
+  TRACE_KNOCKED,
+  TRACE_THROW,
   fillDribbleView,
   fillKickView,
   runTrace,
@@ -153,6 +157,7 @@ class TraceDriver {
   private done = 0;
   private readonly view = makeKickView();
   private readonly dview = makeDribbleView();
+  private readonly hands = new Float64Array(3);
   constructor(
     readonly def: TraceDef,
     /** Trace step shown as frame 0. */
@@ -181,8 +186,18 @@ class TraceDriver {
         loco.setLookTarget(p.x, p.y);
       }
       this.def.control?.(s.t, loco);
+      loco.setAction(s.act);
       loco.setKick(fillKickView(s, this.view));
       loco.setDribble(fillDribbleView(s, this.dview));
+      if (s.act.throwState !== 0) {
+        // (as the game page's feed does: his arms throw it, his legs stay as they are)
+        this.view.canKick = false;
+        this.view.pending = false;
+        this.view.charge = 0;
+        this.view.chargeTime = 0;
+        this.dview.lock = false;
+        this.dview.touch = false;
+      }
       loco.step(s.x, s.y, s.heading, s.speed);
       this.done++;
     }
@@ -206,7 +221,15 @@ class TraceDriver {
   }
 
   ball(): { x: number; y: number; z: number } | null {
-    if (!this.def.withBall || !this.steps || this.done === 0) return null;
+    if (this.def.throwIn && this.steps && this.done > 0 && this.loco) {
+      // in his hands from the moment he holds it until it leaves them (the game page draws it the same way)
+      const a = this.steps[this.done - 1]!.act;
+      if (a.throwState !== 0) {
+        this.loco.handsMid(this.hands);
+        return { x: this.hands[0]! - this.def.startX, y: this.hands[1]! - this.def.startY, z: this.hands[2]! };
+      }
+    }
+    if (!(this.def.withBall || this.def.throwIn) || !this.steps || this.done === 0) return null;
     const s = this.steps[this.done - 1]!;
     // on the step it is kicked, the ball is drawn at the spot it leaves from (where the foot meets it); the simulation
     // has already moved it on by one step of flight by the end of that step
@@ -303,6 +326,12 @@ export const ACTIONS: Record<string, ActionDef> = {
   shot: traceAction('Shot from a jog (instep), full power', TRACE_SHOT, ['let go', -0.5], 2.5, [20 / 60, 65 / 60], SIM.player.jogSpeed),
   shotLow: traceAction('Shot from a jog (instep), low power', TRACE_SHOT_LOW, ['let go', -0.5], 2.5, [20 / 60, 65 / 60], SIM.player.jogSpeed),
   shotSprint: traceAction('Shot from a sprint (instep), full power', TRACE_SHOT_SPRINT, ['let go', -0.5], 2.5, [20 / 60, 65 / 60], SIM.player.sprintSpeed),
+  // Milestone 4 drawing: frame 0 is a little before the slide, the sheet runs from the run in to the stand-up
+  slide: traceAction('Slide tackle from a sprint (strong foot leads)', TRACE_SLIDE, ['slide', -0.3], 2.6, [0.1, 1.9], SIM.player.sprintSpeed),
+  slideJog: traceAction('Slide tackle from a jog, left-footed', TRACE_SLIDE_JOG, ['slide', -0.3], 2.4, [0.1, 1.7], SIM.player.jogSpeed),
+  // the opponent slides into the subject at about 0.78 s; frame 0 is a little before it
+  knockedDown: traceAction('Knocked down by a slide tackle', TRACE_KNOCKED, ['stand', 0.55], 2.6, [0.0, 1.3], 0),
+  throwIn: traceAction('Throw-in: held behind the head, charged, thrown', TRACE_THROW, ['hold', 0.4], 3.2, [0.0, 2.4], 0),
   // step 7: the body at rest. The page orbits the camera round it (one degree a frame) for the turnaround, and stands
   // six different looks side by side for the lineup (frame 0 front, 1 back, 2 to 7 a portrait of each).
   turnaround: {

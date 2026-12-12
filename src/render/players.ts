@@ -125,6 +125,18 @@ export class PlayerBodies {
     }
   }
 
+  /**
+   * Where the ball is when a throw-in taker holds it in both hands (world space, into `out`), after the last step; false when nobody
+   * does. The simulation keeps a held ball at his feet; the drawing puts it between his hands until it is thrown.
+   */
+  handsPosition(world: World, out: Float64Array): boolean {
+    const owner = world.ball.owner;
+    const rig = this.feed.rigs[owner];
+    if (owner < 0 || !rig || !rig.hands || !rig.live) return false;
+    rig.loco.handsMid(out);
+    return true;
+  }
+
   /** How far player `i`'s arms-wide celebration is in, 0..1 (0 when he is not celebrating). For the screenshot tool and debugging. */
   celebrationWeight(i: number): number {
     return this.feed.rigs[i]?.loco.celebWeight ?? 0;

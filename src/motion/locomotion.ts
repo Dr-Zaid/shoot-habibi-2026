@@ -87,6 +87,7 @@ import { forwardKinematics, makeFkOutput, type FkOutput } from './fk';
 import { makeIkResult, solveTwoBone } from './ik';
 import { CLOCK, GAIT, dutyFactor, dutyScale, gaitBlend, startDutyFactor, startStepRate, stepRate } from './gait';
 import { DRIBBLE, type DribbleView } from './dribble';
+import { ActionBody, type ActionView } from './action';
 import { INSTEP, KICK, SIDE_FOOT, contactOffset, hermiteStep1, hermiteStep3, springStep, type KickStyle, type KickView } from './kick';
 import {
   CELEB,
@@ -733,6 +734,16 @@ export class Locomotion {
   kickWeight = 0;
   private kView: KickView | null = null;
 
+  // ---- the slide, the knock-down and the throw-in (Milestone 4 drawing; src/motion/action.ts)
+  private aView: ActionView | null = null;
+  /** The slide and the knock-down own the body, the throw-in blends its arms over it. */
+  readonly body: ActionBody;
+  private readonly aDrawn: Pose;
+  private readonly aStand: Pose;
+  private readonly aOut: Pose;
+  private readonly aLocal: Float64Array;
+  private readonly aRoot = new Float64Array(4);
+
   // ---- the dribble touch (step 5)
   private dView: DribbleView | null = null;
   /** 0..1: how far the strong foot reaches for the ball on its push stride (fades in and out over a few steps). */
@@ -827,6 +838,11 @@ export class Locomotion {
     this.ankleH = Math.abs(o[J.toeL * 3 + 2]!);
     this.hipHalf = Math.abs(o[J.hipL * 3 + 1]!);
     this.rest = skel.restRootHeight;
+    this.body = new ActionBody(skel);
+    this.aDrawn = makePose(skel.count);
+    this.aStand = makePose(skel.count);
+    this.aOut = makePose(skel.count);
+    this.aLocal = new Float64Array(skel.count * 4);
   }
 
   /**
@@ -905,6 +921,24 @@ export class Locomotion {
    */
   setKick(view: KickView | null): void {
     this.kView = view;
+  }
+
+  /**
+   * What he knows about the slide tackle, the knock-down and the throw-in (src/motion/action.ts), read on every following
+   * step (null: nothing, and the solver runs exactly as it did before they existed). The caller fills it from the simulation.
+   */
+  setAction(view: ActionView | null): void {
+    this.aView = view;
+  }
+
+  /** The slide or the knock-down owns the body now (the gait is not running; neither foot is planted). */
+  get ownsBody(): boolean {
+    return this.body.active;
+  }
+
+  /** Where the ball sits when he holds it in both hands for a throw-in (world space), after the last step. */
+  handsMid(out: Float64Array): void {
+    this.body.handsMid(this.fk.pos, out);
   }
 
   /** Stand still at (x, y) facing `heading`: both feet planted in a neutral stance. */
@@ -986,6 +1020,7 @@ export class Locomotion {
     this.haveOut = false;
     this.slipOn[0] = 0;
     this.slipOn[1] = 0;
+    this.body.clear();
     const kv = this.kView;
     const dv = this.dView;
     this.kView = null;
@@ -1022,7 +1057,64 @@ export class Locomotion {
     this.pHeading = heading;
     this.pSpeed = speed;
     this.heading = heading;
+    if (this.aView !== null) {
+      this.body.throwStep(this.aView);
+      if (this.stepAction(this.aView, x, y, heading, speed)) return;
+    }
     this.solvePose(x, y, heading, speed, dist);
+  }
+
+  /**
+   * The slide and the knock-down (src/motion/action.ts): while one lasts the body is drawn by `ActionBody`, blended from the
+   * pose last drawn into the action and, at the end, into the standing pose; neither foot is planted. When the body is back on
+   * its feet the solver is restarted at the player's place, standing, which is the pose the blend ended in. Returns true when
+   * the body was drawn here.
+   */
+  private stepAction(v: ActionView, x: number, y: number, heading: number, speed: number): boolean {
+    const b = this.body;
+    if (!b.active) {
+      if (!b.wantsStart(v)) return false;
+      // the standing pose at this place: the solver's own, made by a restart that is then taken back (the pose last drawn and
+      // the history of the last stage are put back)
+      this.aDrawn.rootPos.set(this.pose.rootPos);
+      this.aDrawn.rootRot.set(this.pose.rootRot);
+      this.aDrawn.local.set(this.pose.local);
+      this.aLocal.set(this.outLocal);
+      quatCopy(this.aRoot, 0, this.outRoot, 0);
+      const had = this.haveOut;
+      this.reset(x, y, heading);
+      this.aStand.rootPos.set(this.pose.rootPos);
+      this.aStand.rootRot.set(this.pose.rootRot);
+      this.aStand.local.set(this.pose.local);
+      this.pose.rootPos.set(this.aDrawn.rootPos);
+      this.pose.rootRot.set(this.aDrawn.rootRot);
+      this.pose.local.set(this.aDrawn.local);
+      this.outLocal.set(this.aLocal);
+      quatCopy(this.outRoot, 0, this.aRoot, 0);
+      this.haveOut = had;
+      b.begin(v, this.aDrawn, this.aStand, heading, heading);
+    }
+    const done = b.step(v, x, y, heading, this.pose, this.aOut);
+    this.pose.rootPos.set(this.aOut.rootPos);
+    this.pose.rootRot.set(this.aOut.rootRot);
+    this.pose.local.set(this.aOut.local);
+    this.contact[0] = 0;
+    this.contact[1] = 0;
+    this.heelUp[0] = 0;
+    this.heelUp[1] = 0;
+    this.slipOn[0] = 0;
+    this.slipOn[1] = 0;
+    this.boundTurns();
+    forwardKinematics(this.skel, this.pose, this.fk);
+    this.saveHistory();
+    if (done) {
+      // back on his feet: the solver stands at the player's place (the pose is the one just drawn, to within rounding), and
+      // does not take the speed he still has for an acceleration from rest
+      this.reset(x, y, heading);
+      this.pSpeed = speed;
+      this.speed = speed;
+    }
+    return true;
   }
 
   /** Ankle world position of foot f (0 left, 1 right) after the last step. */
@@ -1909,6 +2001,8 @@ export class Locomotion {
     // ---- celebration and pointing (step 6): blended over the gait's arms
     if (this.celebWeight > 0) this.celebArms(smooth(this.celebWeight), phase);
     if (this.pointWeight > 0) this.pointArms(smooth(this.pointWeight));
+    // ---- the throw-in's arms (Milestone 4 drawing): over everything above, with the feet and the pelvis as they are
+    if (this.body.throwWeight > 0) this.body.throwApply(local, this.kq1);
 
     // ---- the last stage, the bars by construction (see the top of this file): no joint turns more than `freeLegStep`
     this.boundTurns();

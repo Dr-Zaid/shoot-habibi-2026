@@ -165,6 +165,46 @@ try {
     check('the caption says Goal HOM', cap === 'Goal HOM', cap);
   }
 
+  // ---- the pass-target mark (Milestone 4 drawing): while the human holds the ball, the page draws a mark under the teammate the
+  // simulation's `passPreview` names; it is read back from what the stage drew (`__game.markers()`), not from what it was told
+  await g((sd) => window.__game.restart(sd), 1);
+  await g(() => {
+    const gm = window.__game;
+    gm.manual = true;
+    const m = gm.match;
+    const A = m.controlled(0);
+    m.world.placePlayer(A, 16, -10, 0);
+    m.world.placeBall(16.4, -10);
+    m.world.placePlayer(10, 27, 2.5, 0);
+    m.control.refocus(m);
+  });
+  let mark = null;
+  let named = -1;
+  for (let i = 0; i < 40 && !mark; i++) {
+    await g(() => window.__game.advance(3, { feed: true, draw: 1 }));
+    const st = await g(() => {
+      const gm = window.__game;
+      const pv = gm.match.passPreview(0);
+      return { pv, owner: gm.match.world.ball.owner, ctrl: gm.match.controlled(0), marks: gm.markers() };
+    });
+    named = st.pv.pass;
+    const vis = st.marks?.filter((k) => k.human === 0 && k.kind === 'pass' && k.visible) ?? [];
+    if (st.owner === st.ctrl && named >= 0 && vis.length === 1) mark = { ...vis[0], pv: st.pv };
+  }
+  check('while the human holds the ball, the page draws a pass-target mark', !!mark, mark ? `under player ${mark.player}` : 'no mark was drawn');
+  if (mark) {
+    check('the mark names the same player as passPreview (' + named + ')', mark.player === named, `mark ${mark.player}, passPreview ${named}`);
+    const at = await g((i) => { const p = window.__game.match.world.players[i]; return { x: p.x, y: p.y }; }, named);
+    check('the mark sits on that player (within 0.5 m on the pitch)', Math.hypot(mark.x - at.x, mark.y - at.y) < 0.5, `mark ${mark.x.toFixed(2)}, ${mark.y.toFixed(2)} player ${at.x.toFixed(2)}, ${at.y.toFixed(2)}`);
+    const other = await g(() => window.__game.markers().filter((k) => k.human === 1 && k.visible).length);
+    check('there is no second human, so there is no second set of marks', other === 0);
+    // the ball leaves him: the mark goes
+    await g(() => { const m = window.__game.match; m.world.placeBall(-30, 20); });
+    await g(() => window.__game.advance(6, { feed: true, draw: 1 }));
+    const gone = await g(() => window.__game.markers().filter((k) => k.visible).length);
+    check('when he no longer holds the ball the mark is gone', gone === 0, `${gone} marks still drawn`);
+  }
+
   // ---- to full time, without drawing: the result card and Play again
   await g(() => window.__game.restart(3));
   await g(() => window.__game.advance(20000, { feed: false }));

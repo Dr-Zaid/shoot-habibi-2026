@@ -15,6 +15,8 @@ import { INSTEP, SIDE_FOOT, type KickView } from '../motion/kick';
 import type { DribbleView } from '../motion/dribble';
 import { CELEB } from '../motion/celebrate';
 import type { Locomotion } from '../motion/locomotion';
+import { makeActionView, type ActionView } from '../motion/action';
+import { fillActionView } from '../render/feed';
 
 export interface TraceStep {
   /** Step index from 0 and time in seconds. */
@@ -67,6 +69,8 @@ export interface TraceStep {
   touchSteps: number;
   /** The ball was pushed on this step. */
   pushed: boolean;
+  // ---- the slide, the knock-down and the throw-in (Milestone 4 drawing): what the movement solver reads, as the game page fills it
+  act: ActionView;
 }
 
 export interface TraceSegment {
@@ -93,6 +97,8 @@ export interface TraceDef {
   height?: number;
   /** A second player (an opponent), switched on with this start and input; off when not given. */
   p2?: { x: number; y: number; heading: number; input: (t: number) => SimInput };
+  /** Milestone 4: he takes a throw-in: the ball is in his hands at the start and the restart is locked to him (what the match does). */
+  throwIn?: boolean;
   /**
    * Step 6: called on every step, before the solver steps, with the time (s) and the solver: the place to start a
    * celebration, set the look target and the call-for-the-ball flag. Never changes the simulation. Used by the review page and
@@ -583,7 +589,76 @@ export function fillDribbleView(s: TraceStep, view: DribbleView): DribbleView {
   return view;
 }
 
+// ------------------------------------------------------------------ Milestone 4 drawing: the slide, the knock-down, the throw-in
+
+/** A slide tackle from a full sprint (into nothing): the longest slide, 10.5 m/s and about 4.6 m, then the ground time and the rise. */
+export const TRACE_SLIDE: TraceDef = {
+  name: 'slide tackle from a sprint',
+  startX: -40,
+  startY: 0,
+  startHeading: 0,
+  segments: [
+    stand('stand', 0.4),
+    hold('sprint', 2.5, SPEED.sprint),
+    { name: 'slide', seconds: SIM.dt, input: () => ({ ...inputForSpeed(SPEED.sprint), slide: true }) },
+    stand('after', 2.4),
+  ],
+};
+
+/** The same from a jog, with the other foot leading (a left-footed player): a shorter slide. */
+export const TRACE_SLIDE_JOG: TraceDef = {
+  name: 'slide tackle from a jog, left-footed',
+  startX: -40,
+  startY: 0,
+  startHeading: 0,
+  strongFoot: 'left',
+  segments: [
+    stand('stand', 0.4),
+    hold('jog', 2.5, SPEED.jog),
+    { name: 'slide', seconds: SIM.dt, input: () => ({ ...inputForSpeed(SPEED.jog), slide: true }) },
+    stand('after', 2.4),
+  ],
+};
+
+/**
+ * Knocked down: the subject (player 0) stands, an opponent (player 1) sprints at him from 12 m and slides into him; the slide's feet
+ * reach him first and he is brought down for the knock-down time (SIM.slide.knockSeconds). The opponent's input is chosen to
+ * make contact (checked in the tests that use it).
+ */
+export const TRACE_KNOCKED: TraceDef = {
+  name: 'knocked down by a slide tackle',
+  startX: -30,
+  startY: 0,
+  startHeading: 0,
+  segments: [stand('stand', 1.2), stand('knocked', 0.1), stand('after', 2.8)],
+  p2: {
+    x: -26.8,
+    y: 0,
+    heading: Math.PI,
+    input: (t) => ({ ...inputForSpeed(SPEED.sprint, -1, 0), slide: t >= 0.6 && t < 0.6 + 2 * SIM.dt }),
+  },
+};
+
+/** A throw-in from the touchline: he holds the ball above and behind his head, charges the throw (the button held), throws, and stands. */
+export const TRACE_THROW: TraceDef = {
+  name: 'throw-in',
+  startX: -10,
+  startY: -SIM.pitch.width / 2,
+  startHeading: Math.PI / 2,
+  throwIn: true,
+  segments: [
+    stand('hold', 1.2),
+    { name: 'charge', seconds: 0.4, input: () => ({ ...NO_INPUT, pass: true }) },
+    { name: 'let go', seconds: SIM.dt, input: () => ({ ...NO_INPUT }) },
+    stand('after', 2.2),
+  ],
+};
+
 export const TRACES: Record<string, TraceDef> = {
+  slide: TRACE_SLIDE,
+  slideJog: TRACE_SLIDE_JOG,
+  knocked: TRACE_KNOCKED,
+  throwIn: TRACE_THROW,
   trace1: TRACE_1,
   trace2: TRACE_2,
   trace3: TRACE_3,
@@ -605,6 +680,8 @@ export const TRACES: Record<string, TraceDef> = {
 };
 
 /** Run a trace through the real simulation. Player 0 is the only active player. */
+const actScratch = makeActionView();
+
 export function runTrace(def: TraceDef): TraceStep[] {
   const world = new World();
   world.setActive(0, true);
@@ -620,6 +697,12 @@ export function runTrace(def: TraceDef): TraceStep[] {
     q.x = def.p2.x;
     q.y = def.p2.y;
     q.heading = def.p2.heading;
+  }
+  if (def.throwIn) {
+    world.ball.x = def.startX;
+    world.ball.y = def.startY;
+    world.ball.owner = 0;
+    world.setRestartLock(0, true);
   }
   if (def.withBall) {
     world.ball.x = def.startX + Math.cos(def.startHeading) * SIM.possession.gapWalk;
@@ -645,7 +728,7 @@ export function runTrace(def: TraceDef): TraceStep[] {
         }
       }
       const r = world.lastKick;
-      const released = r.player === 0 && r.step === world.steps - 1;
+      const released = r.player === 0 && r.step === world.steps - 1 && r.kind !== 'throw';
       out.push({
         i,
         t: i * SIM.dt,
@@ -685,6 +768,7 @@ export function runTrace(def: TraceDef): TraceStep[] {
         holdSteps: p.holdSteps,
         touchSteps: p.touchSteps,
         pushed: world.lastPush.player === 0 && world.lastPush.step === world.steps - 1,
+        act: { ...fillActionView(world, 0, p, actScratch) },
       });
       i++;
     }

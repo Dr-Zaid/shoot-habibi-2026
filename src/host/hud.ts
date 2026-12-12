@@ -21,6 +21,7 @@ export class MatchHud {
   private readonly result = el('result');
   private readonly resultScore = el('resultScore');
   private captionUntil = 0;
+  private priority = 0;
   private lastScore = '';
   private lastClock = '';
   private lastCaption = '';
@@ -39,16 +40,30 @@ export class MatchHud {
     if (!on) this.hideResult();
   }
 
-  /** A caption for `ms` milliseconds (it replaces the one showing). */
-  say(text: string, ms: number, now: number): void {
+  /**
+   * A caption for `ms` milliseconds. It replaces the one showing unless that one is more important (`priority`: goals and the
+   * match's own messages 2, the referee's calls 1, a restart 0). `card` draws a small card in its colour and `number` the shirt
+   * number of the player it is for, after the words.
+   */
+  say(text: string, ms: number, now: number, opts: { priority?: number; card?: 'yellow' | 'red'; number?: number } = {}): void {
+    const priority = opts.priority ?? 2;
+    if (text !== '' && this.captionUntil > 0 && now < this.captionUntil && priority < this.priority) return;
+    this.priority = text === '' ? 0 : priority;
     this.captionUntil = now + ms;
-    this.setCaption(text);
+    this.setCaption(text, opts.card, opts.number);
   }
 
-  private setCaption(text: string): void {
-    if (text === this.lastCaption) return;
-    this.lastCaption = text;
+  private setCaption(text: string, card?: 'yellow' | 'red', number?: number): void {
+    const key = `${text}|${card ?? ''}|${number ?? ''}`;
+    if (key === this.lastCaption) return;
+    this.lastCaption = key;
     this.caption.textContent = text;
+    if (card) {
+      const chip = document.createElement('span');
+      chip.className = 'refcard';
+      chip.style.background = card === 'red' ? '#e5392f' : '#f4c61c';
+      this.caption.append(' ', chip, number !== undefined ? String(number) : '');
+    }
     this.caption.classList.toggle('on', text !== '');
   }
 

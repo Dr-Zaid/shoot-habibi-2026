@@ -206,6 +206,8 @@ function rebuildMatch(seedOverride?: number): void {
   holdUntil = 0;
   fullTimeAt = 0;
   prevKick[0] = prevKick[1] = false;
+  refSeen = 0;
+  refKeys.length = 0;
   hud.hideResult();
   hud.say('', 0, 0);
   stage?.afterStep(world, true); // the 22 bodies stand at the kick-off before the first step
@@ -259,6 +261,40 @@ function playAgain(): void {
   kickOff();
 }
 
+/** The referee's calls already shown: how many fouls, and each one's last (card, advantage) so a change is shown once. */
+let refSeen = 0;
+const refKeys: string[] = [];
+
+/** A shirt number for the caption: the player's place in his team's list. */
+function shirtNumber(m: Match, index: number): number | undefined {
+  const team = TEAMS[m.teamOf(index)];
+  return team.players[index % 11]?.number;
+}
+
+/**
+ * The referee's decisions and the restarts, shown small under the score (the same caption as a goal, which outranks them): "Foul",
+ * "Advantage", "Yellow card" or "Red card" with a small card and the player's number, "Throw-in", "Corner", "Goal kick".
+ */
+function refereeCaptions(m: Match, now: number): void {
+  for (let i = 0; i < m.refEvents.length; i++) {
+    const e = m.refEvents[i];
+    if (!e) continue;
+    const key = `${e.card}|${e.advantage}`;
+    if (refKeys[i] === key) continue;
+    const first = refKeys[i] === undefined;
+    refKeys[i] = key;
+    if (e.card === 'yellow' || e.card === 'red') {
+      hud.say(e.card === 'red' ? 'Red card' : 'Yellow card', 2600, now, { priority: 1, card: e.card, number: shirtNumber(m, e.tackler) });
+    } else if (e.advantage === 'played') hud.say('Advantage', 2000, now, { priority: 1 });
+    else if (first || e.advantage === 'calledBack') hud.say('Foul', 2000, now, { priority: 1 });
+  }
+  refSeen = m.refEvents.length;
+  const r = m.lastEvents.restart;
+  if (r === 'throwIn') hud.say('Throw-in', 1800, now, { priority: 0 });
+  else if (r === 'corner') hud.say('Corner', 1800, now, { priority: 0 });
+  else if (r === 'goalKick') hud.say('Goal kick', 1800, now, { priority: 0 });
+}
+
 /** One simulation step of the match, and what the page does about what happened on it. */
 function stepMatchOnce(inputs: (SimInput | null)[], feed: boolean, now: number): void {
   const m = match;
@@ -266,6 +302,7 @@ function stepMatchOnce(inputs: (SimInput | null)[], feed: boolean, now: number):
   m.step([], inputs);
   const ev = m.lastEvents;
   if (feed) stage?.afterStep(m.world, ev.restart === 'kickoff');
+  refereeCaptions(m, now);
   if (ev.goal >= 0) hud.say(`Goal ${TEAMS[ev.goal === 1 ? 1 : 0].shortName}`, 3500, now);
   if (ev.halfTime) {
     hud.say('Half time. The sides change ends', 3500, now);
@@ -382,7 +419,11 @@ let fpsT = last;
 
 function drawFrame(frameDt: number): void {
   if (mode === 'match' && match) {
-    stage?.draw(world, frameDt, { controlled: (match.control?.snapshot() ?? []) as readonly number[] });
+    const seats = match.control?.seats.length ?? 0;
+    stage?.draw(world, frameDt, {
+      controlled: (match.control?.snapshot() ?? []) as readonly number[],
+      passTargets: Array.from({ length: seats }, (_, h) => match!.passPreview(h)),
+    });
     hud.update(match, performance.now(), [HOME_TEST, AWAY_TEST]);
   } else {
     stage?.draw(world, frameDt);
@@ -549,6 +590,8 @@ function boot(): void {
     },
     /** Where the ball and each active player are on the screen, in pixels (null while the 3D scene is off). For the headless test. */
     screen: () => (stage ? stage.screenPositions(world) : null),
+    /** The pass-target marks as the stage drew them on the last frame (null while the 3D scene is off): what the page showed, for the headless test. */
+    markers: () => (stage ? stage.markerState() : null),
 
     // ---- match mode (headless tests and the screenshot tool)
     get mode() {
