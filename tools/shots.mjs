@@ -143,30 +143,41 @@ try {
       window.__game.advance(0, { draw: 1 });
     });
     await shot('12-goalmouth');
-    // Inspect a home section through an attack and an actual simulated finish.
-    const stand = async (name, phase) => {
-      const result = await page.evaluate(phase => {
-        const game = window.__game;
-        const w = game.world;
-        window.view = { eye: [-24, 4, -29], target: [-24, 4.6, -46] };
-        if (phase === 'attack') w.placeBall(47, -2.3);
-        if (phase === 'goal') {
-          w.placeBall(51.86, -2.3);
-          Object.assign(w.ball, { z: .92, vx: 26, vz: 2 });
-        }
-        game.advance(phase === 'goal' ? 9 : 0, { draw: 1 });
-        const fans = window.capture.scene.getObjectByName('Supporters');
-        return { fans: fans.geometry.instanceCount, energy: fans.material.uniforms.noise.value.x, goals: w.goals };
-      }, phase);
-      console.log(phase, result);
-      await shot(name);
-      return result;
-    };
-    const rest = await stand('13-supporters', 'rest');
-    const attack = await stand('14-attack', 'attack');
-    const goal = await stand('15-goal', 'goal');
-    if (rest.fans < 10000 || !(rest.energy < attack.energy && attack.energy < goal.energy && goal.goals === 1))
-      throw Error('supporter response missing');
+    if (process.env.SHOTS_DETAIL === 'crowd') {
+      // Inspect a home section through an attack and an actual simulated finish.
+      const stand = async (name, phase) => {
+        const result = await page.evaluate(phase => {
+          const game = window.__game;
+          const w = game.world;
+          window.view = { eye: [-24, 4, -29], target: [-24, 4.6, -46] };
+          if (phase === 'attack') w.placeBall(47, -2.3);
+          if (phase === 'goal') {
+            w.placeBall(51.86, -2.3);
+            Object.assign(w.ball, { z: .92, vx: 26, vz: 2 });
+          }
+          game.advance(phase === 'goal' ? 9 : 0, { draw: 1 });
+          const fans = window.capture.scene.getObjectByName('Supporters');
+          return { fans: fans.geometry.instanceCount, energy: fans.material.uniforms.noise.value.x, goals: w.goals };
+        }, phase);
+        console.log(phase, result);
+        await shot(name);
+        return result;
+      };
+      const rest = await stand('13-supporters', 'rest');
+      const attack = await stand('14-attack', 'attack');
+      const goal = await stand('15-goal', 'goal');
+      if (rest.fans < 10000 || !(rest.energy < attack.energy && attack.energy < goal.energy && goal.goals === 1))
+        throw Error('supporter response missing');
+    }
+    if (process.env.SHOTS_DETAIL === 'boards') {
+      await page.evaluate(() => {
+        window.view = { eye: [0, 2.4, -24], target: [0, 1.7, -38] };
+        window.__game.advance(0, { draw: 1 });
+      });
+      await shot('13-ribbon');
+      await page.evaluate(() => window.__game.advance(162, { draw: 1 }));
+      await shot('14-ribbon-later');
+    }
     if (errors.length) throw Error(errors.join('\n'));
   }
   if (PART === 'practice') {

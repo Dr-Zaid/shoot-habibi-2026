@@ -3,6 +3,7 @@
  * The players are the Milestone 2 bodies (src/render/players.ts); the rings at their feet and the ball stay simple shapes.
  */
 import * as THREE from 'three';
+import { addBoards } from './stadium/boards';
 import { Crowd } from './stadium/crowd';
 import { turf, grassBlades } from './stadium/turf';
 import { addStadium } from './stadium/bowl';
@@ -121,6 +122,7 @@ const MARK_IN = 0.86;
 const MARK_OUT = 1.16;
 
 export class Stage {
+  private readonly boards: ReturnType<typeof addBoards>;
   private readonly crowd: Crowd;
   private readonly blades: ReturnType<typeof grassBlades>;
   private readonly stadium: ReturnType<typeof addStadium>;
@@ -162,6 +164,7 @@ export class Stage {
 
     addFloodlights(this.scene);
     this.stadium = addStadium(this.scene);
+    this.boards = addBoards(this.scene);
     this.crowd = new Crowd(this.scene);
 
     // surround and pitch
@@ -562,6 +565,7 @@ export class Stage {
     this.stadium(this.graphics.level);
     this.blades(this.graphics.level);
     this.crowd.update(world, this.graphics.level);
+    this.boards(world.time);
     this.film.draw(this.scene, this.camera, this.graphics.level);
   }
 

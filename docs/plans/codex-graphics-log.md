@@ -50,3 +50,9 @@ Reviewed `making-of/stages/06-graphics/shots/05-grass/` (match 03–06, wide 07�
 Low draws 10,395, Medium 15,593 and High and Ultra 20,791 supporters. The camera-facing figures use a generated atlas. Checked images 13–15 as a simulated shot raised the home reaction from 0.08 through 0.69 to 1.00.
 
 Reviewed `making-of/stages/06-graphics/shots/06-crowd/` (match 03–06, wide 07–10, pitch level 11). SwiftShader ms/frame — Low 300.00   Medium 349.97   High 405.57   Ultra 949.95. `verify:fast` passed (511 + 2), Vite build passed (large chunk warning), size checks passed. Movement 89335 B, body 20588 B, all files 1,042,945 B.
+
+### 07-boards · Wrap the pitch in animated placeholder LED panels
+
+Generated 32 alternating panels with a moving light sweep, a diagonal colour change and filtered LED dots. Only YOUR AD HERE is displayed. Checked readability at midfield and animation across captures 13 and 14.
+
+Reviewed `making-of/stages/06-graphics/shots/07-boards/` (match 03–06, wide 07–10, pitch level 11). SwiftShader ms/frame — Low 433.30   Medium 574.95   High 833.20   Ultra 1149.90. `verify:fast` passed (511 + 2), Vite build passed (large chunk warning), size checks passed. Movement 89335 B, body 20588 B, all files 1,045,160 B.
