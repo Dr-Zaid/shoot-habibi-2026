@@ -1,0 +1,131 @@
+import * as THREE from 'three';
+import { J } from '../../motion';
+import type { GraphicsLevel } from '../../ui/graphics';
+import type { Character } from '../character';
+import { lamps } from './floodlights';
+
+// Each instance covers just one projected pose. Pack two projected joints per vec4.
+// Joining the limbs in the fragment shader gives one soft silhouette with no dark seams at the joints.
+const pairs = {
+  trunk: [J.pelvis, J.chest], head: [J.neck, J.head], hips: [J.hipL, J.hipR],
+  legL: [J.kneeL, J.ankleL], legR: [J.kneeR, J.ankleR], toes: [J.toeL, J.toeR],
+  shoulders: [J.shoulderL, J.shoulderR], armL: [J.elbowL, J.wristL], armR: [J.elbowR, J.wristR],
+};
+const names = Object.keys(pairs);
+const joints = Object.values(pairs).flat();
+const stride = 4 + joints.length * 2;
+const varying = names.map(name => `varying vec4 ${name};`).join('\n');
+
+const vertexShader = `
+  attribute vec4 bounds;
+  ${names.map(name => `attribute vec4 a_${name};`).join('\n')}
+  ${varying}
+  varying vec2 p;
+  void main() {
+    ${names.map(name => `${name} = a_${name};`).join('\n')}
+    p = mix(bounds.xy, bounds.zw, uv);
+    gl_Position = projectionMatrix * viewMatrix * vec4(p.x, 0.006, p.y, 1.);
+  }
+`;
+
+const fragmentShader = `
+  ${varying}
+  varying vec2 p;
+  uniform float opacity;
+  float limb(vec2 a, vec2 b, float radius, float blur) {
+    vec2 ab = b - a;
+    float t = clamp(dot(p - a, ab) / max(dot(ab, ab), 0.00001), 0., 1.);
+    float d = length(p - a - t * ab);
+    return 1. - smoothstep(radius - blur, radius + blur, d);
+  }
+  // Soften the join where two blurred silhouettes meet.
+  float joinShapes(float a, float b) {
+    return max(a, b) + .5 * min(a, b) * (1. - max(a, b));
+  }
+  float leg(vec2 hip, vec4 joints, vec2 toe) {
+    return joinShapes(limb(hip, joints.xy, .115, .135),
+           max(limb(joints.xy, joints.zw, .085, .085), limb(joints.zw, toe, .074, .045)));
+  }
+  float arm(vec2 shoulder, vec4 joints) {
+    return max(limb(shoulder, joints.xy, .082, .175), limb(joints.xy, joints.zw, .065, .155));
+  }
+  void main() {
+    float body = joinShapes(limb(trunk.xy, trunk.zw, .215, .19), limb(shoulders.xy, shoulders.zw, .135, .21));
+    body = joinShapes(body, limb(head.xy, head.zw, .152, .245));
+    body = joinShapes(body, max(arm(shoulders.xy, armL), arm(shoulders.zw, armR)));
+    body = joinShapes(body, joinShapes(leg(hips.xy, legL, toes.xy), leg(hips.zw, legR, toes.zw)));
+    gl_FragColor = vec4(.012, .025, .048, body * opacity);
+  }
+`;
+
+export class PlayerShadows {
+  private readonly geometry = new THREE.InstancedBufferGeometry();
+  private readonly material = new THREE.ShaderMaterial({
+    vertexShader, fragmentShader, uniforms: { opacity: { value: 0 } },
+    transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
+  });
+  private readonly mesh = new THREE.Mesh(this.geometry, this.material);
+  private readonly data: THREE.InstancedInterleavedBuffer;
+
+  constructor(scene: THREE.Scene, private readonly bodies: readonly Character[]) {
+    const plane = new THREE.PlaneGeometry();
+    this.geometry.setAttribute('position', plane.getAttribute('position'));
+    this.geometry.setAttribute('uv', plane.getAttribute('uv'));
+    this.geometry.setIndex(plane.index);
+    // The projected rectangle's second coordinate points along +z, facing down.
+    this.material.side = THREE.BackSide;
+    this.data = new THREE.InstancedInterleavedBuffer(new Float32Array(bodies.length * lamps.length * stride), stride, 1);
+    this.data.setUsage(THREE.DynamicDrawUsage);
+    this.geometry.setAttribute('bounds', new THREE.InterleavedBufferAttribute(this.data, 4, 0));
+    names.forEach((name, i) => this.geometry.setAttribute('a_' + name, new THREE.InterleavedBufferAttribute(this.data, 4, 4 + i * 4)));
+    this.mesh.name = 'Player shadows';
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = -1;
+    scene.add(this.mesh);
+  }
+
+  /** After scene matrices update, so dives and raised arms are already in world space. One draw for the whole team sheet. */
+  update(level: GraphicsLevel): void {
+    const count = level === 'High' ? 4 : level === 'Medium' ? 2 : 1;
+    this.material.uniforms.opacity!.value = count === 4 ? 0.25 : count === 2 ? 0.33 : 0.43;
+    const data = this.data.array;
+    let index = 0;
+    for (const body of this.bodies) {
+      if (!body.root.visible) continue;
+      for (let i = 0; i < count; i++) {
+        const light = lamps[i]!;
+        const start = index;
+        index += 4;
+        let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+        for (const joint of joints) {
+          const m = body.bones[joint]!.matrixWorld.elements;
+          // Intersect the ray from the lamp through this joint with the pitch (y = 0).
+          const h = Math.max(0, m[13]);
+          const t = h / (light.y - h);
+          const x = m[12] + (m[12] - light.x) * t;
+          const z = m[14] + (m[14] - light.z) * t;
+          data[index++] = x;
+          data[index++] = z;
+          x0 = Math.min(x0, x); x1 = Math.max(x1, x);
+          z0 = Math.min(z0, z); z1 = Math.max(z1, z);
+        }
+        data[start] = x0 - 0.42;
+        data[start + 1] = z0 - 0.42;
+        data[start + 2] = x1 + 0.42;
+        data[start + 3] = z1 + 0.42;
+      }
+    }
+    this.geometry.instanceCount = index / stride;
+    if (index) {
+      this.data.clearUpdateRanges();
+      this.data.addUpdateRange(0, index);
+      this.data.needsUpdate = true;
+    }
+  }
+
+  dispose(): void {
+    this.mesh.removeFromParent();
+    this.geometry.dispose();
+    this.material.dispose();
+  }
+}

@@ -63,7 +63,21 @@ try {
 
   if (PART === 'graphics') {
     const page = await browser.newPage({ ignoreHTTPSErrors: true, viewport: { width: 1440, height: 810 }, deviceScaleFactor: 2 });
-    page.on('pageerror', e => console.error(e.message));
+    const errors = [];
+    page.on('pageerror', e => errors.push(e.message));
+    page.on('console', m => { if (m.type() === 'error' && /WebGL|SHADER/.test(m.text())) errors.push(m.text()); });
+    // Observe the scene only in this capture, so the game never needs a test camera or a renderer hook.
+    await page.addInitScript(() => {
+      window.__THREE_DEVTOOLS__ = new EventTarget();
+      window.__THREE_DEVTOOLS__.addEventListener('observe', ({ detail }) => {
+        if (!detail.isWebGLRenderer) return;
+        const render = detail.render.bind(detail);
+        detail.render = (scene, camera) => {
+          window.capture = { scene, camera, render };
+          render(scene, camera);
+        };
+      });
+    });
     await page.goto(`${BASE}/?seed=1&kickoff=0&difficulty=easy`);
     await page.waitForFunction(() => !!window.__game?.match);
     console.log(await page.evaluate(() => {
@@ -92,14 +106,41 @@ try {
     console.log('Medium restored after reload');
     await page.evaluate(() => { window.__game.manual = true; window.__game.kickOff(); });
     for (const [i, level] of ['Low', 'Medium', 'High'].entries()) {
-      const width = await page.evaluate(level => {
+      const { width, shadows, lights, projectionMs } = await page.evaluate(level => {
         document.querySelector('#graphicsSeg [value=' + level + ']').click();
         window.__game.advance(0, { draw: 1 });
-        return document.querySelector('#scene').width;
+        const scene = window.capture.scene;
+        // Isolate CPU projection cost from the software rasterizer. Same 22 world-space poses each time.
+        const begin = performance.now();
+        for (let i = 0; i < 1000; i++) scene.onBeforeRender();
+        const projectionMs = (performance.now() - begin) / 1000;
+        return {
+          projectionMs,
+          width: document.querySelector('#scene').width,
+          shadows: scene.getObjectByName('Player shadows').geometry.instanceCount,
+          lights: scene.children.filter(o => o.isPointLight).length,
+        };
       }, level);
       if (width !== [1440, 1800, 2880][i]) throw Error('unexpected resolution ' + width + ' for ' + level);
+      console.log(level, width, 'pixels wide,', lights, 'lamps,', shadows, 'shadows,', projectionMs.toFixed(4), 'ms CPU projection');
+      if (lights !== 4 || shadows !== [22, 44, 88][i]) throw Error('unexpected light or shadow count');
       await shot('0' + (3 + i) + '-kickoff-' + level);
     }
+    await page.keyboard.down('KeyD');
+    for (const step of [48, 60]) {
+      await page.evaluate(n => window.__game.advance(n, { draw: 1 }), step === 48 ? 48 : 12);
+      await shot(step === 48 ? '06-running' : '07-next-stride');
+    }
+    await page.keyboard.up('KeyD');
+    await page.evaluate(() => {
+      const { scene, camera, render } = window.capture;
+      const wide = camera.clone();
+      wide.position.set(0, 75, 165);
+      wide.lookAt(0, 16, 0);
+      render(scene, wide);
+    });
+    await shot('08-towers');
+    if (errors.length) throw Error(errors.join('\n'));
   }
   if (PART === 'practice') {
     const hostCtx = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1440, height: 810 }, deviceScaleFactor: 2 });

@@ -3,6 +3,7 @@
  * The players are the Milestone 2 bodies (src/render/players.ts); the rings at their feet and the ball stay simple shapes.
  */
 import * as THREE from 'three';
+import { addFloodlights } from './stadium/floodlights';
 import { Graphics } from '../ui/graphics';
 import { SIM } from '../sim/config';
 import type { World } from '../sim/world';
@@ -14,18 +15,6 @@ import { BALL_DRAW_RADIUS, BALL_SHADOW_RADIUS, buildBall, buildGoal, pitchMarkin
 const PX_PER_M = 16;
 const MARGIN = 6; // metres of grass around the lines in the texture
 const COLOURS = [0x3b82f6, 0xef4444];
-
-/**
- * Night-match light, the same as the review page: one floodlight high up (the only light that casts shadows), a weaker
- * one from the opposite side, a back light for the silhouette, and a soft sky and grass fill.
- */
-const KEY_DIR = new THREE.Vector3(0.55, 1.25, 0.6).normalize();
-const FILL_DIR = new THREE.Vector3(-0.6, 1.0, -0.5).normalize();
-const RIM_DIR = new THREE.Vector3(-0.2, 0.9, -1.0).normalize();
-const LIGHT_DISTANCE = 40;
-const SHADOW_MAP = 2048;
-/** Half-widths (m) the shadow box can take: the smallest that holds every active player, so the shadows stay sharp up close. */
-const SHADOW_HALVES = [6, 9, 14, 22, 34, 52, 80] as const;
 
 /** The camera sits CAM_H high and CAM_D back from the point it looks at, both multiplied by the zoom (pull-back). */
 const CAM_H = 22;
@@ -146,10 +135,6 @@ export class Stage {
   private readonly marks: { mesh: THREE.Group; kind: DrawnMarker['kind']; human: number; player: number }[] = [];
   private readonly handsAt = new Float64Array(3);
   private matchView = false;
-  private readonly key: THREE.DirectionalLight;
-  private readonly fill: THREE.DirectionalLight;
-  private readonly rim: THREE.DirectionalLight;
-  private shadowHalf = 0;
   private readonly ball: THREE.Mesh;
   private readonly shadow: THREE.Mesh;
   private readonly ballTurn = new THREE.Quaternion();
@@ -171,22 +156,9 @@ export class Stage {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.graphics = new Graphics();
     this.renderer.setClearColor(0x080b10);
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
-
     this.camera = new THREE.PerspectiveCamera(35, 16 / 9, 0.5, 400);
 
-    this.scene.add(new THREE.HemisphereLight(0xb8c8e8, 0x2c4a30, 0.9));
-    this.key = new THREE.DirectionalLight(0xfff3e2, 2.4);
-    this.key.castShadow = true;
-    this.key.shadow.mapSize.set(SHADOW_MAP, SHADOW_MAP);
-    this.key.shadow.radius = 3;
-    this.key.shadow.bias = -0.0004;
-    this.key.shadow.normalBias = 0.015;
-    this.fill = new THREE.DirectionalLight(0xdfe7ff, 0.75);
-    this.rim = new THREE.DirectionalLight(0xe8f0ff, 0.6);
-    this.scene.add(this.key, this.key.target, this.fill, this.fill.target, this.rim, this.rim.target);
-    this.aimLights(0, 0, SHADOW_HALVES[SHADOW_HALVES.length - 1]!);
+    addFloodlights(this.scene);
 
     // surround and pitch
     const surround = new THREE.Mesh(new THREE.PlaneGeometry(400, 300), new THREE.MeshBasicMaterial({ color: 0x0c1118 }));
@@ -200,21 +172,11 @@ export class Stage {
     pitch.rotation.x = -Math.PI / 2;
     this.scene.add(pitch);
 
-    // The pitch takes no light (it is a flat picture), so the players' shadows fall on a clear plane just above it.
-    const catcher = new THREE.Mesh(
-      new THREE.PlaneGeometry(SIM.pitch.length + MARGIN * 2, SIM.pitch.width + MARGIN * 2),
-      new THREE.ShadowMaterial({ opacity: 0.5, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
-    );
-    catcher.rotation.x = -Math.PI / 2;
-    catcher.position.y = 0.006;
-    catcher.renderOrder = -1;
-    catcher.receiveShadow = true;
-    this.scene.add(catcher);
-
     this.scene.add(buildGoal(-1), buildGoal(1));
 
     for (let i = 0; i < 2; i++) this.figures.push(this.buildFigure());
     this.bodies = new PlayerBodies(this.scene, looks);
+    this.scene.onBeforeRender = () => this.bodies.shadows.update(this.graphics.level);
     for (let i = 0; i < 2; i++) this.arrows.push(this.buildArrow(COLOURS[i] ?? 0xffffff));
     for (let h = 0; h < 2; h++) for (const kind of ['pass', 'through', 'long'] as const) this.marks.push({ mesh: this.buildMark(COLOURS[h] ?? 0xffffff, kind), kind, human: h, player: -1 });
 
@@ -328,51 +290,6 @@ export class Stage {
     stamina.visible = false;
     track.visible = false;
     return { power, stamina, track, staminaMat, lastPower: -1, lastStamina: -1 };
-  }
-
-  /** Put the lights where they shine on (x, z), and the key light's shadow box (half its width `half`, in metres) around it. */
-  private aimLights(x: number, z: number, half: number): void {
-    const aim = (l: THREE.DirectionalLight, dir: THREE.Vector3): void => {
-      l.position.set(x + dir.x * LIGHT_DISTANCE, dir.y * LIGHT_DISTANCE, z + dir.z * LIGHT_DISTANCE);
-      l.target.position.set(x, 0.9, z);
-    };
-    aim(this.key, KEY_DIR);
-    aim(this.fill, FILL_DIR);
-    aim(this.rim, RIM_DIR);
-    if (half !== this.shadowHalf) {
-      this.shadowHalf = half;
-      const cam = this.key.shadow.camera;
-      cam.left = -half;
-      cam.right = half;
-      cam.top = half;
-      cam.bottom = -half;
-      cam.near = 4;
-      cam.far = LIGHT_DISTANCE + half + 10;
-      cam.updateProjectionMatrix();
-    }
-  }
-
-  /**
-   * The light follows what the camera must show (the active players in practice; the ball and the controlled players in a
-   * match), and its shadow box is the smallest step that holds all of them with room round them (a match: 12 m, so the players
-   * near the ball keep their shadows; the far ones may lose them).
-   */
-  private updateLights(points: readonly { x: number; z: number }[], room: number): void {
-    const n = points.length;
-    if (n === 0) return;
-    let sx = 0;
-    let sz = 0;
-    for (const p of points) {
-      sx += p.x;
-      sz += p.z;
-    }
-    const cx = sx / n;
-    const cz = sz / n;
-    let r = 0;
-    for (const p of points) r = Math.max(r, Math.hypot(p.x - cx, p.z - cz));
-    const need = r + room; // the body, its stretched shadow and a little spare
-    const half = SHADOW_HALVES.find((h) => h >= need) ?? SHADOW_HALVES[SHADOW_HALVES.length - 1]!;
-    this.aimLights(cx, cz, half);
   }
 
   private updateResolution(): void {
@@ -637,12 +554,6 @@ export class Stage {
     this.zoom = THREE.MathUtils.clamp(Math.max(this.zoom, hard), floor, this.zoomMax);
     this.pose(this.camX, this.camZ, this.zoom);
     this.updateEdgeMarkers(world, owners);
-
-    // the light follows what the camera shows
-    this.updateLights(
-      this.matchView ? [{ x: this.camX, z: this.camZ }, ...points.map((p) => ({ x: p.x, z: p.z }))] : act.map((p) => ({ x: p.x, z: -p.y })),
-      this.matchView ? 12 : 4,
-    );
 
     this.renderer.render(this.scene, this.camera);
   }
