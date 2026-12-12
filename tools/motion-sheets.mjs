@@ -25,7 +25,7 @@ const PREFIX = process.argv[3] || 'sheet';
 const ONLY = process.argv[4] ? process.argv[4].split(',').map((s) => s.trim()).filter(Boolean) : null;
 const CAMS = process.argv[5] ? process.argv[5].split(',').map((s) => s.trim()).filter(Boolean) : null;
 if (!OUT) { console.error('usage: node tools/motion-sheets.mjs <output folder> [prefix] [actions]'); process.exit(2); }
-const PORT = 5193;
+const PORT = Number(process.env.SHOTS_PORT || 5193); // another agent can take its own port: SHOTS_PORT=5293
 const BASE = `https://localhost:${PORT}`;
 const require = createRequire(join(PROJECT, 'package.json'));
 const { chromium } = require('playwright-core');

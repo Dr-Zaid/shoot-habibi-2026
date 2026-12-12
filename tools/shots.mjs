@@ -24,7 +24,7 @@ const PART = process.argv[3] ?? 'practice';
 /** An optional fourth argument is put before the extension of every match picture (a second run never overwrites the first). */
 const TAG = process.argv[4] ?? '';
 if (!OUT || !['practice', 'match', 'rules'].includes(PART)) { console.error("usage: node tools/shots.mjs <output folder> [practice|match|rules]"); process.exit(2); }
-const PORT = 5193;
+const PORT = Number(process.env.SHOTS_PORT || 5193); // another agent can take its own port: SHOTS_PORT=5293
 const BASE = `https://localhost:${PORT}`;
 const require = createRequire(join(PROJECT, 'package.json'));
 const { chromium } = require('playwright-core');
