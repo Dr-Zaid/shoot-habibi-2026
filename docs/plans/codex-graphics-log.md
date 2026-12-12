@@ -44,3 +44,9 @@ Reviewed `making-of/stages/06-graphics/shots/04-stadium/` (match 03–06, wide 0
 Generated a multi-scale fibre texture and painted lines from field dimensions. High and Ultra add 65,536 and 147,456 blade triangles. Reviewed goalmouth 12 and softened the visible grid in the first close-up. Overlapping early checks hit a keeper timeout and a 19.27 ms GC pause. The isolated retry with five workers passed unchanged limits. Subsequent runs use five workers.
 
 Reviewed `making-of/stages/06-graphics/shots/05-grass/` (match 03–06, wide 07–10, pitch level 11). SwiftShader ms/frame — Low 1533.30   Medium 1133.30   High 833.30   Ultra 2216.60. `verify:fast` passed (511 + 2), Vite build passed (large chunk warning), size checks passed. Movement 89335 B, body 20588 B, all files 1,038,625 B.
+
+### 06-crowd · Fill both decks with instanced animated supporters in team colours
+
+Low draws 10,395, Medium 15,593 and High and Ultra 20,791 supporters. The camera-facing figures use a generated atlas. Checked images 13–15 as a simulated shot raised the home reaction from 0.08 through 0.69 to 1.00.
+
+Reviewed `making-of/stages/06-graphics/shots/06-crowd/` (match 03–06, wide 07–10, pitch level 11). SwiftShader ms/frame — Low 300.00   Medium 349.97   High 405.57   Ultra 949.95. `verify:fast` passed (511 + 2), Vite build passed (large chunk warning), size checks passed. Movement 89335 B, body 20588 B, all files 1,042,945 B.

@@ -3,6 +3,7 @@
  * The players are the Milestone 2 bodies (src/render/players.ts); the rings at their feet and the ball stay simple shapes.
  */
 import * as THREE from 'three';
+import { Crowd } from './stadium/crowd';
 import { turf, grassBlades } from './stadium/turf';
 import { addStadium } from './stadium/bowl';
 import { addFloodlights } from './stadium/floodlights';
@@ -120,6 +121,7 @@ const MARK_IN = 0.86;
 const MARK_OUT = 1.16;
 
 export class Stage {
+  private readonly crowd: Crowd;
   private readonly blades: ReturnType<typeof grassBlades>;
   private readonly stadium: ReturnType<typeof addStadium>;
   private readonly film: Film;
@@ -160,6 +162,7 @@ export class Stage {
 
     addFloodlights(this.scene);
     this.stadium = addStadium(this.scene);
+    this.crowd = new Crowd(this.scene);
 
     // surround and pitch
     const surround = new THREE.Mesh(new THREE.PlaneGeometry(400, 300), new THREE.MeshBasicMaterial({ color: 0x0c1118 }));
@@ -175,6 +178,7 @@ export class Stage {
 
     for (let i = 0; i < 2; i++) this.figures.push(this.buildFigure());
     this.bodies = new PlayerBodies(this.scene, looks);
+    this.crowd.teams(looks);
     this.scene.onBeforeRender = () => this.bodies.shadows.update(this.graphics.level);
     for (let i = 0; i < 2; i++) this.arrows.push(this.buildArrow(COLOURS[i] ?? 0xffffff));
     for (let h = 0; h < 2; h++) for (const kind of ['pass', 'through', 'long'] as const) this.marks.push({ mesh: this.buildMark(COLOURS[h] ?? 0xffffff, kind), kind, human: h, player: -1 });
@@ -254,6 +258,7 @@ export class Stage {
   setPlayers(looks: readonly CharacterLook[]): void {
     this.bodies.dispose();
     this.bodies = new PlayerBodies(this.scene, looks);
+    this.crowd.teams(looks);
   }
 
   private ringGeo(cache: (THREE.RingGeometry | null)[], steps: number, inner: number, outer: number): THREE.RingGeometry {
@@ -556,6 +561,7 @@ export class Stage {
 
     this.stadium(this.graphics.level);
     this.blades(this.graphics.level);
+    this.crowd.update(world, this.graphics.level);
     this.film.draw(this.scene, this.camera, this.graphics.level);
   }
 
