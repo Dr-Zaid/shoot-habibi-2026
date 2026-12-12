@@ -304,7 +304,7 @@ function shirtNumber(m: Match, index: number): number | undefined {
 
 /**
  * The referee's decisions and the restarts, shown small under the score (the same caption as a goal, which outranks them): "Foul",
- * "Advantage", "Yellow card" or "Red card" with a small card and the player's number, "Throw-in", "Corner", "Goal kick".
+ * "Offside", "Advantage", "Yellow card" or "Red card" with a small card and the player's number, "Throw-in", "Corner", "Goal kick".
  */
 function refereeCaptions(m: Match, now: number): void {
   for (let i = 0; i < m.refEvents.length; i++) {
@@ -314,7 +314,9 @@ function refereeCaptions(m: Match, now: number): void {
     if (refKeys[i] === key) continue;
     const first = refKeys[i] === undefined;
     refKeys[i] = key;
-    if (e.card === 'yellow' || e.card === 'red') {
+    if (e.kind === 'offside') {
+      if (first) hud.say('Offside', 2000, now, { priority: 1 });
+    } else if (e.card === 'yellow' || e.card === 'red') {
       hud.say(e.card === 'red' ? 'Red card' : 'Yellow card', 2600, now, { priority: 1, card: e.card, number: shirtNumber(m, e.tackler) });
     } else if (e.advantage === 'played') hud.say('Advantage', 2000, now, { priority: 1 });
     else if (first || e.advantage === 'calledBack') hud.say('Foul', 2000, now, { priority: 1 });

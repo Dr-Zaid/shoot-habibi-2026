@@ -180,7 +180,7 @@ function summarise(rs) {
     row('corners per match (research 11.10: 2 to 5)', ok.map((r) => r.corners), null, null, f1),
     row('  of them from a keeper holding the ball over 8 s', ok.map((r) => r.keeperHoldCorners), null, null),
     row('dropped balls per match', ok.map((r) => r.droppedBalls), null, null),
-    row('free kicks per match (from fouls; research 11.10 scaled: about 4)', ok.map((r) => r.freeKicks), null, null, f1),
+    row('free kicks per match (from fouls, and indirect from offsides; research 11.10 scaled: about 4)', ok.map((r) => r.freeKicks), null, null, f1),
     row('  of them with a wall (direct, within 30 m of goal)', ok.map((r) => r.freeKickWalls), null, null, f1),
     row('  of them taken quickly (out of range, nobody within 9.15 m)', ok.map((r) => r.freeKickQuick), null, null, f1),
     row('penalties per match (research 11.10: 0.3 real, in 90 minutes)', ok.map((r) => r.penalties), null, null),
@@ -224,7 +224,7 @@ function render(table, reports, seconds, o) {
   lines.push('');
   const worst = reports.reduce((a, b) => (b.longestStuck > a.longestStuck ? b : a), reports[0]);
   const stuck = worst.longestStuck;
-  lines.push(`Crashes: ${crashes.length}${crashes.length ? ` (${crashes.map((r) => `seed ${r.seed}: ${r.crash}`).join('; ')})` : ''}. Matches that did not reach full time: ${unfinished.length}${unfinished.length ? ` (seeds ${unfinished.map((r) => r.seed).join(', ')})` : ''}. Longest stuck state in any match: ${stuck.toFixed(1)} s, seed ${worst.seed} (bar 10 s). Fouls: called by the referee since Milestone 4, step 1; restarts for a ball out of play (throw-ins, goal kicks, corners, the countdowns and the keeper's 8 seconds) since step 2; free kicks and penalties since step 3 (a foul in the offender's own penalty area is a penalty, any other a direct free kick, with a wall within 30 m of goal); offsides and the other cards follow in later steps.`);
+  lines.push(`Crashes: ${crashes.length}${crashes.length ? ` (${crashes.map((r) => `seed ${r.seed}: ${r.crash}`).join('; ')})` : ''}. Matches that did not reach full time: ${unfinished.length}${unfinished.length ? ` (seeds ${unfinished.map((r) => r.seed).join(', ')})` : ''}. Longest stuck state in any match: ${stuck.toFixed(1)} s, seed ${worst.seed} (bar 10 s). Fouls: called by the referee since Milestone 4, step 1; restarts for a ball out of play (throw-ins, goal kicks, corners, the countdowns and the keeper's 8 seconds) since step 2; free kicks and penalties since step 3 (a foul in the offender's own penalty area is a penalty, any other a direct free kick, with a wall within 30 m of goal); offside since step 4 (an indirect free kick where the man became involved); cards with sending off, added time and substitutions since steps 5 and 6.`);
   const totalGoals = reports.map((r) => r.score[0] + r.score[1]);
   lines.push(`Goal count per match, all 200: ${[0, 1, 2, 3, 4, 5, 6, 7].map((g) => `${g}${g === 7 ? '+' : ''}: ${totalGoals.filter((x) => (g === 7 ? x >= 7 : x === g)).length}`).join(', ')}.`);
   lines.push(`Choices by the carriers over the 200 matches (decisions, both teams): ${JSON.stringify(Object.fromEntries(Object.keys(reports[0]?.chosen ?? {}).map((k) => [k, sum(reports.map((r) => r.chosen[k] ?? 0))])))}.`);

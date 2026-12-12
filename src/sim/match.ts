@@ -80,7 +80,7 @@ export interface MatchOptions {
   restarts?: 'laws' | 'standIn';
   /**
    * Offside (Milestone 4, step 4; src/sim/rules/offside.ts): a teammate in an offside position when the ball is played who then becomes
-   * involved gives the other team an indirect free kick (for now the same stand-in restart as a foul). Left out: on for the full game
+   * involved gives the other team an indirect free kick where he became involved (with 'standIn' restarts, the stand-in instead). Left out: on for the full game
    * (`restarts: 'laws'`), off otherwise, so the older scripted tests, which move players about by hand, are not disturbed.
    */
   offside?: boolean;
@@ -262,6 +262,10 @@ export class Match {
     this.restarts = opts.restarts ?? (brains && this.ballPlay ? 'laws' : 'standIn');
     this.offsideOn = opts.offside ?? this.restarts === 'laws';
     this.offsideWatch = new OffsideWatch(2 * PLAYERS_PER_TEAM);
+    // Added time and the computer's changes default to off: the older tests build matches without them and count exact steps to 45:00
+    // and 90:00 (and a change would move a body they script). The full game turns both on: the host page (src/host/main.ts) and the
+    // balance tool (tools/balance.mjs) pass `addedTime: true, computerSubs: true`. The laws' restarts and offside need no option: they are
+    // on by default whenever the computer players play (brains and ball play), as on the host page.
     this.addedTime = opts.addedTime ?? false;
     this.computerSubs = opts.computerSubs ?? false;
     for (let i = 0; i < 2 * PLAYERS_PER_TEAM; i++) {
@@ -485,7 +489,7 @@ export class Match {
   private tickClock(): void {
     const ev = this.lastEvents;
     this.stepInHalf++;
-    if (this.stepInHalf >= this.halfSteps + (this.addedTime ? this.addedSteps() : 0)) {
+    if (this.stepInHalf >= this.halfSteps + (this.addedTime ? this.addedSteps() : 0) && !this.penaltyToComplete()) {
       if (this.half === 1) {
         this.squads.begin(true);
         this.half = 2;
@@ -506,6 +510,21 @@ export class Match {
         ev.fullTime = true;
       }
     }
+  }
+
+  /**
+   * Law 7: a half is extended until a penalty that has been given is completed. True from the foul that gives it (the pause, a man walking
+   * off) through the set-up until the shot is dealt with (the keeper's watch ends, the ball goes out, or a goal). Each stage is bounded in
+   * time (the foul pause, `LEAVE.maxSeconds`, `RESTART.maxSetupSeconds`, `FK.watchSeconds`), so the half always ends.
+   */
+  private penaltyToComplete(): boolean {
+    if (this.restarts !== 'laws') return false;
+    if (this.setPiece) return this.setPiece.kind === 'penalty';
+    if (this.state === 'foul' || this.state === 'stoppage') {
+      const r = this.foulRestart;
+      return r !== null && r.inArea && r.event.kind !== 'offside';
+    }
+    return this.state === 'play' && this.keeperWatch !== null && this.keeperWatch.kickSeen;
   }
 
   /** A goal: the team attacking the end the ball is in scores (an own goal counts for the other side). The conceding side kicks off. */
@@ -663,9 +682,9 @@ export class Match {
 
   /**
    * The referee gives an offside (Milestone 4, step 4): play stops and the other team gets an indirect free kick where the man became
-   * involved: the stand-in restart of a foul until step 3's free kicks (so the "indirect" is not enforced yet: nobody can score
-   * directly from it, but nothing stops the taker shooting). An advantage still running is settled first, as for a foul; if that
-   * sends play back to a foul, the foul stands and the offside is dropped.
+   * involved (Law 11; `restartAfterFoul` gives it through `awardFreeKick(team, x, y, false)`, so a goal straight from it is no goal).
+   * A match with the stand-in restarts (no computer takers) gives the stand-in instead. An advantage still running is settled first,
+   * as for a foul; if that sends play back to a foul, the foul stands and the offside is dropped. Its card and severity fields are blank.
    */
   private callOffside(c: OffsideCall): void {
     if (this.advantage) this.settleAdvantage();
@@ -683,6 +702,7 @@ export class Match {
       x: c.x,
       y: c.y,
       offence: 'none',
+      severity: 0,
       card: 'none',
       cardReason: 'none',
       secondYellow: false,
@@ -690,7 +710,7 @@ export class Match {
       promising: false,
       inArea: false,
       advantage: 'none',
-      restart: 'standIn',
+      restart: this.restarts === 'laws' ? 'freeKick' : 'standIn',
       offside: c,
     };
     if (this.refEvents.length < MAX_REF_EVENTS) this.refEvents.push(event);
@@ -726,10 +746,12 @@ export class Match {
       return;
     }
     if (this.restarts === 'laws') {
-      const kind = restartForFoul(r.inArea, true);
+      // an offside is an indirect free kick wherever it happened (Law 11); a foul is a direct one, or a penalty in the offender's own area
+      const direct = r.event.kind !== 'offside';
+      const kind = restartForFoul(r.inArea, direct);
       r.event.restart = kind;
       if (kind === 'penalty') this.awardPenalty(r.team);
-      else this.awardFreeKick(r.team, r.x, r.y, true);
+      else this.awardFreeKick(r.team, r.x, r.y, direct);
       return;
     }
     this.placeRestart(r.x, r.y, r.team);
@@ -952,7 +974,9 @@ export class Match {
     if (kind === 'throwIn' || kind === 'goalKick' || kind === 'corner') this.squads.added.add(this.half, ADDED.restart);
     const w = this.world;
     const keeperGets = kind === 'droppedBall' && (inPenaltyArea(-1, x, y) || inPenaltyArea(1, x, y));
-    const taker = opts.taker ?? (keeperGets ? team * PLAYERS_PER_TEAM : chooseTaker(this, kind, team, x, y));
+    // a taker named in advance who has since left the pitch (sent off while the set-up waited for him) is chosen again
+    const named = opts.taker !== undefined && w.players[opts.taker]?.active === true ? opts.taker : undefined;
+    const taker = named ?? (keeperGets ? team * PLAYERS_PER_TEAM : chooseTaker(this, kind, team, x, y));
     // a free kick inside a penalty area keeps the opponents outside it: `side` is that goal's end
     if (kind === 'freeKick') side = inPenaltyArea(-1, x, y) ? -1 : inPenaltyArea(1, x, y) ? 1 : 0;
     const direct = kind === 'penalty' || (kind === 'freeKick' && opts.direct !== false);

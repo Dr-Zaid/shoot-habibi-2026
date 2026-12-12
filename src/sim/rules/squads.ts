@@ -77,6 +77,9 @@ export interface MenuView {
 
 const BENCH_FIRST = STARTERS;
 
+/** A man walking off steers round a body within `ahead` m in front of him and less than `width` m to the side of his line, turning by `turn` times the closeness. */
+const AVOID = { ahead: 2.5, width: 1.1, turn: 1.6, tie: 0.05 } as const;
+
 export class Squads {
   /** Who plays in each slot: the team-file index (0 to 17), or -1 when the slot is empty (a man sent off). */
   readonly roster: [number[], number[]] = [[], []];
@@ -272,18 +275,46 @@ export class Squads {
     return this.departures.length > 0;
   }
 
-  /** The stick inputs of the men who are leaving, written into `plan` (a list of 22). The others are left as they are. */
+  /**
+   * The stick inputs of the men who are leaving, written into `plan` (a list of 22). The others are left as they are. While play is stopped
+   * nobody else moves, so a man standing on the way to the exit (the man just fouled, the keeper in front of the goal line) would only be
+   * pushed along by the walker: he steers round him instead (`AVOID`), still with the stick.
+   */
   inputs(plan: Array<SimInput | null | undefined>): void {
+    const ps = this.m.world.players;
     for (const d of this.departures) {
-      const p = this.m.world.players[d.index] as { x: number; y: number };
+      const p = ps[d.index] as { x: number; y: number };
       const out = this.scratch[d.index] as SimInput;
       out.pass = out.shoot = out.through = out.long = false;
       out.slide = false;
       const dx = d.exit.x - p.x;
       const dy = d.exit.y - p.y;
       const dist = Math.hypot(dx, dy);
-      if (dist < 1e-6) setMove(out, 0, 0, 0);
-      else setMove(out, dx / dist, dy / dist, SIM.player.jogSpeed);
+      if (dist < 1e-6) {
+        setMove(out, 0, 0, 0);
+        plan[d.index] = out;
+        continue;
+      }
+      const ux = dx / dist;
+      const uy = dy / dist;
+      // a body ahead and near the line: a push to the side away from him, stronger the nearer he is (one dead ahead, within `tie`: to the walker's right, so float noise cannot swing him from side to side)
+      let side = 0;
+      for (let j = 0; j < ps.length; j++) {
+        const q = ps[j] as { x: number; y: number; active: boolean };
+        if (j === d.index || !q.active) continue;
+        const rx = q.x - p.x;
+        const ry = q.y - p.y;
+        const along = rx * ux + ry * uy;
+        if (along <= 0 || along > AVOID.ahead || along > dist) continue;
+        const across = ry * ux - rx * uy; // > 0: he is to the walker's left
+        if (Math.abs(across) >= AVOID.width) continue;
+        side += (across < -AVOID.tie ? -1 : 1) * (1 - along / AVOID.ahead); // > 0: to his right
+      }
+      // the right of (ux, uy) is (uy, -ux)
+      const sx = ux + AVOID.turn * side * uy;
+      const sy = uy - AVOID.turn * side * ux;
+      const sl = Math.hypot(sx, sy);
+      setMove(out, sx / sl, sy / sl, SIM.player.jogSpeed);
       plan[d.index] = out;
     }
   }
