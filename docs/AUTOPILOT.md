@@ -68,6 +68,8 @@ When he answers, his words go in `making-of/prompts.md` and the item is reopened
 
 If an item cannot move without one of these, park it with the question.
 
+**If the permission system refuses an action** (a push, a publish, stopping a process), do not retry it and do not look for another way to do the same thing. Write what was refused and why it was needed in `making-of/FOR-ZAID.md`, and carry on with work that does not need it. A refused update of the test link does not block the build: the local commits are the record.
+
 ## Leave the machine tidy
 
 - Stop every server and process you started, by its process id. Check with `lsof -nP -iTCP -sTCP:LISTEN` that these ports are free: 5173 (`npm run dev`), 5183 (the pairing test) and 5193 (`tools/shots.mjs`).
