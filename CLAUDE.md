@@ -25,7 +25,9 @@ Public test link (real certificate, no warning): https://dr-zaid.github.io/shoot
 
 2026-12-12: Milestone 3 (the core match) is built from [docs/plans/m3-core-match.md](docs/plans/m3-core-match.md): 11 against 11 with computer brains acting only through the same inputs as a human, a goalkeeper, a clock and a score, balanced over 200 computer matches inside the PRD targets ([docs/plans/balance-m3.md](docs/plans/balance-m3.md), `npm run balance`). Match is the default mode on the host page, Practice keeps the empty pitch. **Milestone 3 is done when Zaid has played a match and said how it feels.**
 
-What comes next is whatever [docs/plans/QUEUE.md](docs/plans/QUEUE.md) says: the rules of Milestone 4 (throw-ins, corners, fouls, offside, cards, substitutions).
+2026-12-13: Zaid played it against the computer and against his brother with two phones ("very cool"). His findings are fixed. Milestone 4 (the rules) is built: tackles, fouls, throw-ins, corners, free kicks, penalties with tilt aiming, offside, cards, added time, substitutions ([docs/plans/balance-m4.md](docs/plans/balance-m4.md)). Codex built the first stadium, crowd, lighting and turf from [docs/plans/codex-graphics.md](docs/plans/codex-graphics.md). The aim mark is not drawn yet.
+
+**What comes next: [docs/plans/m6-wow.md](docs/plans/m6-wow.md)** (queue item Q7). **The main goal is high realism in the whole game: graphics, mechanics and physics, not only the people**, and fast on any computer. It is the handover for the next session and holds the to-do list.
 
 Update this section at the end of each milestone.
 
@@ -43,7 +45,9 @@ Update this section at the end of each milestone.
 - The code is open source on his GitHub, and the game is also on Netlify for people who just want to play. Give players a lot of options.
 - The name is Shoot Habibi 2026.
 - Teams and players are invented for this game, and their names are the joke (Falafelinho for Brazil, Prompt United as a club). He approves every name.
-- **No spending.** Nothing is bought: no licences, no asset packs. Built from scratch.
+- **No spending.** Nothing is bought.
+- 2026-12-13: **existing libraries and free assets are allowed** ("use any library that exists and can help us. We don't need to build every single thing from scratch"). This replaces "built from scratch". The licence rule below still applies to every file.
+- 2026-12-13: what he wants most now: it runs well for as many people as possible and tunes itself to the device; it stops looking cheap; people have real, human faces (invented ones). He wants quick visible results and parallel work.
 - He left the choice of licence and the first publish to Claude. That is done: MIT, public. Do not change either.
 - 2026-12-12: he approved local commits during the unattended build, and a public test link on GitHub Pages with the pushes that keep it current. His words are quoted in the header of [docs/plans/QUEUE.md](docs/plans/QUEUE.md). Any other push or publish still needs him in the conversation.
 - What he cares about, in his words: "the output and the result is a playable game."
@@ -90,7 +94,7 @@ Run from the project folder (quote the path: it has spaces). All were run in Mil
 - `npm run verify`: type check, unit tests (the movement budget timing test in its own pass), build, size budgets, the headless pairing test (practice mode) and the headless match keyboard test, in that order. Minutes, needs internet. This is the check that closes a queue item.
 - `node tools/shots.mjs <folder>`: headless screenshots of every screen into a folder (uses port 5193).
 - `node tools/motion-sheets.mjs <folder> [prefix] [actions] [cameras]`: headless frame sheets of the player's movements from the review page (uses port 5193; never run it at the same time as shots.mjs).
-- `npm run balance`: 200 computer-against-computer matches (about 20 s), writes `docs/plans/balance-m3.md`. Not part of `verify`. Run it after any change to `src/sim/`.
+- `npm run balance`: 200 computer-against-computer matches (about 20 s), writes `docs/plans/balance-m4.md`. Not part of `verify`. Run it after any change to `src/sim/`.
 - `node tools/check-budgets.mjs`: after a build, fails if the movement code is over 100 kB or the body code over 60 kB. Part of `npm run verify`.
 - `node tools/check-preview.mjs`: confirms the preview server is up and the QR code points at this Mac.
 - `node tools/check-test-link.mjs`: pairs a simulated phone through the public test link with certificate checking on.

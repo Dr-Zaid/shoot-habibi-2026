@@ -111,7 +111,8 @@ The ordered list of work for the autopilot ([../AUTOPILOT.md](../AUTOPILOT.md)).
 
 ## Q5. Milestone 4: rules, goalkeeper, set pieces, substitutions
 
-- Status: `doing`
+- Status: `done (awaiting Zaid)`
+- Closed 2026-12-13: a passing test for each rule, balance inside its bars, the aiming maths tested. Published from `0aa9a4b`. **Not drawn yet:** the aim mark and the low camera behind the kicker (moved to Q7, track C). Later log entries for this item sit at the end of this file.
 - Needs: Q4
 - Plan file first: `docs/plans/m4-rules.md`.
 - Evidence to close: a passing simulation test for each rule in PRD section 7 (throw-in, goal kick, corner, foul and free kick, penalty, offside, yellow and red card, injury time, substitutions from a bench of 7 with 5 changes). Balance targets still hold.
@@ -134,10 +135,22 @@ The ordered list of work for the autopilot ([../AUTOPILOT.md](../AUTOPILOT.md)).
   - 2026-12-12: drawing builder started in a worktree from `c0dcb28`: the slide tackle, knock-down and throw-in movements, the pass-target marker, the stamina ring in match mode, the referee's captions, the phone's defending labels.
   - 2026-12-12, drawing the rules (builder in its own worktree, from `c0dcb28`): the slide tackle, the knock-down and the throw-in are drawn (`src/motion/action.ts`, fed by `fillActionView` in `src/render/feed.ts`; the review page has `slide`, `slideJog`, `knockedDown`, `throwIn`); the pass-target mark, a wider stamina ring with a track, and the referee's calls under the score are on the match page. Slide and fall own the body (no gait, no planted foot, blended from the last drawn pose to a lying pose over 12 steps and back to the solver's own standing pose, then a restart in place); the throw-in blends only the arms, the arch and the head over the standing pose, the ball sits between the hands (the simulation keeps it at his feet). New guard `tests/motion/action-guard.test.ts`; the match and stress guards pass unchanged (the match guard now also counts steps of slide, knock-down and throw-in). The pad's defence label for Shoot is still "Tackle" (`tests/human-mode.test.ts` asserts it); Zaid said "Slide".
 
+
+## Q7. The wow round: high realism in everything (graphics, mechanics, physics), fast on any computer
+
+- Status: `doing` (Zaid put this ahead of Q6 on 2026-12-13)
+- Needs: Q5
+- Plan, to-do list and licences: [m6-wow.md](m6-wow.md). Start at "The first hour": one realistic footballer beside the current one, real spin and body contact for the ball, and real frame-rate numbers, all in parallel.
+- Evidence to close: the bars in the plan for tracks A, B, P and C; `npm run verify` passing; Zaid's yes on the human test before it is rolled out to all players.
+- Log:
+  - 2026-12-13: session opened by Zaid ("let's start"). `npm run verify:fast` before any change: 631 + 2 passed. Tracks A, B and P step 1 handed to three builders in parallel, one worktree each. Ports: A 5203, B 5213, P 5223.
+  - 2026-12-13: Zaid decided the goal replays are finished here, not by Codex. Track C step 2 written fresh by a fourth builder (port 5233). The unfinished Codex files in `../shoot-habibi-graphics` stay untouched.
+  - 2026-12-13: Zaid, asked again for this round: "yes, commit locally and update the test link". Finished work is committed locally and the test link updated when a result passes the checks. Pushing the main code to GitHub still needs his word.
+
 ## Q6. Milestone 5: two players and Cup mode
 
 - Status: `todo`
-- Needs: Q5
+- Needs: Q7
 - Plan file first: `docs/plans/m5-two-players-cup.md`.
 - Evidence to close: a headless test with two simulated phones plays a match against each other; a cup of 8 teams can be won, lost, and resumed after a page reload; extra time and penalties decide a draw.
 - Then park for Zaid: a two-phone match with a friend.
