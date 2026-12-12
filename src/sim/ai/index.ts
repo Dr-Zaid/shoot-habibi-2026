@@ -8,6 +8,7 @@ import type { Rng } from '../rng';
 import type { SimInput } from '../world';
 import { applyBall } from './ball';
 import { keeperAct } from './keeper';
+import { limitedTarget } from './onside';
 import { decide, steer } from './player';
 import { blankInput } from './steer';
 import { TeamBrain, type AiMatch, type HumanInputs } from './team';
@@ -109,7 +110,18 @@ export class Brains {
       out.shoot = false;
       out.through = false;
       out.long = false;
-      steer(team.players[slot]!, w.players[i]!, out);
+      // offside and the back line (onside.ts) limit where he walks, not what he plans
+      const pb = team.players[slot]!;
+      const limited = limitedTarget(team, slot, m);
+      const planX = pb.tx;
+      const planY = pb.ty;
+      if (limited) {
+        pb.tx = limited.x;
+        pb.ty = limited.y;
+      }
+      steer(pb, w.players[i]!, out);
+      pb.tx = planX;
+      pb.ty = planY;
       if (m.ballPlay === true) {
         applyBall(m, team, slot, i, out, this.rng);
         if (slot === 0) keeperAct(team, team.players[0]!, i, m, this.rng, out);

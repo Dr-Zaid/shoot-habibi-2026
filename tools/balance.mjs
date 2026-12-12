@@ -156,6 +156,7 @@ function summarise(rs) {
     row('yellow cards per match (first cautions; research 11.10: 0.71)', ok.map((r) => r.yellows), null, null),
     row('second yellows per match (shown as a red)', ok.map((r) => r.secondYellows), null, null),
     row('straight red cards per match (research 11.10: 0.03)', ok.map((r) => r.reds), null, null),
+    row('offsides per match (research 11.10: about 4 in 90 real minutes, 0 to 3 expected here)', ok.map((r) => r.offsides), null, null, f1),
     row('fouls where advantage was played, per match', ok.map((r) => r.advPlayed), null, null),
     row('  of them kept', ok.map((r) => r.advKept), null, null),
     row('  of them called back', ok.map((r) => r.advCalledBack), null, null),
