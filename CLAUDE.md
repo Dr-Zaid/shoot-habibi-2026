@@ -17,15 +17,13 @@ Open source: [github.com/Dr-Zaid/shoot-habibi-2026](https://github.com/Dr-Zaid/s
 
 ## Status
 
-2026-12-12: Milestone 1 (the controller spike) is built from [docs/plans/m1-controller-spike.md](docs/plans/m1-controller-spike.md) and was published as the first commit. PRD is at version 0.6. 
+2026-12-12: Milestone 1 (the controller spike) is built and was tested by Zaid on his iPhone 11. The fixes from that test pass every automated check; his second phone test is still owed.
 
-Zaid tested it on his iPhone 11 the same day: pairing, motion permission and tilt-to-sprint work ("better than I thought"). He found five problems. The fixes are built from [docs/plans/m1-feedback-round-1.md](docs/plans/m1-feedback-round-1.md) and pass the full check (89 unit tests, 96 checks in the headless pairing test): the ball stays with the player who has it, nobody goes off screen, the phone page blocks zoom and resets itself, the stick works like a console thumbstick, and the sensitivity settings are further apart. **Milestone 1 is done when he has tested the fixes on his phone.** The zoom fix in particular could not be reproduced without it.
+2026-12-12: Milestone 2 (the player movement spike) is built from [docs/plans/m2-player-movement.md](docs/plans/m2-player-movement.md), overnight and unattended, following [docs/AUTOPILOT.md](docs/AUTOPILOT.md). One footballer, built entirely in code: walk, jog, sprint, start, stop, turn, pass, shot, dribble touches, two celebrations, a skinned body with kit, number and cartoon face, six looks. Every bar in [docs/plans/QUEUE.md](docs/plans/QUEUE.md) Q3 is a passing test (195 tests). The review page is `review.html` on the test link. **Milestone 2 is done when Zaid says the player looks right.** It also changed the feel: the ball leaves 0.10 s (pass) or 0.13 s (shot) after the button is let go, and dribble touches follow the footsteps.
 
 Public test link (real certificate, no warning): https://dr-zaid.github.io/shoot-habibi-2026/ . Update it with `bash tools/publish-test-link.sh` after a finished queue item.
 
-What comes next is whatever [docs/plans/QUEUE.md](docs/plans/QUEUE.md) says. In short: the player movement spike (Milestone 2), built from scratch in code because Zaid wants no time or money spent on licences (PRD section 14, top risk), and in parallel the match as a pure simulation. The simulation does not wait for his verdict on the player's look; that is a call made for him and listed in the queue.
-
-How the build runs from here: a new session leads as orchestrator and follows [docs/AUTOPILOT.md](docs/AUTOPILOT.md). It hands building to subagents, verifies everything itself, parks what only Zaid can judge in `making-of/FOR-ZAID.md`, and keeps going. The order of work is in [docs/plans/QUEUE.md](docs/plans/QUEUE.md).
+What comes next is whatever [docs/plans/QUEUE.md](docs/plans/QUEUE.md) says: the match as a pure simulation (Milestone 3), which does not wait for his verdict on the player.
 
 Update this section at the end of each milestone.
 
@@ -63,6 +61,7 @@ This is a new game in the genre of mid-2000s football simulations. It is not a r
 ## Working rules for this project
 
 - **Simulation stays separate from drawing.** `src/sim/` has no three.js and no browser APIs, so it runs in tests without a browser.
+- **Movement stays separate from drawing too.** `src/motion/` (how the players move) has no three.js and no browser APIs, so every movement bar is a Vitest test. `src/render/character.ts` only copies its poses onto the body. Players are 1.65 to 1.95 m tall: outside that range the movement bars are not proven.
 - **Teams are data.** One JSON file per team in `src/data/teams/`. No team facts in code.
 - **All phone-link code sits behind the `transport` interface** in `src/net/`. A room holds up to two controllers.
 - **Phone testing needs HTTPS.** Safari gives no motion data on plain `http://`. Use a Netlify preview or a local HTTPS dev server.
@@ -85,8 +84,10 @@ Run from the project folder (quote the path: it has spaces). All were run in Mil
 - `npm run test:e2e`: headless pairing test. Starts its own dev server on port 5183, drives headless Chromium from `~/Library/Caches/ms-playwright/`, and needs internet for the public PeerJS broker. Exit code 2 means the broker was unreachable. Set `E2E_SHOTS=<folder>` to save two screenshots.
 - `npm run build`: typecheck, then `vite build` into `dist/` (two pages: host and pad).
 - `npm run verify:fast`: type check and unit tests. Seconds, offline.
-- `npm run verify`: type check, unit tests, build and the headless pairing test, in that order. Minutes, needs internet. This is the check that closes a queue item.
+- `npm run verify`: type check, unit tests, build, size budgets and the headless pairing test, in that order. Minutes, needs internet. This is the check that closes a queue item.
 - `node tools/shots.mjs <folder>`: headless screenshots of every screen into a folder (uses port 5193).
+- `node tools/motion-sheets.mjs <folder> [prefix] [actions] [cameras]`: headless frame sheets of the player's movements from the review page (uses port 5193; never run it at the same time as shots.mjs).
+- `node tools/check-budgets.mjs`: after a build, fails if the movement code is over 100 kB or the body code over 60 kB. Part of `npm run verify`.
 - `node tools/check-preview.mjs`: confirms the preview server is up and the QR code points at this Mac.
 - `node tools/check-test-link.mjs`: pairs a simulated phone through the public test link with certificate checking on.
 - `bash tools/publish-test-link.sh`: builds for the public test link and pushes the build to the `gh-pages` branch, then rebuilds the local version. Zaid approved this link and its updates on 2026-12-12.

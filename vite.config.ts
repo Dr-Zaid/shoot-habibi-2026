@@ -43,6 +43,19 @@ export default defineConfig({
       input: {
         host: resolve(root, 'index.html'),
         pad: resolve(root, 'pad/index.html'),
+        review: resolve(root, 'review.html'),
+      },
+      output: {
+        // The movement solver (src/motion/, no three.js) gets its own chunk, so its size can be read straight off dist/
+        // (tools/check-budgets.mjs: under 100,000 bytes minified). The body (src/render/character.ts) gets its own too
+        // (under 60,000 bytes); it imports three.js, which stays in the shared chunk.
+        codeSplitting: {
+          groups: [
+            { name: 'motion', test: /[\\/]src[\\/]motion[\\/]/ },
+            // only the body itself: its imports (three.js, the motion code) stay in their own chunks
+            { name: 'character', test: /[\\/]src[\\/]render[\\/]character\.ts$/, includeDependenciesRecursively: false },
+          ],
+        },
       },
     },
   },

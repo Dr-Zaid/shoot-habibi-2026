@@ -371,6 +371,7 @@ Proposed. Becomes fixed when Zaid says go.
 ```
 docs/               this PRD, research, one plan file per milestone
 src/sim/            the match: players, ball, rules, computer players. No drawing, no browser APIs.
+src/motion/         how the players move: gait, leg IK, kicks, dribble touches, celebrations. Built in code. No drawing, no browser APIs.
 src/render/         three.js scene, characters, stadium, cameras, replays
 src/input/          keyboard, phone controller state
 src/net/            transport interface, pairing, the broker adapter

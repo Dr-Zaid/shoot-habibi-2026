@@ -3,8 +3,8 @@
 // Starts its own dev server on port 5193, pairs a simulated iPhone 11 (896 x 414), saves numbered PNGs, stops the server.
 // The frame rate shown in these pictures is from a browser with no graphics card. It is not the real frame rate.
 import { createRequire } from 'node:module';
-import { spawn } from 'node:child_process';
-import { readdirSync, existsSync, mkdirSync } from 'node:fs';
+import { spawn, execFileSync } from 'node:child_process';
+import { readdirSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
 
@@ -100,6 +100,77 @@ try {
   await pad.mouse.up();
   await sleep(500);
   await host.screenshot({ path: join(OUT, '10-pitch-shot-in-flight.png') });
+
+  // ---- both players on the pitch (Milestone 2, step 8): Player 1 on the phone, Player 2 on the host's keyboard (the free slot).
+  // the headless renderer is slow: let two new frames be drawn first, so the picture shows the state the numbers describe
+  const freshFrame = () => host.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r)))));
+  // The 3D canvas of the very frame the game has just drawn (read in a frame callback that runs after the game's own).
+  const canvasShot = async (file) => {
+    const url = await host.evaluate(() => new Promise((r) => requestAnimationFrame(() => r(document.getElementById('scene').toDataURL('image/png')))));
+    writeFileSync(file, Buffer.from(url.split(',')[1], 'base64'));
+  };
+  // A clipped screenshot can come from an older frame in this slow browser, so a crop is a whole-page picture cut down with sips (macOS).
+  const crop = async (name, px, py, w = 420, h = 236) => {
+    const vp = host.viewportSize();
+    const x = Math.max(0, Math.min(vp.width - w, px - w / 2));
+    const y = Math.max(0, Math.min(vp.height - h, py - h / 2));
+    const file = join(OUT, name);
+    await canvasShot(file);
+    execFileSync('sips', ['-c', String(h * 2), String(w * 2), '--cropOffset', String(Math.round(y * 2)), String(Math.round(x * 2)), file], { stdio: 'ignore' });
+  };
+  const screen = () => host.evaluate(() => window.__game.screen());
+  await host.evaluate(() => {
+    const g = window.__game;
+    g.world.resetKickoff();
+    const [a, b] = g.world.players;
+    a.x = -7; a.y = -3; a.heading = 0.3;
+    b.x = 9; b.y = 4; b.heading = Math.PI;
+    g.world.ball.x = a.x + 1.0; g.world.ball.y = a.y + 0.3;
+  });
+  await host.keyboard.down('ArrowLeft'); // Player 2 jogs towards the ball
+  await pad.mouse.move(160, 260);
+  await pad.mouse.down();
+  await pad.mouse.move(200, 225, { steps: 4 }); // Player 1 dribbles up-right
+  await sleep(1300);
+  await freshFrame();
+  await host.screenshot({ path: join(OUT, '12-game-both-players-dribbling.png') });
+  const sc = await screen();
+  await crop('13-closeup-player-1-dribbling-blue.png', sc.players[0].x, sc.players[0].y - 20);
+  await crop('14-closeup-player-2-jogging-red.png', sc.players[1].x, sc.players[1].y - 20);
+  console.log('screen', JSON.stringify(sc.players.map((p) => [Math.round(p.x), Math.round(p.y)])), 'ball', Math.round(sc.ball.x), Math.round(sc.ball.y));
+  await host.keyboard.up('ArrowLeft');
+  await pad.mouse.up();
+
+  // a goal: Player 1 shoots from 14 m, then celebrates with the arms wide
+  await host.evaluate(() => {
+    const g = window.__game;
+    g.world.resetKickoff();
+    const [a, b] = g.world.players;
+    a.x = 38; a.y = 0; a.heading = 0;
+    b.x = 8; b.y = -6; b.heading = Math.PI;
+    g.world.ball.x = a.x + 0.8; g.world.ball.y = 0;
+  });
+  // keep the sim's kick-off reset from cutting the celebration short while the slow headless browser takes its pictures
+  await host.evaluate(() => { window.__game.world.resetKickoff = () => {}; });
+  const goalsBefore = await host.evaluate(() => window.__game.sim.goals);
+  await pad.mouse.move(sb.x + sb.width / 2, sb.y + sb.height / 2);
+  await pad.mouse.down();
+  await sleep(700);
+  await pad.mouse.up();
+  await waitFor(async () => (await host.evaluate(() => window.__game.sim.goals)) > goalsBefore, 8000, 'a goal');
+  // the arms go out once the shot's follow-through is over: wait until they are part of the way out, then until fully out
+  const armsOut = (w) => waitFor(() => host.evaluate((x) => window.__game.celebration(0) >= x, w), 6000, `arms ${w} out`);
+  const celebrating = await armsOut(0.5).then(() => true, () => false);
+  console.log('celebration reached half way:', celebrating);
+  await freshFrame();
+  console.log('after goal:', JSON.stringify(await host.evaluate(() => { const g = window.__game; const w = g.world; return { goals: w.goals, t: w.time, ball: [w.ball.x, w.ball.y, w.ball.inNet], p0: [w.players[0].x, w.players[0].y, w.players[0].speed], cel: g.celebration(0) }; })));
+  await host.screenshot({ path: join(OUT, '15-goal-celebration-arms-wide-early.png') });
+  const gs = await screen();
+  await crop('16-closeup-goal-celebration.png', gs.players[0].x, gs.players[0].y - 20);
+  await armsOut(0.95).catch(() => {});
+  await sleep(600);
+  console.log('weight before crop 17:', await host.evaluate(() => window.__game.celebration(0)), 'sim t', await host.evaluate(() => window.__game.world.time));
+  await crop('17-closeup-goal-celebration-later.png', (await screen()).players[0].x, (await screen()).players[0].y - 20);
 
   await pad.click('#gearBtn');
   await sleep(300);

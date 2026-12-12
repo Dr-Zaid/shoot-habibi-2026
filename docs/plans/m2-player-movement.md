@@ -18,8 +18,8 @@ The solver's output each step is a **pose**: the root (pelvis) position and rota
 
 ## Definitions the tests use
 
-- **Planted foot:** a foot the solver marks as in contact. Its **slip** is how far the ankle point moves along the ground (x and y only) from touch-down to lift-off.
-- **Moonwalking:** over each full stride (left touch-down to the next left touch-down), compare the distance between the two footprints with the distance the pelvis travelled. They must match within 5 percent. Measured at steady speed, after the first two strides.
+- **Planted foot:** a foot the solver marks as in contact. Its **slip** is how far the point that carries the weight moves along the ground (x and y only): the ankle (heel) from heel strike to heel-off, and the ball of the foot from heel strike to toe-off. Once the heel lifts, the ankle must rise and move round the ball of the foot, as a real foot does, so it is not measured then. (Changed 2026-12-12 in step 3: the first version measured the ankle until lift-off, which forced a flat-footed push-off and a crouched sprint.)
+- **Moonwalking:** over each full stride (left touch-down to the next left touch-down), compare the distance between the two footprints with the distance the pelvis travelled. They must match within 5 percent. Measured at steady speed, after the first two strides. On a curve, compare the angle each sweeps around the turn centre instead of the distance: leaning into a turn puts the feet on a wider circle than the pelvis, which is correct, not sliding. (Added 2026-12-12 in step 3.)
 - **Joint turn:** for every joint, the angle of the change in its *local* rotation between two consecutive 60 Hz steps. The root's yaw counts as a joint too. Bar: at most 25 degrees.
   - Note on the kick: 25 degrees a step is 1500 degrees per second per joint. The research gives peak knee extension of 860 to 1720 degrees per second, so a knee near the top of that range is just inside the bar. Hip and knee together, each under the bar, still put the foot at about 20 m/s, close to the measured 18.6 to 23 m/s (research 9.5). So the bar does not force a slow kick.
 - **Kick contact point:** the centre of the striking surface. Instep shot: the top of the foot, half-way between ankle and toe. Side-foot pass: the inside of the foot, below the ankle. Bar: within 10 cm of the ball's centre at the step the simulation releases the ball.
@@ -78,7 +78,7 @@ Each step is built by a subagent with this file as its brief, then verified by t
 
 - Start: the first steps short and quick, the body leaning forward, rising upright at speed (research 9.1, 9.6).
 - Stop: braking steps with the feet landing ahead of the body, the body lowering each step, up to about six steps from a full sprint; then a settle into the stand.
-- Turn: lean into the turn by tan(angle) = sideways acceleration / 9.81, capped (start at 25 degrees); the outside foot plants on a sharp turn; the 180 turn uses a braking step and a plant.
+- Turn: lean into the turn by tan(angle) = sideways acceleration / 9.81, capped: at most 25 degrees averaged over a stride and 30 degrees at any step; the outside foot plants on a sharp turn; the 180 turn uses a braking step and a plant where the simulation's path allows one (its stick reversal at a sprint is an arc, not a stop).
 - Lean into acceleration and braking the same way, capped.
 - Stand: weight shifts slowly between the feet, small breathing, head follows the ball.
 - **Bars (tests on traces 2 to 6):** slip, moonwalk and joint bars still hold, including across every change; the lean is towards the turn centre in a turn and forward when speeding up; within 1 s of standing still the lean is under 1 degree. **Sheets:** start, stop from sprint, jog circle, the 180 turn.

@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { SIM } from '../src/sim/config';
 import { inputFromPad } from '../src/sim/input';
 import { stickSpeed, stickValue } from '../src/sim/stick';
-import { NO_INPUT, World } from '../src/sim/world';
-import type { SimInput } from '../src/sim/world';
+import { NO_INPUT, World, contactSteps } from '../src/sim/world';
+import type { KickKind, SimInput } from '../src/sim/world';
 
 const inp = (o: Partial<SimInput>): SimInput => ({ ...NO_INPUT, ...o });
 
@@ -13,6 +13,11 @@ function runFor(w: World, seconds: number, input: SimInput | ((t: number) => Sim
     const a = typeof input === 'function' ? input(i * SIM.dt) : input;
     w.step([a, p2]);
   }
+}
+
+/** The kick waits for its contact moment after the button is let go (6 steps for a pass, 8 for a shot): step through it. */
+function throughContact(w: World, kind: KickKind): void {
+  for (let i = 0; i < contactSteps(kind); i++) w.step([NO_INPUT, NO_INPUT]);
 }
 
 function newWorld(): World {
@@ -366,11 +371,13 @@ describe('holding the ball (Fix 1)', () => {
     expect(mean).toBeLessThan(w.players[0]!.speed + 0.5);
   });
 
+  // Changed in M2 step 4: the ball now leaves after the contact delay, so the test steps through it before reading the ball.
   it('a pass and a shot take the ball away; the kicker cannot take it back for 0.25 s', () => {
     for (const kind of ['pass', 'shoot'] as const) {
       const w = holding();
       runFor(w, 0.2, inp({ [kind]: true }));
       w.step([NO_INPUT, NO_INPUT]); // release
+      throughContact(w, kind);
       expect(w.ball.owner, kind).toBe(-1);
       expect(Math.hypot(w.ball.vx, w.ball.vy), kind).toBeGreaterThan(11);
       expect(w.players[0]!.lockout, kind).toBeGreaterThan(0.2);
@@ -579,12 +586,14 @@ describe('holding the ball (Fix 1)', () => {
     expect(jog.ball.owner).toBe(0);
   });
 
+  // Changed in M2 step 4: a kick would leave after the contact delay, so the test steps through it before reading the ball.
   it('a stuck-ball kick by someone who does not hold it is ignored', () => {
     const w = holding(true);
     w.players[1]!.x = 1.0;
     w.players[1]!.y = 0.5;
     for (let i = 0; i < 20; i++) w.step([NO_INPUT, inp({ pass: true })]);
     w.step([NO_INPUT, NO_INPUT]);
+    throughContact(w, 'pass');
     expect(w.ball.owner).toBe(0);
     expect(Math.hypot(w.ball.vx, w.ball.vy)).toBeLessThan(0.5);
   });
@@ -667,6 +676,7 @@ describe('after a goal (Fix 2)', () => {
 });
 
 describe('kicks', () => {
+  // Changed in M2 step 4: the ball now leaves after the contact delay, so the test steps through it before reading the ball.
   it('pass: leaves at 12 to 22 m/s along the stick, then stops by itself', () => {
     const w = new World();
     w.setActive(0, true);
@@ -676,6 +686,7 @@ describe('kicks', () => {
     // tap: minimum power
     for (let i = 0; i < 5; i++) w.step([inp({ pass: true }), NO_INPUT]);
     w.step([inp({ pass: false, x: 1 }), NO_INPUT]);
+    throughContact(w, 'pass');
     const v = Math.hypot(w.ball.vx, w.ball.vy);
     expect(v).toBeGreaterThanOrEqual(11.5);
     expect(v).toBeLessThan(14);
@@ -685,6 +696,7 @@ describe('kicks', () => {
     expect(w.ball.x).toBeGreaterThan(-40);
   });
 
+  // Changed in M2 step 4: the ball now leaves after the contact delay, so the test steps through it before reading the ball.
   it('pass power grows with hold time, up to 22 m/s at 0.6 s', () => {
     const speedFor = (ticks: number) => {
       const w = new World();
@@ -694,6 +706,7 @@ describe('kicks', () => {
       w.ball.y = 0;
       for (let i = 0; i < ticks; i++) w.step([inp({ pass: true }), NO_INPUT]);
       w.step([NO_INPUT, NO_INPUT]);
+      throughContact(w, 'pass');
       return Math.hypot(w.ball.vx, w.ball.vy);
     };
     expect(speedFor(36)).toBeGreaterThan(21.5);
@@ -702,6 +715,7 @@ describe('kicks', () => {
     expect(speedFor(18)).toBeGreaterThan(speedFor(3));
   });
 
+  // Changed in M2 step 4: the ball now leaves after the contact delay, so the test steps through it before reading the ball.
   it('shoot: 20 to 33 m/s with lift that grows; through is 2/3 of a pass; long flies at 30 degrees', () => {
     const kick = (button: 'shoot' | 'through' | 'long', ticks: number) => {
       const w = new World();
@@ -711,6 +725,7 @@ describe('kicks', () => {
       w.ball.y = 0;
       for (let i = 0; i < ticks; i++) w.step([inp({ [button]: true }), NO_INPUT]);
       w.step([NO_INPUT, NO_INPUT]);
+      throughContact(w, button);
       return { h: Math.hypot(w.ball.vx, w.ball.vy), v: w.ball.vz };
     };
     const weak = kick('shoot', 3);
@@ -749,6 +764,169 @@ describe('kicks', () => {
     w.feint(0, -1);
     runFor(w, 0.5);
     expect(w.players[0]!.y).toBeCloseTo(y0, 1);
+  });
+});
+
+describe('the kick timing (M2 step 4): the ball leaves after a contact delay', () => {
+  it('a pass leaves exactly 6 steps (0.10 s) and a shot 8 steps (0.13 s) after the button is let go', () => {
+    expect(contactSteps('pass')).toBe(6);
+    expect(contactSteps('through')).toBe(6);
+    expect(contactSteps('shoot')).toBe(8);
+    expect(contactSteps('long')).toBe(8);
+    for (const kind of ['pass', 'shoot', 'through', 'long'] as const) {
+      const w = holding();
+      runFor(w, 0.3, inp({ [kind]: true }));
+      w.step([NO_INPUT, NO_INPUT]); // let go
+      const letGo = w.steps - 1;
+      expect(w.players[0]!.kick.active, kind).toBe(true);
+      for (let i = 1; i < contactSteps(kind); i++) {
+        w.step([NO_INPUT, NO_INPUT]);
+        expect(w.ball.owner, `${kind} step ${i}`).toBe(0);
+        expect(w.lastEvents.kicks, `${kind} step ${i}`).toBe(0);
+      }
+      w.step([NO_INPUT, NO_INPUT]);
+      expect(w.ball.owner, kind).toBe(-1);
+      expect(w.lastEvents.kicks, kind).toBe(1);
+      expect(w.lastKick.step - letGo, kind).toBe(contactSteps(kind));
+      expect(w.lastKick.player, kind).toBe(0);
+      expect(w.players[0]!.kick.active, kind).toBe(false);
+    }
+  });
+
+  it('direction and power are those fixed when the button is let go, whatever the stick and buttons do after', () => {
+    const run = (after: SimInput) => {
+      const w = holding();
+      runFor(w, 1, inp({ x: 1 })); // jogging along +x with the ball
+      runFor(w, 0.3, inp({ x: 1, pass: true }));
+      w.step([inp({ y: 1 }), NO_INPUT]); // let go with the stick pointing up the screen: a pass sideways
+      for (let i = 0; i < contactSteps('pass'); i++) w.step([after, NO_INPUT]);
+      return w;
+    };
+    const plain = run(NO_INPUT);
+    const busy = run(inp({ x: -1, y: -1, pass: true, shoot: true, sprint: 1 }));
+    for (const w of [plain, busy]) {
+      expect(w.ball.owner).toBe(-1);
+      const v = Math.hypot(w.ball.vx, w.ball.vy);
+      expect(Math.atan2(w.ball.vy, w.ball.vx)).toBeCloseTo(Math.PI / 2, 6);
+      // 0.3 s of a 0.6 s pass charge: half power (the step that pressed counts too), less one step of rolling
+      expect(v).toBeGreaterThan(SIM.kick.passMin + (SIM.kick.passMax - SIM.kick.passMin) * 0.45);
+      expect(v).toBeLessThan(SIM.kick.passMin + (SIM.kick.passMax - SIM.kick.passMin) * 0.56);
+    }
+    expect(busy.ball.vx).toBeCloseTo(plain.ball.vx, 9);
+    expect(busy.ball.vy).toBeCloseTo(plain.ball.vy, 9);
+  });
+
+  it('while the kick waits he keeps the ball, it eases to the kick spot beside his plant foot, and leaves from there', () => {
+    for (const foot of ['right', 'left'] as const) {
+      const w = holding();
+      w.players[0]!.strongFoot = foot;
+      runFor(w, 1, inp({ x: 1 }));
+      runFor(w, 0.2, inp({ x: 1, shoot: true }));
+      w.step([inp({ x: 1 }), NO_INPUT]);
+      const p = w.players[0]!;
+      let maxJump = 0;
+      let last = { x: w.ball.x - p.x, y: w.ball.y - p.y };
+      for (let i = 1; i < contactSteps('shoot'); i++) {
+        w.step([inp({ x: 1 }), NO_INPUT]);
+        expect(w.ball.owner).toBe(0);
+        const rel = { x: w.ball.x - p.x, y: w.ball.y - p.y };
+        maxJump = Math.max(maxJump, Math.hypot(rel.x - last.x, rel.y - last.y));
+        last = rel;
+      }
+      const predicted = { x: p.kick.spotX, y: p.kick.spotY };
+      w.step([inp({ x: 1 }), NO_INPUT]);
+      // contact: ahead along the kick, to the kicking foot's side (right foot: -y here)
+      const side = foot === 'right' ? -1 : 1;
+      expect(w.lastKick.x - p.x).toBeCloseTo(SIM.kick.spotAhead, 9);
+      expect(w.lastKick.y - p.y).toBeCloseTo(side * SIM.kick.spotSide, 9);
+      expect(w.lastKick.foot).toBe(foot);
+      // the prediction made one step before was exact (nothing changed)
+      expect(Math.hypot(predicted.x - w.lastKick.x, predicted.y - w.lastKick.y)).toBeLessThan(1e-9);
+      // eased, never jumping (it comes back from 0.7 m ahead at a jog)
+      expect(maxJump).toBeLessThan(0.15);
+      // and the flight starts from that spot: one step of flight from it
+      const v = Math.hypot(w.ball.vx, w.ball.vy);
+      expect(Math.hypot(w.ball.x - w.lastKick.x, w.ball.y - w.lastKick.y)).toBeLessThan(v * SIM.dt + 0.01);
+    }
+  });
+
+  it('a tackle during the delay cancels the kick: the tackler keeps the ball and nothing flies', () => {
+    const w = holding(true);
+    runFor(w, 0.2, inp({ pass: true }));
+    w.step([NO_INPUT, NO_INPUT]); // let go
+    expect(w.players[0]!.kick.active).toBe(true);
+    const p2 = w.players[1]!;
+    p2.x = 1.4;
+    p2.y = 0;
+    p2.heading = Math.PI;
+    w.ball.protect = 0;
+    w.step([NO_INPUT, inp({ shoot: true })]); // tackled
+    expect(w.ball.owner).toBe(1);
+    expect(w.players[0]!.kick.active).toBe(false);
+    for (let i = 0; i < 20; i++) w.step([NO_INPUT, inp({ shoot: true })]);
+    expect(w.ball.owner).toBe(1);
+    expect(w.lastKick.step).toBe(-1);
+    expect(Math.hypot(w.ball.vx, w.ball.vy)).toBeLessThan(5);
+  });
+
+  it('a pass back the way he came at full sprint is a pass: the stick reversed on the release does not knock it loose', () => {
+    const w = holding();
+    runFor(w, 4, inp({ x: 1, sprint: 1 }));
+    runFor(w, 0.1, inp({ x: 1, sprint: 1, pass: true }));
+    w.step([inp({ x: -1, sprint: 1 }), NO_INPUT]); // let go, aiming back
+    for (let i = 1; i < contactSteps('pass'); i++) {
+      w.step([inp({ x: -1, sprint: 1 }), NO_INPUT]);
+      expect(w.ball.owner).toBe(0);
+    }
+    w.step([inp({ x: -1, sprint: 1 }), NO_INPUT]);
+    expect(w.lastKick.step).toBeGreaterThan(0);
+    expect(w.ball.vx).toBeLessThan(-11);
+    // and with no kick waiting, the same reversal is still a heavy touch
+    const h = holding();
+    runFor(h, 4, inp({ x: 1, sprint: 1 }));
+    runFor(h, 0.1, inp({ x: -1, sprint: 1 }));
+    expect(h.ball.owner).toBe(-1);
+  });
+
+  it('a loose ball within reach is kicked if it is still within reach at contact; one that rolls out of reach is not', () => {
+    const setup = (ballV: number) => {
+      const w = new World();
+      w.setActive(0, true);
+      w.players[1]!.x = 40;
+      w.players[0]!.x = 0;
+      w.players[0]!.y = 0;
+      w.players[0]!.lockout = 1; // he cannot collect it, only kick it
+      w.ball.x = 0.95;
+      w.ball.y = 0;
+      w.ball.vx = ballV;
+      for (let i = 0; i < 3; i++) w.step([inp({ shoot: true }), NO_INPUT]);
+      w.ball.x = 0.95;
+      w.ball.vx = ballV;
+      w.step([NO_INPUT, NO_INPUT]); // let go
+      expect(w.players[0]!.kick.active).toBe(true);
+      expect(w.players[0]!.kick.held).toBe(false);
+      for (let i = 0; i < contactSteps('shoot'); i++) w.step([NO_INPUT, NO_INPUT]);
+      return w;
+    };
+    const still = setup(0);
+    expect(still.lastKick.step).toBeGreaterThan(0);
+    expect(Math.hypot(still.ball.vx, still.ball.vy)).toBeGreaterThan(19.5);
+    const away = setup(3); // 3 m/s away: over 1 m from him by contact
+    expect(away.lastKick.step).toBe(-1);
+    expect(away.players[0]!.kick.active).toBe(false);
+    expect(away.ball.vx).toBeLessThan(3.1);
+  });
+
+  it('the kick turn: while the kick waits the stick does not steer him; he turns towards the kick at his own rate', () => {
+    const w = holding();
+    runFor(w, 1.5, inp({ x: 1 })); // jog along +x
+    runFor(w, 0.1, inp({ x: 1, pass: true }));
+    w.step([inp({ y: 1 }), NO_INPUT]); // let go aiming up the screen
+    const h0 = w.players[0]!.heading;
+    for (let i = 0; i < contactSteps('pass'); i++) w.step([inp({ x: 1, y: -1 }), NO_INPUT]); // the stick points elsewhere
+    const h1 = w.players[0]!.heading;
+    expect(h1).toBeGreaterThan(h0); // turned left, towards the pass, not down towards the stick
+    expect(h1 - h0).toBeLessThanOrEqual(SIM.player.turnRateJog * SIM.dt * contactSteps('pass') + 1e-9);
   });
 });
 

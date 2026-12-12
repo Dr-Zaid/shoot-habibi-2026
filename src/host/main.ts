@@ -178,6 +178,10 @@ function renderOverlay(): void {
   if (el.classList.contains('hidden')) return;
   const kbSlot = keyboard.used ? keyboardSlot() : -1;
   let text = `<span class="h">FPS</span> ${fps.toFixed(0)}   <span class="h">room</span> ${roomCode || '----'}${paused ? '   <span class="warn">PAUSED</span>' : ''}${stageError ? '   <span class="bad">3D off</span>' : ''}\n`;
+  if (stage) {
+    const m = stage.motionStats();
+    text += `<span class="h">motion</span> ${m.avg.toFixed(2)} ms/frame  <span class="h">last</span> ${m.last.toFixed(2)}  <span class="h">highest (3 s)</span> ${m.max.toFixed(2)}  <span class="h">(movement solvers + pose copies, both players)</span>\n`;
+  }
   for (let i = 0; i < 2; i++) text += controllerLines(i, room.info(i), kbSlot);
   el.innerHTML = text;
 }
@@ -198,6 +202,7 @@ function frame(nowMs: number): void {
     const inputs = readInputs(nowMs);
     while (acc >= SIM.dt) {
       world.step(inputs);
+      stage?.afterStep(world);
       acc -= SIM.dt;
     }
   } else {
@@ -258,6 +263,9 @@ function boot(): void {
     get fps() {
       return fps;
     },
+    /** Milliseconds per frame in the movement solvers and pose copies (null while the 3D scene is off). */
+    celebration: (i: number) => (stage ? stage.celebrationWeight(i) : 0),
+    motion: () => (stage ? stage.motionStats() : null),
     get stageError() {
       return stageError;
     },

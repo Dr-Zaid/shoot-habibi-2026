@@ -3,6 +3,7 @@
  * Pure and deterministic: no three.js, no browser APIs, no clock, no Math.random.
  */
 import { SIM } from './config';
+import { GaitClock } from '../motion/gait';
 import { stickSpeed, stickValue } from './stick';
 
 export interface SimInput {
@@ -32,8 +33,52 @@ export const NO_INPUT: SimInput = Object.freeze({
 });
 
 export type KickKind = 'pass' | 'shoot' | 'through' | 'long';
+export type Foot = 'left' | 'right';
+
+/**
+ * A kick waiting for its contact moment (Milestone 2, "The kick timing"). Set when the button is let go; the ball
+ * leaves on the step `stepsLeft` reaches 0. Read-only outside the simulation: the movement solver reads it to time
+ * the swing.
+ */
+export interface PendingKick {
+  active: boolean;
+  kind: KickKind;
+  /** The foot that kicks (the player's strong foot). */
+  foot: Foot;
+  /** True when he held the ball when the button was let go: the carry brings it to the kick spot. False: a loose ball. */
+  held: boolean;
+  /** Whole steps from letting go to contact, and the steps still to go. */
+  steps: number;
+  stepsLeft: number;
+  /** Direction (unit) and power (0..1), fixed when the button was let go. */
+  dirX: number;
+  dirY: number;
+  power: number;
+  /** Seconds the button was held. */
+  hold: number;
+  /** Where the ball's centre will be at contact, predicted every step by the simulation's own rules (exact on the last step). */
+  spotX: number;
+  spotY: number;
+  /** The carry's ease to the kick spot: the ball's offset from him when it began, and over how many steps (0 = not begun). */
+  fromX: number;
+  fromY: number;
+  easeSteps: number;
+}
+
+/** The moment the ball left a foot: the step, who kicked it, with which foot, and the spot it left from. */
+export interface KickRelease {
+  step: number;
+  player: number;
+  kind: KickKind;
+  foot: Foot;
+  x: number;
+  y: number;
+  z: number;
+}
 
 export interface Player {
+  /** Standing height (m), 1.80 by default. Below 1.80 the touch rhythm (the ball's distance and its swing) scales with it (see `heightScale`). */
+  height: number;
   active: boolean;
   x: number;
   y: number;
@@ -62,6 +107,30 @@ export interface Player {
   feintSteps: number;
   feintDx: number;
   feintDy: number;
+  /** The foot he kicks with. Right unless his data says left (team files, later). */
+  strongFoot: Foot;
+  /** The kick waiting for contact, if any. */
+  readonly kick: PendingKick;
+  /** The speed the stick asks for on this step (m/s). */
+  targetSpeed: number;
+  /**
+   * His gait clock (M2 step 5), stepped every step he is active, by the same rules as the movement solver's clock
+   * (src/motion/gait.ts). One full turn of its phase is one stride; the left foot lands at 0, the right at 0.5.
+   */
+  readonly gait: GaitClock;
+  /** Consecutive steps he has held the ball with no kick button held and no kick waiting (the clocks agree then). */
+  holdSteps: number;
+  /** Consecutive steps of that while moving fast enough to touch the ball along. */
+  touchSteps: number;
+  /** The strong foot's phase relative to the push (0..1, 0 = the push), last step; NaN until known. */
+  pushU: number;
+}
+
+/** A push: the step, who pushed the ball on, and with which foot. */
+export interface PushEvent {
+  step: number;
+  player: number;
+  foot: Foot;
 }
 
 export interface Ball {
@@ -73,10 +142,9 @@ export interface Ball {
   vz: number;
   /** Player index who holds the ball, or -1 while it is loose. */
   owner: number;
-  /** While held: the direction (rad) and distance (m) of the ball from the owner's feet, and the stride phase. */
+  /** While held: the direction (rad) and distance (m) of the ball from the owner's feet (the touch rhythm comes on top). */
   carryAngle: number;
   carryDist: number;
-  carryPhase: number;
   /** Seconds the current owner cannot be tackled or bumped. */
   protect: number;
   /** Which goal's net the ball is in: -1 left, 1 right, 0 none. */
@@ -111,8 +179,18 @@ const KINDS: KickKind[] = ['pass', 'shoot', 'through', 'long'];
 const HIST_STEPS = Math.max(1, Math.round(SIM.possession.heavyWindow / SIM.dt));
 const START_X = [-10, 10] as const;
 
+/**
+ * The share by which a player's reach-sized values (the touch rhythm) scale: his height over the default, for a
+ * player shorter than 1.80 m, whose leg cannot reach the 1.80 m values; exactly 1 at 1.80 m and for anyone taller (his
+ * leg reaches them with room to spare, and stretching them further put his full-sprint push foot 16 cm from the ball).
+ */
+export function heightScale(p: { height: number }): number {
+  return Math.min(1, p.height / SIM.player.height);
+}
+
 function newPlayer(x: number, heading: number): Player {
   return {
+    height: SIM.player.height,
     active: false,
     x,
     y: 0,
@@ -134,7 +212,45 @@ function newPlayer(x: number, heading: number): Player {
     feintSteps: 0,
     feintDx: 0,
     feintDy: 0,
+    strongFoot: 'right',
+    kick: {
+      active: false,
+      kind: 'pass',
+      foot: 'right',
+      held: false,
+      steps: 0,
+      stepsLeft: 0,
+      dirX: 1,
+      dirY: 0,
+      power: 0,
+      hold: 0,
+      spotX: 0,
+      spotY: 0,
+      fromX: 0,
+      fromY: 0,
+      easeSteps: 0,
+    },
+    targetSpeed: 0,
+    gait: new GaitClock(),
+    holdSteps: 0,
+    touchSteps: 0,
+    pushU: Number.NaN,
   };
+}
+
+/** Steps from letting go of a kick button to contact (SIM.kick.contact in whole 60 Hz steps: 6 for a pass, 8 for a shot). */
+export function contactSteps(kind: KickKind): number {
+  return Math.max(1, Math.round(SIM.kick.contact[kind] / SIM.dt));
+}
+
+/** Turn rate (rad/s) and speed lost per radian turned, at this speed: tight at a jog, limited at full sprint. */
+function turnRate(speed: number): number {
+  const c = SIM.player;
+  return lerp(c.turnRateJog, c.turnRateSprint, clamp((speed - c.jogSpeed) / (c.sprintSpeed - c.jogSpeed), 0, 1));
+}
+function turnLoss(speed: number): number {
+  const c = SIM.player;
+  return lerp(c.turnLossJog, c.turnLossSprint, clamp((speed - c.jogSpeed) / (c.sprintSpeed - c.jogSpeed), 0, 1));
 }
 
 export class World {
@@ -149,7 +265,6 @@ export class World {
     owner: -1,
     carryAngle: 0,
     carryDist: SIM.possession.gapWalk,
-    carryPhase: 0,
     protect: 0,
     inNet: 0,
     outTimer: 0,
@@ -160,10 +275,20 @@ export class World {
   steps = 0;
   goals = 0;
   readonly lastEvents: SimEvents = { goal: 0, touches: 0, kicks: 0 };
+  /** The last time the ball left a foot (step -1: never). */
+  readonly lastKick: KickRelease = { step: -1, player: -1, kind: 'pass', foot: 'right', x: 0, y: 0, z: 0 };
+  /** The last push of a held ball on the gait clock (step -1: never). */
+  readonly lastPush: PushEvent = { step: -1, player: -1, foot: 'right' };
 
   setActive(index: number, active: boolean): void {
     const p = this.players[index];
-    if (p) p.active = active;
+    if (p) {
+      p.active = active;
+      if (!active) {
+        p.kick.active = false;
+        p.gait.started = false;
+      }
+    }
   }
 
   /** A quick sidestep to the right (+1) or left (-1) of where the player faces. */
@@ -188,8 +313,10 @@ export class World {
     this.players.forEach((p, i) => {
       if (!p.active) return;
       const inp = inputs[i] ?? NO_INPUT;
+      if (!p.gait.started) p.gait.reset(p.x, p.y, p.heading);
       this.movePlayer(p, inp, dt);
       this.chargeAndKick(i, p, inp, dt, ev);
+      p.gait.step(p.x, p.y, p.heading, p.speed, p.strongFoot === 'left' ? 0 : 1);
     });
     this.updatePossession(inputs, dt, ev);
     if (this.ball.owner >= 0) this.heldBallChecks(prevX, dt, ev);
@@ -230,15 +357,19 @@ export class World {
     p.stickHistIndex = (p.stickHistIndex + 1) % HIST_STEPS;
 
     // heading and turning
-    if (active) {
-      const desired = Math.atan2(inp.y, inp.x);
+    // The kick turn: while a kick waits for contact the stick does not steer him; he turns towards the kick direction
+    // at his own turn rate for his speed (14 rad/s at a jog, 3.5 at full sprint), losing speed as in any turn, so his
+    // body faces into the kick as far as a turn of that rate allows (at a jog he faces a sideways pass by contact, at a
+    // full sprint he turns about 25 degrees). The ball's direction is not changed.
+    if (p.kick.active || active) {
+      const desired = p.kick.active ? Math.atan2(p.kick.dirY, p.kick.dirX) : Math.atan2(inp.y, inp.x);
       const diff = wrapPi(desired - p.heading);
-      const r = clamp((p.speed - c.jogSpeed) / (c.sprintSpeed - c.jogSpeed), 0, 1);
-      const rate = lerp(c.turnRateJog, c.turnRateSprint, r);
+      const rate = turnRate(p.speed);
       const turn = clamp(diff, -rate * dt, rate * dt);
       p.heading = wrapPi(p.heading + turn);
-      p.speed *= Math.exp(-lerp(c.turnLossJog, c.turnLossSprint, r) * Math.abs(turn));
+      p.speed *= Math.exp(-turnLoss(p.speed) * Math.abs(turn));
     }
+    p.targetSpeed = target;
 
     // speed
     if (p.speed < target) p.speed = Math.min(target, p.speed + c.accel * dt);
@@ -264,6 +395,8 @@ export class World {
   }
 
   private chargeAndKick(index: number, p: Player, inp: SimInput, dt: number, ev: SimEvents): void {
+    // a kick already waiting: count down, and at contact the ball leaves (or the kick is cancelled)
+    const fired = p.kick.active && this.advanceKick(index, p, ev);
     const owner = this.ball.owner;
     // A ball someone else holds cannot be kicked: against a holder these buttons only press and tackle.
     const blocked = owner >= 0 && owner !== index;
@@ -281,7 +414,8 @@ export class World {
         p.hold[kind] = Math.min(HOLD_MAX[kind], p.hold[kind] + dt);
         power = Math.max(power, p.hold[kind] / HOLD_MAX[kind]);
       } else if (!down && p.prev[kind]) {
-        this.kick(index, p, kind, inp, p.hold[kind] / HOLD_MAX[kind], ev);
+        // one kick at a time: a button let go while another kick waits (or on the step one fires) does nothing
+        if (!p.kick.active && !fired) this.scheduleKick(index, p, kind, inp, p.hold[kind] / HOLD_MAX[kind], p.hold[kind]);
         p.hold[kind] = 0;
       } else {
         p.hold[kind] = 0;
@@ -291,7 +425,8 @@ export class World {
     p.power = power;
   }
 
-  private kick(index: number, p: Player, kind: KickKind, inp: SimInput, power: number, ev: SimEvents): void {
+  /** The button is let go: if he can kick the ball, the kick waits `contactSteps` steps, its power and direction fixed now. */
+  private scheduleKick(index: number, p: Player, kind: KickKind, inp: SimInput, power: number, hold: number): void {
     const b = this.ball;
     const k = SIM.kick;
     const dist = Math.hypot(b.x - p.x, b.y - p.y);
@@ -306,10 +441,129 @@ export class World {
       dx = inp.x / stickMag;
       dy = inp.y / stickMag;
     }
-    const pw = clamp(power, 0, 1);
+    const pk = p.kick;
+    pk.active = true;
+    pk.kind = kind;
+    pk.foot = p.strongFoot;
+    pk.held = b.owner === index;
+    pk.steps = contactSteps(kind);
+    pk.stepsLeft = pk.steps;
+    pk.dirX = dx;
+    pk.dirY = dy;
+    pk.power = clamp(power, 0, 1);
+    pk.hold = hold;
+    pk.easeSteps = 0;
+    pk.fromX = b.x - p.x;
+    pk.fromY = b.y - p.y;
+    this.predictSpot(p);
+  }
+
+  /** Offset of the kick spot from the kicker (into ox, oy of the scratch). */
+  private spotOffset(p: Player): void {
+    const k = p.kick;
+    const side = (k.foot === 'right' ? 1 : -1) * SIM.kick.spotSide;
+    // ahead along the kick direction, and to the kicking foot's side of it (right of (dx, dy) is (dy, -dx))
+    this.ox = k.dirX * SIM.kick.spotAhead + k.dirY * side;
+    this.oy = k.dirY * SIM.kick.spotAhead - k.dirX * side;
+  }
+  private ox = 0;
+  private oy = 0;
+
+  /**
+   * Where the ball's centre will be at contact. Held: he is moved on by the simulation's own rules for the steps left
+   * (turning towards the kick, speed towards what the stick asks for), plus the kick spot. Loose: the ball rolls on.
+   */
+  private predictSpot(p: Player): void {
+    const k = p.kick;
+    const b = this.ball;
+    const dt = SIM.dt;
+    const n = k.stepsLeft;
+    if (k.held) {
+      const c = SIM.player;
+      const desired = Math.atan2(k.dirY, k.dirX);
+      let h = p.heading;
+      let s = p.speed;
+      let x = p.x;
+      let y = p.y;
+      const limX = SIM.pitch.length / 2 + SIM.playerMargin;
+      const limY = SIM.pitch.width / 2 + SIM.playerMargin;
+      for (let i = 0; i < n; i++) {
+        const rate = turnRate(s);
+        const turn = clamp(wrapPi(desired - h), -rate * dt, rate * dt);
+        h = wrapPi(h + turn);
+        s *= Math.exp(-turnLoss(s) * Math.abs(turn));
+        if (s < p.targetSpeed) s = Math.min(p.targetSpeed, s + c.accel * dt);
+        else if (s > p.targetSpeed) s = Math.max(p.targetSpeed, s - c.decel * dt);
+        x = clamp(x + Math.cos(h) * s * dt, -limX, limX);
+        y = clamp(y + Math.sin(h) * s * dt, -limY, limY);
+      }
+      this.spotOffset(p);
+      k.spotX = x + this.ox;
+      k.spotY = y + this.oy;
+    } else {
+      const t = n * dt;
+      const sp = Math.hypot(b.vx, b.vy);
+      const d = sp > 0 ? Math.max(0, sp * t - 0.5 * SIM.ball.rollDecel * t * t) : 0;
+      k.spotX = b.x + (sp > 0 ? (b.vx / sp) * d : 0);
+      k.spotY = b.y + (sp > 0 ? (b.vy / sp) * d : 0);
+    }
+  }
+
+  /** A waiting kick: one step closer to contact. Returns true when the ball left his foot on this step. */
+  private advanceKick(index: number, p: Player, ev: SimEvents): boolean {
+    const k = p.kick;
+    const b = this.ball;
+    // he lost the ball while the foot came down (a tackle, a heavy touch, the ball out or in the net): the kick is off
+    if (b.inNet !== 0 || (k.held && b.owner !== index) || (!k.held && b.owner >= 0 && b.owner !== index)) {
+      k.active = false;
+      return false;
+    }
+    if (!k.held && b.owner === index) {
+      // he collected the loose ball he was about to kick: it is a held kick now, eased to the spot from here
+      k.held = true;
+      k.easeSteps = 0;
+    }
+    k.stepsLeft--;
+    if (k.stepsLeft > 0) {
+      this.predictSpot(p);
+      return false;
+    }
+    // contact
+    const dist = Math.hypot(b.x - p.x, b.y - p.y);
+    if (k.held) {
+      // the ball is at the kick spot, beside his plant foot, from where he is now
+      this.spotOffset(p);
+      b.x = p.x + this.ox;
+      b.y = p.y + this.oy;
+      b.z = SIM.ball.radius;
+    } else {
+      // a loose ball is checked again now: it must still be within reach, low and not in the net
+      if (dist > SIM.kick.kickReach || b.z > 0.8) {
+        k.active = false;
+        return false;
+      }
+      // a ball inside the player starts in front of the foot; a ball further out stays where it is
+      if (dist < 0.4) {
+        b.x = p.x + k.dirX * 0.4;
+        b.y = p.y + k.dirY * 0.4;
+      }
+      if (b.z < SIM.ball.radius) b.z = SIM.ball.radius;
+    }
+    k.spotX = b.x;
+    k.spotY = b.y;
+    this.launch(index, p, ev);
+    return true;
+  }
+
+  /** The ball leaves the foot: speed and lift from the kind and the power fixed at release, along the fixed direction. */
+  private launch(index: number, p: Player, ev: SimEvents): void {
+    const b = this.ball;
+    const k = SIM.kick;
+    const pk = p.kick;
+    const pw = pk.power;
     let horizontal: number;
     let vertical = 0;
-    switch (kind) {
+    switch (pk.kind) {
       case 'pass':
         horizontal = lerp(k.passMin, k.passMax, pw);
         break;
@@ -330,18 +584,21 @@ export class World {
         break;
       }
     }
-    b.vx = dx * horizontal;
-    b.vy = dy * horizontal;
+    b.vx = pk.dirX * horizontal;
+    b.vy = pk.dirY * horizontal;
     b.vz = vertical;
-    // a ball inside the player starts in front of the foot; a ball already held out ahead stays where it is
-    if (dist < 0.4) {
-      b.x = p.x + dx * 0.4;
-      b.y = p.y + dy * 0.4;
-    }
-    if (b.z < SIM.ball.radius) b.z = SIM.ball.radius;
     b.owner = -1;
     b.lastTouch = index;
     p.lockout = SIM.possession.kickLockout;
+    pk.active = false;
+    const r = this.lastKick;
+    r.step = this.steps;
+    r.player = index;
+    r.kind = pk.kind;
+    r.foot = pk.foot;
+    r.x = b.x;
+    r.y = b.y;
+    r.z = b.z;
     ev.kicks++;
   }
 
@@ -373,6 +630,7 @@ export class World {
         b.owner = -1;
         b.lastTouch = this.players.indexOf(o);
         o.lockout = Math.max(o.lockout, c.heavyLockout);
+        o.kick.active = false;
         ev.touches++;
       } else if (b.protect <= 0) {
         // Ways 2 and 3: a tackle, or somebody walking into the ball from the front while the owner stands still.
@@ -403,11 +661,21 @@ export class World {
 
     if (b.owner < 0) this.tryGain(ev);
     if (b.owner >= 0) this.carry(this.players[b.owner] as Player, dt);
+    // only the holder pushes: everybody else starts over when he gets the ball
+    this.players.forEach((p, i) => {
+      if (i === b.owner) return;
+      p.holdSteps = 0;
+      p.touchSteps = 0;
+      p.pushU = Number.NaN;
+    });
   }
 
   /** True when the owner is at (nearly) full sprint and the stick now points more than 135 degrees away from where it pointed within the last 0.3 s. */
   private reversedAtSpeed(o: Player): boolean {
     const c = SIM.possession;
+    // while a kick waits for contact the stick does not steer him, so it cannot knock the ball loose either (a pass
+    // back the way he came, aimed with the stick, is a pass)
+    if (o.kick.active) return false;
     if (o.speed < c.heavyMinSpeedShare * SIM.player.sprintSpeed) return false;
     const now = o.stickHist[(o.stickHistIndex + HIST_STEPS - 1) % HIST_STEPS] as number;
     if (Number.isNaN(now)) return false;
@@ -424,6 +692,7 @@ export class World {
     const old = this.players[b.owner];
     const t = this.players[to] as Player;
     if (old) {
+      old.kick.active = false;
       old.lockout = Math.max(old.lockout, c.lostLockout);
       if (tackle) old.tackleLock = Math.max(old.tackleLock, c.lostLockout);
       for (const k of KINDS) {
@@ -451,8 +720,8 @@ export class World {
     b.owner = index;
     b.lastTouch = index;
     b.carryAngle = Math.atan2(b.y - p.y, b.x - p.x);
-    b.carryDist = Math.min(Math.hypot(b.x - p.x, b.y - p.y), SIM.possession.gainReach * 1.5);
-    b.carryPhase = 0;
+    // the touch rhythm is already running on his gait clock: start the carry so the ball is where it is now
+    b.carryDist = Math.min(Math.hypot(b.x - p.x, b.y - p.y), SIM.possession.gainReach * 1.5) - this.touchSwing(p);
     b.vz = 0;
     b.z = SIM.ball.radius;
   }
@@ -499,6 +768,36 @@ export class World {
     }
   }
 
+  /** The strong foot's place in its stride relative to the push (0 = the push, up to 1), on his gait clock. */
+  private pushPhaseOf(o: Player): number {
+    const sf = o.strongFoot === 'left' ? 0 : 1;
+    const x = o.gait.phase + 0.5 * sf - SIM.possession.pushPhase;
+    return x - Math.floor(x);
+  }
+
+  /**
+   * How far the touch rhythm moves the held ball from its base distance, one swing per stride (none while he stands).
+   * The ball is nearest at the push, is sent out quickly over the first `pushRise` of the stride, then runs back towards
+   * him ever faster as it slows against his stride (distance 1 - x^pushFall). The swing is the peak-to-peak distance,
+   * `rhythmSwing` at a jog and `rhythmSwingSprint` at full sprint; its mean is zero, so the mean distance is the gap.
+   */
+  private touchSwing(o: Player): number {
+    const c = SIM.possession;
+    const pl = SIM.player;
+    const share = clamp((o.speed - pl.jogSpeed) / (pl.sprintSpeed - pl.jogSpeed), 0, 1);
+    const swing = lerp(c.rhythmSwing, c.rhythmSwingSprint, share) * clamp(o.speed / pl.closeSpeed, 0, 1);
+    const u = this.pushPhaseOf(o);
+    const r = c.pushRise;
+    const q = c.pushFall;
+    const mean = r / 2 + ((1 - r) * q) / (q + 1);
+    let h: number;
+    if (u < r) {
+      const x = u / r;
+      h = x * x * (3 - 2 * x);
+    } else h = 1 - Math.pow((u - r) / (1 - r), q);
+    return swing * (h - mean) * heightScale(o);
+  }
+
   /** Place the held ball in front of its owner's feet. Its velocity is set to match its motion. */
   private carry(o: Player, dt: number): void {
     const b = this.ball;
@@ -513,11 +812,22 @@ export class World {
     if (s <= pl.closeSpeed) gap = c.gapWalk;
     else if (s <= pl.jogSpeed) gap = lerp(c.gapWalk, c.gapJog, (s - pl.closeSpeed) / (pl.jogSpeed - pl.closeSpeed));
     else gap = lerp(c.gapJog, c.gapSprint, sprintShare);
+    gap *= heightScale(o);
 
-    // stride: the ball is touched in time with his steps, faster at a sprint, and not at all while he stands
-    const period = lerp(c.rhythmPeriodJog, c.rhythmPeriodSprint, sprintShare);
-    b.carryPhase = (b.carryPhase + (2 * Math.PI * dt) / period) % (2 * Math.PI);
-    const swing = (c.rhythmSwing / 2) * clamp(s / pl.closeSpeed, 0, 1) * Math.sin(b.carryPhase);
+    // stride: the ball is pushed once per stride, on a step of his strong foot, on the gait clock (not at all while he stands)
+    const swing = this.touchSwing(o);
+    const u = this.pushPhaseOf(o);
+    const holding = o.kick.active || KINDS.some((k) => o.hold[k] > 0);
+    o.holdSteps = holding ? 0 : o.holdSteps + 1;
+    o.touchSteps = !holding && s >= c.pushMinSpeed ? o.touchSteps + 1 : 0;
+    if (o.touchSteps >= c.pushReadySteps && u < o.pushU - 0.5) {
+      // the strong foot's phase has just come round to the push
+      const r = this.lastPush;
+      r.step = this.steps;
+      r.player = this.players.indexOf(o);
+      r.foot = o.strongFoot;
+    }
+    o.pushU = u;
 
     // the ball swings round to his new front over about 0.15 s; the base distance eases to its new value
     b.carryAngle = wrapPi(b.carryAngle + wrapPi(o.heading - b.carryAngle) * (1 - Math.exp(-dt / c.swingTime)));
@@ -527,6 +837,21 @@ export class World {
     b.x = o.x + Math.cos(b.carryAngle) * dist;
     b.y = o.y + Math.sin(b.carryAngle) * dist;
     b.z = SIM.ball.radius;
+    const k = o.kick;
+    if (k.active && k.held) {
+      // a kick is waiting: the ball eases from where the carry had it to the kick spot, arriving exactly at contact
+      if (k.easeSteps === 0) {
+        k.easeSteps = k.stepsLeft;
+        k.fromX = b.x - o.x;
+        k.fromY = b.y - o.y;
+      } else {
+        const u = clamp(1 - k.stepsLeft / k.easeSteps, 0, 1);
+        const e = u * u * (3 - 2 * u);
+        this.spotOffset(o);
+        b.x = o.x + lerp(k.fromX, this.ox, e);
+        b.y = o.y + lerp(k.fromY, this.oy, e);
+      }
+    }
     b.vx = (b.x - prevX) / dt;
     b.vy = (b.y - prevY) / dt;
     b.vz = 0;
@@ -624,6 +949,7 @@ export class World {
     b.vx = b.vy = b.vz = 0;
     b.owner = -1;
     b.outTimer = 0;
+    for (const p of this.players) p.kick.active = false;
   }
 
   resetBall(): void {
@@ -662,6 +988,7 @@ export class World {
       p.stillTime = 0;
       p.stickHist.fill(NaN);
       p.feintSteps = 0;
+      p.kick.active = false;
     });
   }
 
@@ -771,8 +1098,10 @@ export class World {
         sprintAmount: p.sprintAmount,
         closeAmount: p.closeAmount,
         power: p.power,
+        kick: { ...p.kick },
       })),
       ball: { ...this.ball },
+      lastKick: { ...this.lastKick },
     };
   }
 }

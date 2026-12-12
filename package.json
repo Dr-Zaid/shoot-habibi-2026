@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit",
     "test:e2e": "node tests/e2e/pairing.mjs",
     "verify:fast": "tsc --noEmit && vitest run",
-    "verify": "tsc --noEmit && vitest run && vite build && node tests/e2e/pairing.mjs"
+    "verify": "tsc --noEmit && vitest run && vite build && node tools/check-budgets.mjs && node tests/e2e/pairing.mjs",
+    "check:budgets": "node tools/check-budgets.mjs"
   },
   "dependencies": {
     "peerjs": "^1.5.5",

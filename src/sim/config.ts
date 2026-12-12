@@ -34,6 +34,13 @@ export const SIM = {
   },
 
   player: {
+    /**
+     * Standing height (m) of a player whose data gives none, and the height the kick spot and the touch rhythm are sized
+     * for. Players are 1.65 to 1.95 m; `Player.height` holds each one's own. Only the touch rhythm (`gapWalk`, `gapJog`,
+     * `gapSprint`, `rhythmSwing`, `rhythmSwingSprint`) scales, and only for players shorter than this, by height / this
+     * (`heightScale` in world.ts). The kick spot is not scaled: every contact stays within 1 cm of the ball at 1.65 to 1.95 m.
+     */
+    height: 1.8,
     jogSpeed: 4.5,
     sprintSpeed: 8.5,
     closeSpeed: 2.5,
@@ -80,11 +87,23 @@ export const SIM = {
     gapWalk: 0.45,
     gapJog: 0.7,
     gapSprint: 1.1,
-    /** The touch rhythm: the distance swings by this much (peak to peak, m) in time with his stride. */
+    /**
+     * The touch rhythm (M2 step 5): the distance swings by this much (peak to peak, m), once per stride, on the gait
+     * clock (before, it ran on its own clock of 0.45 s at a jog and 0.3 s at a sprint, as a sine of 0.25 m at every
+     * speed). The ball is nearest at the push, which is on a step of his strong foot: when that foot's own phase is
+     * `pushPhase` (0 = it lands; the foot swings from about 0.3 to 0.6 up to 1). `rhythmSwing` is the swing at a jog,
+     * `rhythmSwingSprint` at full sprint (between them by speed). The mean distance stays the gap; the shape is a quick
+     * push out over `pushRise` of the stride, then a return with exponent `pushFall`, so at a sprint the ball is nearest
+     * (0.68 m) when the foot is there to touch it, and never further than 1.27 m.
+     */
     rhythmSwing: 0.25,
-    /** Seconds per full stride cycle at a jog and at full sprint. */
-    rhythmPeriodJog: 0.45,
-    rhythmPeriodSprint: 0.3,
+    rhythmSwingSprint: 0.59,
+    pushRise: 0.15,
+    pushFall: 3,
+    pushPhase: 0.88,
+    /** He pushes only while moving at least this fast (m/s), after this many steps of holding the ball with no kick button held. */
+    pushMinSpeed: 1,
+    pushReadySteps: 8,
     /** The ball swings round to his new front with this time constant (s); about 0.15 s to arrive. */
     swingTime: 0.05,
     /** The base distance eases to its new value with this time constant (s), so nothing teleports. */
@@ -133,6 +152,19 @@ export const SIM = {
     shootLiftMax: 0.25,
     /** A loose ball within this distance can be kicked even if the player does not hold it. A held ball can only be kicked by its holder. */
     kickReach: 1.0,
+    /**
+     * Seconds from letting go of the button to the ball leaving the foot (Milestone 2, "The kick timing"), counted in
+     * whole 60 Hz steps (rounded): 6 steps for a pass, 8 for a shot. Power and direction are fixed when the button is
+     * let go; the foot swings down in this time. A feel change for Zaid: he can ask for it shorter.
+     */
+    contact: { pass: 0.1, through: 0.1, shoot: 0.13, long: 0.13 },
+    /**
+     * Where the held ball is at contact, from the kicker's position, in the frame of the kick direction (m): this far
+     * ahead, and this far to the side of the kicking foot. During the delay the carry brings it there, so the swing can
+     * meet it beside the plant foot. Sized to the leg's reach (a 1.80 m player).
+     */
+    spotAhead: 0.45,
+    spotSide: 0.16,
   },
 
   feint: { distance: 1.0, steps: 9 },
