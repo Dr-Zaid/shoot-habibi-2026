@@ -29,7 +29,7 @@
  * own sequence is untouched).
  */
 import { STARTERS } from '../data/team';
-import { assistKick, passLifeSteps, powerOfHold } from './ai/assist';
+import { aimOf, ASSIST, assistKick, passLifeSteps, pickReceiver, powerOfHold } from './ai/assist';
 import { tackleChanceGood } from './ai/ball';
 import { AI } from './ai/tuning';
 import { rollDistance } from './ai/kickmath';
@@ -80,6 +80,18 @@ export interface SwitchRecord {
 }
 
 const KICKS: readonly KickKind[] = ['pass', 'shoot', 'through', 'long'];
+
+/**
+ * Who a kick would go to if he let go of the button right now, as a player index, or -1 (nobody: he does not hold the ball, or nobody is
+ * in the cone). It is the pass assist's own choice (`pickReceiver`, with the same stick or facing and the same players), so the player it
+ * names is the one who gets the ball; at release the assist is handed this very target.
+ */
+export interface PassPreview {
+  pass: number;
+  through: number;
+  long: number;
+}
+const PREVIEW_KINDS = ['pass', 'through', 'long'] as const;
 const MAX_LOG = 5000;
 
 export class HumanControl {
@@ -115,6 +127,9 @@ export class HumanControl {
   /** The step before which Press does not make another standing tackle. */
   private readonly pokeAt: number[] = [];
   private readonly rng: Rng;
+  /** The pass preview of each human, and the step each of its three targets last changed (see `updatePreview`). */
+  private readonly previews: PassPreview[] = [];
+  private readonly previewSince: Array<Record<(typeof PREVIEW_KINDS)[number], number>> = [];
   /** Each human's input as the world gets it (a copy of what he sent, with the assist applied), and the whole list for the match. */
   private readonly given: SimInput[] = [];
   private readonly merged: Array<SimInput | null | undefined> = [];
@@ -136,6 +151,8 @@ export class HumanControl {
       this.helpHeld.push(0);
       this.pokeAt.push(0);
       this.given.push({ ...NO_INPUT });
+      this.previews.push({ pass: -1, through: -1, long: -1 });
+      this.previewSince.push({ pass: -1e9, through: -1e9, long: -1e9 });
     }
     for (let i = 0; i < 2 * STARTERS; i++) this.merged.push(null);
   }
@@ -238,12 +255,56 @@ export class HumanControl {
       const hin = humanInputs[h] ?? NO_INPUT;
       if (this.locked) this.holdControl(h, hin);
       else this.updateControl(m, h, hin);
+      this.updatePreview(m, h, hin);
       this.merged[this.ctrl[h] as number] = this.build(m, h, hin);
       this.prevThrough[h] = hin.through;
       this.prevShoot[h] = hin.shoot;
       this.prevLong[h] = hin.long;
     }
     return this.merged;
+  }
+
+  // ------------------------------------------------------------------ the pass preview
+
+  /** The preview of human `h` as it stands after the last step (a copy). */
+  previewOf(h: number): PassPreview {
+    const p = this.previews[h] ?? { pass: -1, through: -1, long: -1 };
+    return { pass: p.pass, through: p.through, long: p.long };
+  }
+
+  /** Every human's preview, for the snapshot. */
+  previewSnapshot(): PassPreview[] {
+    return this.previews.map((_, h) => this.previewOf(h));
+  }
+
+  /**
+   * Every step, while his controlled player holds the ball: who a Pass, a Through and a Long would go to right now, from the stick (or
+   * the way he faces when it is at rest). All three come from `pickReceiver`, the function the assist uses at release, with the same
+   * players and the same direction. The rule that keeps it from flickering: the target stays the target unless another teammate's score
+   * is better by more than `ASSIST.hysteresis`, and for `ASSIST.dwellSteps` steps (a quarter of a second) after it changed it is held
+   * whatever, unless he stops being a candidate at all. When he does not hold the ball (or nobody is in the cone) it is -1.
+   */
+  private updatePreview(m: Match, h: number, hin: SimInput): void {
+    const pv = this.previews[h] as PassPreview;
+    const since = this.previewSince[h] as Record<(typeof PREVIEW_KINDS)[number], number>;
+    const idx = this.ctrl[h] as number;
+    const w = m.world;
+    const p = idx >= 0 ? (w.players[idx] as Player) : null;
+    if (!p || !p.active || w.ball.owner !== idx) {
+      for (const k of PREVIEW_KINDS) {
+        if (pv[k] !== -1) since[k] = m.steps;
+        pv[k] = -1;
+      }
+      return;
+    }
+    const aim = aimOf(p, hin.x, hin.y);
+    for (const k of PREVIEW_KINDS) {
+      const next = pickReceiver(m, idx, aim, k, pv[k], m.steps - since[k] < ASSIST.dwellSteps);
+      if (next !== pv[k]) {
+        pv[k] = next;
+        since[k] = m.steps;
+      }
+    }
   }
 
   // ------------------------------------------------------------------ who is controlled
@@ -383,7 +444,9 @@ export class HumanControl {
     for (const kind of KICKS) {
       if (!this.assist || !p.prev[kind] || out[kind] || !w.canKick(idx, kind)) continue;
       const thrown = idx === this.throwTaker;
-      const a = assistKick(m, idx, kind, out.x, out.y, powerOfHold(thrown ? 'pass' : kind, p.hold[kind]), this.rng, thrown);
+      // the target the preview showed (when he holds the ball), so what was shown is what the ball goes to
+      const shown = w.ball.owner === idx && kind !== 'shoot' ? (this.previews[h] as PassPreview)[thrown ? 'pass' : (kind as (typeof PREVIEW_KINDS)[number])] : undefined;
+      const a = assistKick(m, idx, kind, out.x, out.y, powerOfHold(thrown ? 'pass' : kind, p.hold[kind]), this.rng, thrown, shown);
       const len = Math.min(1, Math.max(CONTROL.releaseStick, Math.hypot(out.x, out.y)));
       out.x = a.dx * len;
       out.y = a.dy * len;
