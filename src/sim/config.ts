@@ -46,6 +46,8 @@ export const SIM = {
     outOfPlaySeconds: 1,
     /** Seconds the goal is shown (ball in the net) before the ball goes back to the centre spot and everyone to his start. */
     goalResetSeconds: 2,
+    /** A curled shot's sideways push (Milestone 4, step 3) dies away with this time constant (s). */
+    curlDecay: 0.9,
   },
 
   player: {

@@ -12,12 +12,16 @@
  */
 import { FORMATION_SLOTS, STARTERS, type Team } from '../data/team';
 import { SIM } from './config';
-import { Brains, type Difficulty } from './ai';
+import { AI, Brains, type Difficulty } from './ai';
+import { AimState, aimSigma, planAimedShot, type AimedShot } from './aim';
+import { keeperGuess, planTakerShot, FREEKICK, type TakerShot } from './ai/freekick';
+import { aimFrom } from './ai/kickmath';
 import { chooseTaker, planSetPiece, walkInput } from './ai/setpiece';
 import { FORMATIONS } from './formations';
 import { HumanControl, type HumanSeat, type PassPreview } from './human';
 import { Rng } from './rng';
 import { AdvantagePlay, cardAfterAdvantage, contextFor, judge, offersAdvantage, type Card, type CardReason, type Decision, type FoulContext, type Offence } from './rules/referee';
+import { FK, nearGoal, penaltyMark, restartForFoul, wallGapShort } from './rules/freekick';
 import { RESTART, cornerFor, goalKickFor, inPenaltyArea, restartForBallOut, shortBy, type RestartKind, type SetPiece } from './rules/restarts';
 import { NO_INPUT, World, type ChallengeEvent, type PlayerSpec, type SimInput } from './world';
 
@@ -27,6 +31,7 @@ export type HalfMinutes = (typeof HALF_MINUTES_OPTIONS)[number];
 
 /** A match is 90 minutes: 45 per half, however long the half takes in real time. */
 const MATCH_MINUTES_PER_HALF = 45;
+const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
 /** How far from the touchline or the goal line the stand-in restart puts the ball, and how close a player may stand to it. */
 const RESTART_INSET = 0.5;
 const RESTART_CLEARANCE = 1.5;
@@ -104,8 +109,8 @@ export interface RefereeEvent {
   inArea: boolean;
   /** 'none': play stopped at once. 'played': advantage is being played. 'kept': it ensued. 'calledBack': it did not and play came back to the foul. */
   advantage: 'none' | 'played' | 'kept' | 'calledBack';
-  /** The restart is the stand-in until the real free kicks and penalties (steps 2 and 3): the ball goes to the fouled team at the spot. */
-  restart: 'standIn';
+  /** What the foul gave: a free kick or a penalty (Milestone 4, step 3) in a match with the laws' restarts, else the stand-in (the ball to the fouled team at the spot). */
+  restart: 'standIn' | 'freeKick' | 'penalty';
 }
 
 /** What happened on the last step. */
@@ -176,19 +181,31 @@ export class Match {
   /** Advantage being played, if any: the clock of it, the foul it belongs to, and what the referee judged. */
   private advantage: { play: AdvantagePlay; event: RefereeEvent; decision: Decision; fouledTeam: 0 | 1; shot: boolean } | null = null;
   /** The restart after a foul: who gets the ball and where. */
-  private foulRestart: { team: 0 | 1; x: number; y: number } | null = null;
+  private foulRestart: { team: 0 | 1; x: number; y: number; inArea: boolean; event: RefereeEvent } | null = null;
   /** True while the ball is outside the lines; where it went out and which team touched it last then. */
   private wasOut = false;
   private outX = 0;
   private outY = 0;
   private outTouchTeam: 0 | 1 = 0;
   /** After a throw-in, goal kick or corner has been taken: the taker's rule about goals (no goal directly from a throw-in; none into his own goal) holds until another player touches the ball. */
-  private direct: { kind: RestartKind; taker: number; team: 0 | 1 } | null = null;
+  private direct: { kind: RestartKind; taker: number; team: 0 | 1; indirect?: boolean } | null = null;
   /** Steps each keeper has held the ball in his hands in open play (the 8-second rule). */
   private readonly keeperHold: [number, number] = [0, 0];
   /** The inputs the set-up gives (scratch): the director's own, and the list handed to the brains and the world. */
   private readonly dirIn: SimInput[] = [];
   private readonly plan: Array<SimInput | null> = [];
+  /** The set-piece random numbers (Milestone 4, step 3): the free kick and penalty takers' choices and errors and the penalty keeper's guess. Its own generator, made from the seed, so the match's own sequence is not touched. */
+  private readonly setPieceRng: Rng;
+  /** The aim mark of the penalty or free kick being taken by a person or a computer who shoots, or null (read-only outside the match: `snapshot().aim`). */
+  aim: AimState | null = null;
+  /** What the computer taker of a penalty or a free kick has planned (null until he is ready) and how far through his hold he is. */
+  private kickPlan: { decided: boolean; shot: TakerShot | null; holdLeft: number; released: boolean } = { decided: false, shot: null, holdLeft: 0, released: false };
+  /** The input a computer taker's script gives (scratch). */
+  private readonly scriptIn: SimInput = { ...NO_INPUT };
+  /** The last shot an aim made (for the tests and the drawing): the direction, loft, curl and the aim error that was added. */
+  lastAimShot: (AimedShot & { step: number; taker: number; power: number }) | null = null;
+  /** The penalty's keeper is watched until the shot is over: who he is, his human (or -1), whether the kick has begun, whether he has dived, and the step the watch ends. */
+  private keeperWatch: { keeper: number; human: number; kickSeen: boolean; dived: boolean; until: number; prevAimX: number } | null = null;
 
   constructor(home: Team, away: Team, opts: MatchOptions = {}) {
     const halfMinutes = opts.halfMinutes ?? 5;
@@ -208,6 +225,7 @@ export class Match {
     this.rng = new Rng(opts.seed ?? 1);
     this.control = opts.humans && opts.humans.length > 0 ? new HumanControl(opts.humans, opts.seed ?? 1) : null;
     this.keeperSeeds = new Rng(((opts.seed ?? 1) ^ 0x5bd1e995) >>> 0);
+    this.setPieceRng = new Rng((((opts.seed ?? 1) ^ 0x3c6ef372) >>> 0) || 1);
     const toss = this.rng.int(2) as 0 | 1;
     this.firstKickoffTeam = opts.kickoffTeam ?? toss;
     this.kickoffTeam = this.firstKickoffTeam;
@@ -304,6 +322,7 @@ export class Match {
     }
 
     const given = this.control ? this.control.apply(this, inputs, humanInputs) : inputs;
+    if (this.keeperWatch) this.watchKeeper(given, humanInputs);
     this.world.step(this.brains ? this.brains.step(this, given) : given);
     this.steps++;
 
@@ -316,6 +335,7 @@ export class Match {
         if (this.state === 'play') this.tickAdvantage();
         if (this.state === 'play') this.watchBall();
         if (this.state === 'play') this.watchKeeperHold();
+        if (this.state === 'play') this.tickWatch();
       }
     } else if (this.state === 'goal') {
       this.restartIn--;
@@ -416,7 +436,7 @@ export class Match {
     if (alreadyStopped) {
       // the first foul's advantage was called back on this very step: play is already stopped, so this one is only booked, and the restart goes to where it happened
       this.giveCard(event, d.card, d.cardReason);
-      this.foulRestart = { team: fouledTeam, x: c.x, y: c.y };
+      this.foulRestart = { team: fouledTeam, x: c.x, y: c.y, inArea: d.inArea, event };
       return;
     }
     if (offersAdvantage(this.world, d, c, fouledTeam, this.attackDir[fouledTeam] as number)) {
@@ -496,19 +516,30 @@ export class Match {
   private stopForFoul(event: RefereeEvent): void {
     this.state = 'foul';
     this.world.setDead(true);
-    this.foulRestart = { team: event.fouledTeam, x: event.x, y: event.y };
+    this.foulRestart = { team: event.fouledTeam, x: event.x, y: event.y, inArea: event.inArea, event };
     this.restartIn = Math.max(1, Math.round(FOUL_PAUSE_SECONDS / SIM.dt));
     this.wasOut = false;
     this.lastEvents.foul = true;
   }
 
-  /** The stand-in restart after a foul: the ball to the fouled team at the spot, play on, the computer players thinking afresh. */
+  /**
+   * The restart after a foul. In a match with the laws' restarts: a penalty when the foul was inside the penalty area of the team that
+   * committed it, otherwise a direct free kick at the spot (Milestone 4, step 3). Otherwise the stand-in: the ball to the fouled team
+   * at the spot, play on, the computer players thinking afresh.
+   */
   private restartAfterFoul(): void {
     const r = this.foulRestart;
     this.foulRestart = null;
     this.world.setDead(false);
     if (!r) {
       this.state = 'play';
+      return;
+    }
+    if (this.restarts === 'laws') {
+      const kind = restartForFoul(r.inArea, true);
+      r.event.restart = kind;
+      if (kind === 'penalty') this.awardPenalty(r.team);
+      else this.awardFreeKick(r.team, r.x, r.y, true);
       return;
     }
     this.placeRestart(r.x, r.y, r.team);
@@ -606,6 +637,8 @@ export class Match {
     w.setDead(false);
     this.clearSetPiece();
     this.foulRestart = null;
+    this.keeperWatch = null;
+    if (this.control) this.control.hold = false;
     this.state = 'play';
     this.wasOut = false;
     w.placeBall(0, 0);
@@ -660,10 +693,44 @@ export class Match {
     this.beginSetPiece('droppedBall', t, x, y, 0, y < 0 ? -1 : 1);
   }
 
-  private beginSetPiece(kind: RestartKind, team: 0 | 1, x: number, y: number, side: -1 | 0 | 1, cornerSide: -1 | 1, cause: SetPiece['cause'] = 'awarded'): void {
+  /**
+   * A free kick for `team` at (x, y) (Milestone 4, step 3): direct (a goal may be scored from it) unless `direct` is false (an indirect
+   * kick, for the offences the laws give one: a goal that goes in untouched is a goal kick). Opponents keep 9.15 m away; a kick near
+   * enough to goal gets a wall; a kick with nobody near and out of shooting range is taken quickly. Public for the other referee rules
+   * (offside) and the tests.
+   */
+  awardFreeKick(team: 0 | 1, x: number, y: number, direct = true, taker?: number): void {
+    const half = { x: SIM.pitch.length / 2 - RESTART_INSET, y: SIM.pitch.width / 2 - RESTART_INSET };
+    const sx = Math.min(half.x, Math.max(-half.x, x));
+    const sy = Math.min(half.y, Math.max(-half.y, y));
+    this.beginSetPiece('freeKick', team, sx, sy, 0, sy < 0 ? -1 : 1, 'awarded', { direct, taker });
+  }
+
+  /** A penalty for `team`, at the mark of the goal it attacks (Milestone 4, step 3). `taker` picks the man (default: the best shooter). */
+  awardPenalty(team: 0 | 1, taker?: number): void {
+    const side = this.attackDir[team] as -1 | 1;
+    const mark = penaltyMark(side);
+    this.beginSetPiece('penalty', team, mark.x, mark.y, side, 1, 'awarded', { direct: true, taker });
+  }
+
+  private beginSetPiece(kind: RestartKind, team: 0 | 1, x: number, y: number, side: -1 | 0 | 1, cornerSide: -1 | 1, cause: SetPiece['cause'] = 'awarded', opts: { direct?: boolean; taker?: number } = {}): void {
     const w = this.world;
     const keeperGets = kind === 'droppedBall' && (inPenaltyArea(-1, x, y) || inPenaltyArea(1, x, y));
-    const taker = keeperGets ? team * PLAYERS_PER_TEAM : chooseTaker(this, kind, team, x, y);
+    const taker = opts.taker ?? (keeperGets ? team * PLAYERS_PER_TEAM : chooseTaker(this, kind, team, x, y));
+    // a free kick inside a penalty area keeps the opponents outside it: `side` is that goal's end
+    if (kind === 'freeKick') side = inPenaltyArea(-1, x, y) ? -1 : inPenaltyArea(1, x, y) ? 1 : 0;
+    const direct = kind === 'penalty' || (kind === 'freeKick' && opts.direct !== false);
+    let quick = false;
+    if (kind === 'freeKick') {
+      // quick: out of shooting range and no opponent in the way, within 9.15 m of the ball and not behind it (the man who fouled, behind
+      // the play, is not in the way): the taker plays at once, as the laws allow
+      const dirT = this.attackDir[team] as number;
+      quick = !nearGoal(x, y, dirT as -1 | 1);
+      for (let i = 0; i < w.players.length && quick; i++) {
+        const p = w.players[i] as (typeof w.players)[number];
+        if (p.active && this.teamOf(i) !== team && Math.hypot(p.x - x, p.y - y) < RESTART.freeKickDistance && (p.x - x) * dirT > -1) quick = false;
+      }
+    }
     const sp: SetPiece = {
       kind,
       team,
@@ -681,10 +748,17 @@ export class Match {
       legalAtGo: false,
       targets: [],
       moving: new Array<boolean>(2 * PLAYERS_PER_TEAM).fill(false),
+      direct,
+      quick,
+      wall: [],
+      keeper: -1,
     };
     this.wasOut = false;
     this.direct = null;
     this.keeperHold[0] = this.keeperHold[1] = 0;
+    this.aim = null;
+    this.kickPlan = { decided: false, shot: null, holdLeft: 0, released: false };
+    this.keeperWatch = null;
     w.placeBall(x, y);
     planSetPiece(this, sp);
     w.setRestartLock(taker, kind === 'throwIn');
@@ -693,7 +767,17 @@ export class Match {
     this.state = 'setPiece';
     this.lastEvents.restart = kind;
     this.brains?.kickoff(team);
-    this.control?.beginRestart(this, taker, kind === 'throwIn');
+    this.control?.beginRestart(this, taker, kind === 'throwIn', kind === 'penalty' ? sp.keeper : -1);
+    if (kind === 'penalty') {
+      const k = sp.keeper;
+      this.keeperWatch = { keeper: k, human: this.control ? this.control.humanOf(k) : -1, kickSeen: false, dived: false, until: Infinity, prevAimX: 0 };
+    }
+    // the aim mark: a person aims any penalty and any direct free kick near goal; the computer's mark is made when he plans his shot
+    const humanTaker = this.control !== null && this.control.humanOf(taker) >= 0;
+    if ((kind === 'penalty' || (kind === 'freeKick' && direct && nearGoal(x, y, this.attackDir[team] as -1 | 1))) && humanTaker) {
+      this.aim = new AimState(kind, taker, this.attackDir[team] as -1 | 1);
+      if (this.control) this.control.aimTaker = taker;
+    }
   }
 
   /** The input the set-up gives a computer player who has none: walk to his spot, or stand still. */
@@ -714,15 +798,28 @@ export class Match {
   /** Is everybody the laws ask to keep away where the laws want him? */
   private allLegal(sp: SetPiece): boolean {
     const ps = this.world.players;
+    // a wall of three or more: the attackers keep a metre from it (Law 13)
+    const wall = sp.kind === 'freeKick' && sp.wall.length >= 3 ? sp.wall.map((j) => ps[j] as (typeof ps)[number]) : null;
     for (let i = 0; i < ps.length; i++) {
       const p = ps[i] as (typeof ps)[number];
       if (shortBy(sp, i, this.teamOf(i), p.x, p.y) > 1e-6) return false;
+      if (wall && this.teamOf(i) === sp.team && i !== sp.taker && wallGapShort(wall, p.x, p.y) > 1e-6) return false;
     }
     return true;
   }
 
   /** A corner waits for its box to fill: most of the players sent to a place (at least four) are within 3 m of it, or `settleSeconds` have gone. Everything else needs no waiting. */
   private settled(sp: SetPiece): boolean {
+    if (sp.kind === 'freeKick' && sp.wall.length > 0) {
+      // the wall is built: every man of it is at his place, or `FK.wallSettleSeconds` have gone
+      if (this.steps - sp.startStep >= Math.round(FK.wallSettleSeconds / SIM.dt)) return true;
+      for (const j of sp.wall) {
+        const t = sp.targets[j];
+        const p = this.world.players[j] as (typeof this.world.players)[number];
+        if (t && Math.hypot(p.x - t.x, p.y - t.y) > FK.wallSettleDistance) return false;
+      }
+      return true;
+    }
     if (sp.kind !== 'corner') return true;
     if (this.steps - sp.startStep >= Math.round(RESTART.settleSeconds / SIM.dt)) return true;
     let there = 0;
@@ -746,12 +843,21 @@ export class Match {
     const b = w.ball;
     if (this.control?.gate) this.control.gate.open = sp.goStep >= 0;
     const given = this.control ? this.control.apply(this, inputs, humanInputs) : inputs;
+    const aimedKind = sp.kind === 'penalty' || sp.kind === 'freeKick';
+    const humanTaker = this.control ? this.control.humanOf(sp.taker) : -1;
+    // a penalty or a free kick: the aim mark, and the computer taker's scripted shot (null: the ordinary taker logic, or a person's own input)
+    const scripted = aimedKind ? this.aimStep(sp, given, humanInputs, humanTaker) : null;
+    if (this.keeperWatch) this.watchKeeper(given, humanInputs);
+    const watch = this.keeperWatch;
     const brainTakes = sp.goStep >= 0 && this.brains !== null;
     for (let i = 0; i < 2 * PLAYERS_PER_TEAM; i++) {
       const g = given[i];
       // a human's taker is walked to the ball by the match until he has it (his stick is his own once he stands at the ball)
       const walked = i === sp.taker && sp.readyStep < 0 && this.control !== null && this.control.humanOf(i) >= 0;
-      if (g != null && !walked) this.plan[i] = g;
+      if (i === sp.taker && scripted) this.plan[i] = scripted;
+      else if (watch && watch.kickSeen && i === watch.keeper && watch.human < 0 && this.brains) this.plan[i] = null; // a computer keeper reads the shot
+      else if (watch && i === watch.keeper && watch.human >= 0 && !watch.dived) this.plan[i] = this.directInput(sp, i); // a person's keeper is walked to his line and stays there
+      else if (g != null && !walked) this.plan[i] = g;
       else if (i === sp.taker && brainTakes) this.plan[i] = null;
       else this.plan[i] = this.directInput(sp, i);
     }
@@ -761,12 +867,20 @@ export class Match {
 
     const k = w.lastKick;
     const played = k.step >= 0 && k.step === w.steps - 1 ? k.player : -1;
+    const taker = w.players[sp.taker] as (typeof w.players)[number];
+    // the penalty's kick has begun: the keeper may guess (a computer's) or dive (a person's, see `watchKeeper`)
+    if (watch && !watch.kickSeen && (taker.kick.active || played >= 0)) {
+      watch.kickSeen = true;
+      watch.until = this.steps + Math.round(FK.watchSeconds / SIM.dt);
+      if (watch.human < 0) this.guessDive(watch.keeper);
+    }
     if (sp.readyStep < 0 && b.owner === sp.taker) sp.readyStep = this.steps;
     const elapsed = this.steps - sp.startStep;
     if (sp.goStep < 0 && sp.readyStep >= 0) {
       const legal = this.allLegal(sp);
       const settled = this.settled(sp);
-      if (settled && (legal || this.steps - sp.readyStep >= Math.round(RESTART.legalWaitSeconds / SIM.dt))) {
+      const wait = aimedKind ? RESTART.fkLegalWaitSeconds : RESTART.legalWaitSeconds;
+      if (settled && (legal || sp.quick || this.steps - sp.readyStep >= Math.round(wait / SIM.dt))) {
         sp.goStep = this.steps;
         sp.legalAtGo = legal;
         if (this.control?.gate) this.control.gate.open = true;
@@ -780,8 +894,166 @@ export class Match {
     if (sp.goStep >= 0) {
       const after = this.steps - sp.goStep;
       if (countdown && after >= Math.round(RESTART.countdownSeconds / SIM.dt)) return this.lateRestart(sp);
-      if (!countdown && after >= Math.round(RESTART.graceSeconds / SIM.dt)) return this.endSetPiece('abandoned');
+      const grace = humanTaker >= 0 && aimedKind ? RESTART.humanGraceSeconds : aimedKind ? RESTART.fkGraceSeconds : RESTART.graceSeconds;
+      if (!countdown && after >= Math.round(grace / SIM.dt)) return this.endSetPiece('abandoned');
     } else if (elapsed >= Math.round(RESTART.maxSetupSeconds / SIM.dt)) return this.endSetPiece('abandoned');
+  }
+
+  // ------------------------------------------------------------------ free kicks and penalties (Milestone 4, step 3)
+
+  /** The unit direction from the taker's kick spot to the aim mark, without the aim error (what he faces while he aims). */
+  private markDirection(taker: number): { x: number; y: number } {
+    const aim = this.aim as AimState;
+    const w = this.world;
+    const p = w.players[taker] as (typeof w.players)[number];
+    const goalX = aim.goalSide * (SIM.pitch.length / 2);
+    const a = aimFrom({ x: p.x, y: p.y, heading: p.heading, speed: 0, strongFoot: p.strongFoot, shotMax: w.bodyOf(p).shotMax }, 'shoot', goalX, aim.y);
+    return { x: a.dx, y: a.dy };
+  }
+
+  /**
+   * The taker lets go of Shoot on this step: the shot is struck at the aim mark with the power the hold gave, plus the aim error and the
+   * curl of a twist. Puts the direction on the stick it gives the world and the loft and curl into the world's one-step hook.
+   */
+  private armAimedShot(taker: number, input: SimInput, errorScale = 1): void {
+    const aim = this.aim as AimState;
+    const w = this.world;
+    const p = w.players[taker] as (typeof w.players)[number];
+    const power = Math.min(1, p.hold.shoot / SIM.kick.shootHold);
+    const goalX = aim.goalSide * (SIM.pitch.length / 2);
+    const body = { x: p.x, y: p.y, heading: p.heading, speed: 0, strongFoot: p.strongFoot, shotMax: w.bodyOf(p).shotMax };
+    const sigma = errorScale * aimSigma(p.ratings.shooting ?? AI.error.defaultRating, power, Math.hypot(goalX - p.x, p.y), p.stamina);
+    const shot = planAimedShot(body, goalX, aim.y, aim.z, power, sigma, this.setPieceRng, aim.curl());
+    input.x = shot.dx * 0.5;
+    input.y = shot.dy * 0.5;
+    input.sprint = 0;
+    input.close = 0;
+    w.aimPlayer = taker;
+    w.aimVz = shot.vz;
+    w.aimCurl = shot.curl;
+    this.lastAimShot = { ...shot, step: this.steps, taker, power };
+  }
+
+  /**
+   * The aim for this step. A person (his phone's tilt, or his stick): the mark follows it, he faces it, and when he lets go of Shoot the
+   * shot is struck at it. Returns null: his own (changed) input goes to the world. The computer taker: once he has the ball and all is
+   * clear he plans his shot (`planTakerShot`; a pass, for a free kick, goes to the ordinary taker logic and null comes back), puts the mark
+   * where he wants it, and returns the input that holds Shoot for his power and lets go.
+   */
+  private aimStep(sp: SetPiece, given: ReadonlyArray<SimInput | null | undefined>, humanInputs: ReadonlyArray<SimInput | null | undefined>, h: number): SimInput | null {
+    const w = this.world;
+    const taker = sp.taker;
+    const tp = w.players[taker] as (typeof w.players)[number];
+    if (h >= 0) {
+      const built = given[taker];
+      if (!this.aim || !built) return null;
+      // another button in use (a pass): the mark is left where it is and his stick is his own
+      const other = built.pass || built.through || built.long || tp.prev.pass || tp.prev.through || tp.prev.long;
+      if (other || sp.readyStep < 0) return null;
+      this.aim.update(humanInputs[h] ?? NO_INPUT, SIM.dt);
+      const d = this.markDirection(taker);
+      built.x = d.x * 0.3;
+      built.y = d.y * 0.3;
+      built.sprint = 0;
+      built.close = 0;
+      if (tp.prev.shoot && !built.shoot && w.canKick(taker, 'shoot')) this.armAimedShot(taker, built);
+      return null;
+    }
+    // the computer's taker
+    if (sp.goStep < 0 || w.ball.owner !== taker) return null;
+    const kp = this.kickPlan;
+    if (!kp.decided) {
+      kp.decided = true;
+      const wallPts = sp.wall.map((j) => ({ x: (w.players[j] as (typeof w.players)[number]).x, y: (w.players[j] as (typeof w.players)[number]).y }));
+      kp.shot = sp.kind === 'freeKick' && !sp.direct ? null : planTakerShot(this, this.setPieceRng, sp.kind as 'freeKick' | 'penalty', taker, this.attackDir[sp.team] as -1 | 1, wallPts);
+      if (kp.shot) {
+        this.aim = new AimState(sp.kind as 'freeKick' | 'penalty', taker, this.attackDir[sp.team] as -1 | 1);
+        this.aim.set(kp.shot.lateral, kp.shot.z);
+        kp.holdLeft = kp.shot.steps;
+      }
+    }
+    if (!kp.shot || !this.aim) return null;
+    const si = this.scriptIn;
+    si.x = si.y = 0;
+    si.pass = si.shoot = si.through = si.long = false;
+    si.sprint = si.close = 0;
+    const d = this.markDirection(taker);
+    si.x = d.x * 0.3;
+    si.y = d.y * 0.3;
+    if (kp.holdLeft > 0) {
+      si.shoot = true;
+      kp.holdLeft--;
+    } else if (!kp.released) {
+      kp.released = true;
+      if (tp.prev.shoot && w.canKick(taker, 'shoot')) this.armAimedShot(taker, si, sp.kind === 'freeKick' ? FREEKICK.errorScale : 1);
+    }
+    return si;
+  }
+
+  /** A computer penalty keeper's guess, at the moment the kick begins: sometimes he commits to a side before he can have seen the ball. */
+  private guessDive(keeper: number): void {
+    const g = keeperGuess(this.setPieceRng, this.difficulty);
+    if (g === 0) return;
+    const w = this.world;
+    const k = w.players[keeper] as (typeof w.players)[number];
+    // his right is +y at the goal on +x (he faces -x) and -y at the other
+    w.keeperDive(keeper, k.x, k.y + g * k.keeper.side * SIM.keeper.diveRange, FREEKICK.guessZ, FREEKICK.guessDown);
+  }
+
+  /**
+   * A person who is the penalty's goalkeeper: he stays on his line (stick and buttons do nothing), and a quick tilt to the left or right (as the kicker's camera sees them, `FK.diveView`) once
+   * the kick has begun is the dive (his phone tilted `FK.diveTilt` degrees from neutral, or turned `FK.diveRate` degrees a second; without a
+   * phone's tilt the stick, left or right, in his own view). Tilting forward sends him high, back low. The watch ends `FK.watchSeconds` after the kick.
+   */
+  private watchKeeper(given: ReadonlyArray<SimInput | null | undefined>, humanInputs: ReadonlyArray<SimInput | null | undefined>): void {
+    const wk = this.keeperWatch;
+    if (!wk || wk.human < 0) return;
+    const w = this.world;
+    const k = w.players[wk.keeper] as (typeof w.players)[number];
+    const g = given[wk.keeper];
+    if (g) {
+      if (!wk.dived) {
+        g.x = 0;
+        g.y = 0;
+        g.sprint = 0;
+        g.close = 0;
+      }
+      g.pass = g.shoot = g.through = g.long = false;
+    }
+    const hin = humanInputs[wk.human] ?? NO_INPUT;
+    const t = hin.aim;
+    let side = 0;
+    let up = 0;
+    if (t) {
+      const rate = (t.x - wk.prevAimX) / SIM.dt;
+      wk.prevAimX = t.x;
+      if (Math.abs(t.x) >= FK.diveTilt) side = Math.sign(t.x);
+      else if (Math.abs(rate) >= FK.diveRate) side = Math.sign(rate);
+      up = t.y;
+    } else if (Math.abs(hin.x) >= FK.diveStick) {
+      side = Math.sign(hin.x);
+      up = hin.y * FK.fullUpTilt;
+    }
+    if (side === 0 || !wk.kickSeen || wk.dived || k.keeper.mode !== 'ready') return;
+    wk.dived = true;
+    const tz = clamp(FREEKICK.guessZ + (up / FK.fullUpTilt) * 1.0, 0.3, SIM.goal.height);
+    w.keeperDive(wk.keeper, k.x, k.y + side * FK.diveView * k.keeper.side * SIM.keeper.diveRange, tz, FREEKICK.guessDown);
+  }
+
+  /** The keeper's watch is over (the shot is dealt with): control moves on by the usual rules. */
+  private endWatch(): void {
+    const wk = this.keeperWatch;
+    this.keeperWatch = null;
+    if (!this.control) return;
+    this.control.hold = false;
+    if (wk && wk.human >= 0) this.control.refocus(this);
+  }
+
+  /** Every step in open play: the penalty's watch ends when the time is up or somebody has the ball. */
+  private tickWatch(): void {
+    const wk = this.keeperWatch;
+    if (!wk || !wk.kickSeen || this.setPiece) return;
+    if (this.steps >= wk.until || this.world.ball.owner >= 0) this.endWatch();
   }
 
   /** The restart is over: the lock goes, control moves again, and play is on. `taken`: the taker played the ball (a goal directly from it may be disallowed). */
@@ -798,8 +1070,13 @@ export class Match {
     this.state = 'play';
     this.wasOut = false;
     w.ball.outTimer = 0;
-    this.direct = outcome === 'taken' && sp.kind !== 'droppedBall' ? { kind: sp.kind, taker: sp.taker, team: sp.team } : null;
+    this.direct = outcome === 'taken' && sp.kind !== 'droppedBall' ? { kind: sp.kind, taker: sp.taker, team: sp.team, indirect: sp.kind === 'freeKick' && !sp.direct } : null;
     this.brains?.resume();
+    // a penalty's person-goalkeeper stays his until the shot is dealt with
+    if (this.keeperWatch && this.control) {
+      if (outcome === 'taken' && this.keeperWatch.human >= 0) this.control.hold = true;
+      else this.endWatch();
+    }
   }
 
   /** The countdown ran out with the taker ready: a throw-in goes to the opponents, a goal kick gives them a corner. */
@@ -818,6 +1095,7 @@ export class Match {
     this.world.clearRestartLock();
     this.control?.endRestart();
     this.setPiece = null;
+    this.aim = null;
   }
 
   /**
@@ -832,7 +1110,7 @@ export class Match {
     if (side === 0) return false;
     const attackers = (this.attackDir[0] === side ? 0 : 1) as 0 | 1;
     const ownGoal = attackers !== d.team;
-    if (!(d.kind === 'throwIn' || ownGoal)) return false;
+    if (!(d.kind === 'throwIn' || ownGoal || d.indirect)) return false;
     const y = this.world.ball.y;
     this.world.undoGoal();
     this.direct = null;
@@ -878,7 +1156,9 @@ export class Match {
       rngState: this.rng.state,
       events: { ...this.lastEvents },
       referee: { fouls: this.refEvents.length, clean: this.cleanChallenges, yellows: this.yellowCards.slice(), reds: this.redCards.slice() },
-      setPiece: this.setPiece ? { kind: this.setPiece.kind, team: this.setPiece.team, taker: this.setPiece.taker, startStep: this.setPiece.startStep, readyStep: this.setPiece.readyStep, goStep: this.setPiece.goStep } : null,
+      /** The aim mark of a penalty or free kick being aimed (null otherwise): where it is across and up the goal, and whether the phone's tilt moves it. */
+      aim: this.aim ? this.aim.snapshot(this.world.players[this.aim.taker]?.power ?? 0) : null,
+      setPiece: this.setPiece ? { kind: this.setPiece.kind, team: this.setPiece.team, taker: this.setPiece.taker, startStep: this.setPiece.startStep, readyStep: this.setPiece.readyStep, goStep: this.setPiece.goStep, direct: this.setPiece.direct, quick: this.setPiece.quick, wall: this.setPiece.wall.slice() } : null,
       setPieces: this.setPieceLog.length,
       world: this.world.snapshot(),
       controlled: this.control ? this.control.snapshot() : [],

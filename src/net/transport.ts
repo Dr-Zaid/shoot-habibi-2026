@@ -12,7 +12,12 @@ import { Peer } from 'peerjs';
 import type { DataConnection } from 'peerjs';
 import {
   INPUT_CHANNEL,
+  AIM_PACKET_BYTES,
+  aimFromArray,
+  aimToArray,
+  decodeAim,
   decodeState,
+  encodeAim,
   hostPeerId,
   isHostMessage,
   isPadMessage,
@@ -21,7 +26,7 @@ import {
   stateToArray,
   encodeState,
 } from './protocol';
-import type { HostMessage, PadMessage, PadState } from './protocol';
+import type { HostMessage, PadAim, PadMessage, PadState } from './protocol';
 
 /** What the packets really arrived on, not what was created. */
 export type ChannelKind = 'none' | 'unreliable' | 'fallback';
@@ -38,6 +43,8 @@ export interface ControllerLink {
   readonly channelKind: ChannelKind;
   onMessage: (m: PadMessage) => void;
   onState: (s: PadState) => void;
+  /** The phone's aiming packet (Milestone 4, step 3), when it sends one. Optional so a link that knows nothing of it still fits. */
+  onAim?: (a: PadAim) => void;
   onClose: () => void;
   sendControl(m: HostMessage): void;
   candidateType(): Promise<CandidateType>;
@@ -61,6 +68,8 @@ export interface PadLink {
   sendControl(m: PadMessage): void;
   /** Sends on the fast channel, or on the control channel as a fallback. Old packets are never queued. */
   sendState(s: PadState): void;
+  /** Sends the aiming packet (Milestone 4, step 3) the same way. Optional so a link that knows nothing of it still fits. */
+  sendAim?(a: PadAim): void;
   close(): void;
 }
 
@@ -121,6 +130,7 @@ class PeerControllerLink implements ControllerLink {
   channelKind: ChannelKind = 'none';
   onMessage: (m: PadMessage) => void = () => {};
   onState: (s: PadState) => void = () => {};
+  onAim: (a: PadAim) => void = () => {};
   onClose: () => void = () => {};
   private input: RTCDataChannel | null;
   private closed = false;
@@ -130,7 +140,13 @@ class PeerControllerLink implements ControllerLink {
     this.input = makeInputChannel(conn.peerConnection);
     if (this.input) {
       this.input.onmessage = (ev: MessageEvent) => {
-        const s = decodeState(ev.data as ArrayBuffer);
+        const buf = ev.data as ArrayBuffer;
+        if (buf.byteLength === AIM_PACKET_BYTES) {
+          const a = decodeAim(buf);
+          if (a) this.onAim(a);
+          return;
+        }
+        const s = decodeState(buf);
         if (!s) return;
         this.channelKind = 'unreliable';
         this.onState(s);
@@ -138,6 +154,11 @@ class PeerControllerLink implements ControllerLink {
     }
     conn.on('data', (data: unknown) => {
       if (!isPadMessage(data)) return;
+      if (data.t === 'aim') {
+        const a = aimFromArray(data.a);
+        if (a) this.onAim(a);
+        return;
+      }
       if (data.t === 'state') {
         const s = stateFromArray(data.a);
         if (s) {
@@ -261,6 +282,7 @@ class PeerPadLink implements PadLink {
   private input: RTCDataChannel | null;
   private closed = false;
   private readonly sendBuf = new ArrayBuffer(8);
+  private readonly aimBuf = new ArrayBuffer(AIM_PACKET_BYTES);
 
   constructor(
     private readonly conn: DataConnection,
@@ -310,6 +332,18 @@ class PeerPadLink implements PadLink {
     } else {
       this.channelKind = 'fallback';
       void this.conn.send({ t: 'state', a: stateToArray(s) } satisfies PadMessage);
+    }
+  }
+
+  sendAim(a: PadAim): void {
+    if (!this.conn.open) return;
+    const ch = this.input;
+    if (ch && ch.readyState === 'open') {
+      if (ch.bufferedAmount > 512) return;
+      encodeAim(a, this.aimBuf);
+      ch.send(this.aimBuf);
+    } else {
+      void this.conn.send({ t: 'aim', a: aimToArray(a) } satisfies PadMessage);
     }
   }
 

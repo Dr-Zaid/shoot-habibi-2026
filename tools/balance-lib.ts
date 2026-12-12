@@ -72,6 +72,12 @@ export interface BalanceReport {
   goalKicks: number;
   corners: number;
   droppedBalls: number;
+  /** Free kicks and penalties (Milestone 4, step 3), the free kicks with a wall and the quick ones, and the penalties that scored (the ball in the net within 5 s of the kick). */
+  freeKicks: number;
+  penalties: number;
+  freeKickWalls: number;
+  freeKickQuick: number;
+  penaltyGoals: number;
   lateRestarts: number;
   abandoned: number;
   keeperHoldCorners: number;
@@ -142,6 +148,11 @@ export function playBalanced(seed: number, opts: Partial<MatchOptions> = {}): Ba
     goalKicks: 0,
     corners: 0,
     droppedBalls: 0,
+    freeKicks: 0,
+    penalties: 0,
+    freeKickWalls: 0,
+    freeKickQuick: 0,
+    penaltyGoals: 0,
     lateRestarts: 0,
     abandoned: 0,
     keeperHoldCorners: 0,
@@ -234,6 +245,8 @@ export function playBalanced(seed: number, opts: Partial<MatchOptions> = {}): Ba
       if (ev.goal >= 0) {
         r.goals++;
         endSpell(step);
+        const lastSp = m.setPieceLog[m.setPieceLog.length - 1];
+        if (lastSp && lastSp.kind === 'penalty' && lastSp.takenStep >= 0 && step - lastSp.takenStep < 5 * SPS) r.penaltyGoals++;
       }
       if (ev.restart) endSpell(step);
 
@@ -300,6 +313,11 @@ export function playBalanced(seed: number, opts: Partial<MatchOptions> = {}): Ba
       if (sp.kind === 'throwIn') r.throwIns++;
       else if (sp.kind === 'goalKick') r.goalKicks++;
       else if (sp.kind === 'corner') r.corners++;
+      else if (sp.kind === 'freeKick') {
+        r.freeKicks++;
+        if (sp.wall.length > 0) r.freeKickWalls++;
+        if (sp.quick) r.freeKickQuick++;
+      } else if (sp.kind === 'penalty') r.penalties++;
       else r.droppedBalls++;
       if (sp.outcome === 'late') r.lateRestarts++;
       if (sp.outcome === 'abandoned') r.abandoned++;

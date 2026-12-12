@@ -45,6 +45,18 @@ export const TILT_CONFIG = {
     /** Flip this to reverse the feint direction without touching the maths. */
     sign: 1 as 1 | -1,
   },
+  /**
+   * Aiming a penalty or a free kick and a goalkeeper's dive (Milestone 4, step 3). The signs are one flip each, in case the real phone
+   * says the other way: `lateralSign` (+1: tilting the right edge down is "right"), `pitchSign` (+1: laying the phone flatter, top edge
+   * away, is "forward"), `twistSign` (+1: turning the phone clockwise seen from above, to the right, is "right"). The twist is the yaw rate
+   * from the gyroscope (`DeviceMotionEvent.rotationRate`), not from gravity: gravity cannot see yaw, and the steering-wheel roll that the
+   * feint uses is the same motion as the sideways tilt, so it could not tell a twist from moving the mark.
+   */
+  aim: {
+    lateralSign: 1 as 1 | -1,
+    pitchSign: 1 as 1 | -1,
+    twistSign: 1 as 1 | -1,
+  },
 };
 
 export type TiltConfig = typeof TILT_CONFIG;
@@ -64,6 +76,10 @@ export interface TiltOutput {
   rawTilt: number;
   /** -1, 1, or 0 when no twist fired on this sample. */
   feint: -1 | 0 | 1;
+  /** Aiming (Milestone 4, step 3), all from the neutral set at pairing: degrees tilted to the right (negative: left), degrees tilted forward (flatter; negative: back), and the twist's turning speed in degrees a second (positive: right; the yaw rate from the gyroscope, 0 when the device gives none). */
+  aimLateral: number;
+  aimPitch: number;
+  aimTwist: number;
 }
 
 const RAD = 180 / Math.PI;
@@ -85,6 +101,20 @@ export function flatnessOf(gx: number, gy: number, gz: number): number {
   return Math.atan2(Math.abs(gz), Math.sqrt(gx * gx + gy * gy)) * RAD;
 }
 
+/**
+ * How far the phone, held in landscape, is tilted to the side: degrees with the right edge down positive, from gravity in the device
+ * axes (x to the right of the portrait screen, y towards its top, z out of the screen). The phone's up and down in landscape is the
+ * device x axis, its right is -y (or +y in the other landscape direction, `side` -1). `gravSign` is +1 or -1 and says which way the
+ * platform signs gravity (iPhone and Android differ): it is the sign of the vertical component with the phone upright at neutral, so the
+ * result is the same on both. Pure.
+ */
+export function lateralOf(gx: number, gy: number, gz: number, side: 1 | -1, gravSign: 1 | -1): number {
+  const up = side * gx * gravSign; // the way the phone's top points on its screen, positive when upright
+  const right = -side * gy * gravSign;
+  // the angle in the screen's own up-and-right plane, so laying the phone flatter or lifting it does not change it
+  return -Math.atan2(right, up) * RAD;
+}
+
 export class TiltProcessor {
   sensitivity: Sensitivity = 'normal';
   landscapeSide: 1 | -1 = 1;
@@ -98,6 +128,12 @@ export class TiltProcessor {
   private lastT = -1;
   private sprinting = false;
   private closing = false;
+
+  /** Aiming: the lateral tilt at neutral, which way the platform signs gravity (from the vertical component at neutral), and the smoothed twist rate. */
+  private lateralNeutral = 0;
+  private gravSign: 1 | -1 = 1;
+  /** The gyroscope's turning speed about the device axes (deg/s) as `DeviceMotionEvent.rotationRate` gives it (x: beta, y: gamma, z: alpha), or null when the device gives none. */
+  private rot: { x: number; y: number; z: number } | null = null;
 
   private rollPrev = 0;
   private rollUnwrapped = 0;
@@ -124,9 +160,29 @@ export class TiltProcessor {
     const f = this.flatness;
     if (f > this.config.maxNeutral) return { ok: false, neutral: f };
     this.neutral = f;
+    this.gravSign = this.landscapeSide * this.sx >= 0 ? 1 : -1;
+    this.lateralNeutral = lateralOf(this.sx, this.sy, this.sz, this.landscapeSide, this.gravSign);
     this.sprinting = false;
     this.closing = false;
     return { ok: true, neutral: f };
+  }
+
+  /** The gyroscope's reading for the next `update`: `rotationRate`'s beta (about the device x axis), gamma (y) and alpha (z), deg/s; none (null) when the device has no gyroscope. */
+  setRotation(beta: number | null | undefined, gamma: number | null | undefined, alpha: number | null | undefined): void {
+    this.rot = beta == null || gamma == null || alpha == null ? null : { x: beta, y: gamma, z: alpha };
+  }
+
+  /**
+   * How fast the phone is turning about the vertical (yaw), deg/s, positive to the right (clockwise seen from above): the gyroscope's
+   * turning vector projected on the direction of gravity (smoothed, signed so both platforms agree: the neutral's `gravSign`). A roll about the
+   * screen's normal at a flat angle leaks only the share of it that is really about the vertical. 0 without a gyroscope.
+   */
+  private yawRate(): number {
+    if (!this.rot) return 0;
+    const n = Math.hypot(this.sx, this.sy, this.sz);
+    if (n < 1e-6) return 0;
+    const about = (this.rot.x * this.sx + this.rot.y * this.sy + this.rot.z * this.sz) / n; // positive: counter-clockwise from above, with the up vector as Android signs it
+    return -about * this.gravSign;
   }
 
   update(gx: number, gy: number, gz: number, tMs: number): TiltOutput {
@@ -165,6 +221,10 @@ export class TiltProcessor {
     else if (this.closing && delta > c.closeStop) this.closing = false;
     const close = this.closing ? clamp((-delta + c.closeStart) / c.closeRange, 0, 1) : 0;
 
+    const feint = this.detectTwist(tMs);
+    const ac = c.aim;
+    const lateral = clamp((lateralOf(this.sx, this.sy, this.sz, this.landscapeSide, this.gravSign) - this.lateralNeutral) * ac.lateralSign, -90, 90);
+
     let value = 0;
     if (this.sprinting) value = Math.max(1, Math.round(sprint * 127));
     else if (this.closing) value = -Math.max(1, Math.round(close * 127));
@@ -176,7 +236,10 @@ export class TiltProcessor {
       close,
       value,
       rawTilt: clamp(Math.round(delta), -90, 90),
-      feint: this.detectTwist(tMs),
+      feint,
+      aimLateral: lateral,
+      aimPitch: clamp(delta, -90, 90) * ac.pitchSign,
+      aimTwist: this.yawRate() * ac.twistSign,
     };
   }
 
@@ -196,7 +259,6 @@ export class TiltProcessor {
       this.rollUnwrapped += wrap180(roll - this.rollPrev);
     }
     this.rollPrev = roll;
-
     this.rollHistory.push({ t: tMs, roll: this.rollUnwrapped });
     while (this.rollHistory.length > 0 && tMs - (this.rollHistory[0]?.t ?? tMs) > tw.withinMs) {
       this.rollHistory.shift();

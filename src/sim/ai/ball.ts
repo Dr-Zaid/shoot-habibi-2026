@@ -608,15 +608,15 @@ export function carrierDecide(t: TeamBrain, pb: PlayerBrain, index: number, m: A
     if (Number.isNaN(pb.dribbleDir)) pb.dribbleDir = Math.atan2(ctx.me.y * -0.5, (L / 2) * ctx.dir - ctx.me.x);
   }
   const sp = m.setPiece;
-  if (sp && sp.taker === index && (sp.kind === 'throwIn' || sp.kind === 'corner')) {
-    // the taker of a throw-in or a corner: he looks up, stands still, then plays his throw or his cross (no dribbling off with the ball)
+  if (sp && sp.taker === index && (sp.kind === 'throwIn' || sp.kind === 'corner' || sp.kind === 'freeKick')) {
+    // the taker of a throw-in, a corner or a free kick he does not shoot: he looks up, stands still, then plays his throw or his cross or pass (no dribbling off with the ball)
     if (m.steps < pb.heldSince + Math.round(Math.min(ctx.diff.thinkSeconds, B.restartThink) / SIM.dt)) {
       pb.speedCmd = 0;
       pb.tx = ctx.me.x;
       pb.ty = ctx.me.y;
       return;
     }
-    startAction(ctx, pb, chooseRestart(ctx, pb, rng, sp.kind));
+    startAction(ctx, pb, chooseRestart(ctx, pb, rng, sp.kind === 'throwIn' ? 'throwIn' : 'corner'));
     return;
   }
   const a = chooseAction(ctx, pb, rng, m.steps < pb.thinkUntil);

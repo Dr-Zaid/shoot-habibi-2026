@@ -33,6 +33,32 @@ export interface PadState {
   rawTilt: number;
   /** Pad clock in ms, low 16 bits. */
   clock: number;
+  /**
+   * The phone's newest aiming packet (Milestone 4, step 3), attached by `Room.getInput` when it is fresh so the host needs no change:
+   * `inputFromPad` turns it into `SimInput.aim`. Never in the 8 state bytes; absent from a decoded packet.
+   */
+  aim?: PadAim;
+}
+
+/**
+ * The aiming packet (Milestone 4, step 3): what the phone's tilt says for aiming a penalty or a free kick and for a goalkeeper's dive.
+ * It travels beside the 8-byte state packet and is told apart from it by its length (6 bytes), so an old phone (which never sends it)
+ * and an old host (which would ignore it: `decodeState` gives null for any length but 8) both keep working.
+ */
+export const AIM_PACKET_BYTES = 6;
+/** The twist's turning speed is sent in units of this many degrees a second (one signed byte: up to about 1000 deg/s either way). */
+export const AIM_TWIST_UNIT = 8;
+
+export interface PadAim {
+  seq: number;
+  /** Degrees the phone is tilted to the right of neutral, -90..90 (negative: left). */
+  lateral: number;
+  /** Degrees it is tilted forward (flatter, top edge away) from neutral, -90..90 (negative: back). */
+  pitch: number;
+  /** The turning speed of a twist in degrees a second, signed (positive: to the right); the packet keeps it in units of `AIM_TWIST_UNIT`. */
+  twist: number;
+  /** Pad clock in ms, low 16 bits. */
+  clock: number;
 }
 
 const clampInt = (v: number, lo: number, hi: number): number => {
@@ -66,6 +92,43 @@ export function decodeState(buf: ArrayBuffer | ArrayBufferView): PadState | null
     rawTilt: dv.getInt8(5),
     clock: dv.getUint16(6, true),
   };
+}
+
+export function encodeAim(a: PadAim, out: ArrayBuffer = new ArrayBuffer(AIM_PACKET_BYTES)): ArrayBuffer {
+  const dv = new DataView(out);
+  dv.setUint8(0, a.seq & 0xff);
+  dv.setInt8(1, clampInt(a.lateral, -90, 90));
+  dv.setInt8(2, clampInt(a.pitch, -90, 90));
+  dv.setInt8(3, clampInt(a.twist / AIM_TWIST_UNIT, -127, 127));
+  dv.setUint16(4, a.clock & 0xffff, true);
+  return out;
+}
+
+export function decodeAim(buf: ArrayBuffer | ArrayBufferView): PadAim | null {
+  if (buf.byteLength !== AIM_PACKET_BYTES) return null;
+  const dv = ArrayBuffer.isView(buf) ? new DataView(buf.buffer, buf.byteOffset, buf.byteLength) : new DataView(buf);
+  return {
+    seq: dv.getUint8(0),
+    lateral: dv.getInt8(1),
+    pitch: dv.getInt8(2),
+    twist: dv.getInt8(3) * AIM_TWIST_UNIT,
+    clock: dv.getUint16(4, true),
+  };
+}
+
+export function aimToArray(a: PadAim): number[] {
+  return Array.from(new Uint8Array(encodeAim(a)));
+}
+
+export function aimFromArray(a: unknown): PadAim | null {
+  if (!Array.isArray(a) || a.length !== AIM_PACKET_BYTES) return null;
+  const u8 = new Uint8Array(AIM_PACKET_BYTES);
+  for (let i = 0; i < AIM_PACKET_BYTES; i++) {
+    const v: unknown = a[i];
+    if (typeof v !== 'number') return null;
+    u8[i] = v & 0xff;
+  }
+  return decodeAim(u8.buffer);
 }
 
 /** Fallback encoding: the same 8 bytes as a plain number array, for the JSON control channel. */
@@ -189,7 +252,8 @@ export type PadMessage =
   | { t: 'calibrated' }
   | { t: 'feint'; dir: -1 | 1 }
   | { t: 'pause' }
-  | { t: 'state'; a: number[] }; // fallback only: the 8 state bytes as numbers
+  | { t: 'state'; a: number[] } // fallback only: the 8 state bytes as numbers
+  | { t: 'aim'; a: number[] }; // fallback only: the 6 aim bytes as numbers (Milestone 4, step 3)
 
 /** Host to pad, on the reliable control channel. */
 export type HostMessage =
@@ -213,6 +277,7 @@ export function isPadMessage(m: unknown): m is PadMessage {
     case 'feint':
       return o.dir === -1 || o.dir === 1;
     case 'state':
+    case 'aim':
       return Array.isArray(o.a);
     default:
       return false;

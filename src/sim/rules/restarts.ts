@@ -9,12 +9,15 @@
  *    the penalty area until it is in play), a corner if the defenders did (from the corner arc, opponents 9.15 m away).
  *  - A dropped ball: to the team that had it (the team that touched it last: the possession wording of 2026/27 needs a judgement the
  *    game cannot make, research 11.10), to the keeper inside a penalty area; everybody else 4 m away.
+ *  - A free kick (Law 13) and a penalty (Law 14; Milestone 4, step 3, `src/sim/rules/freekick.ts`): opponents 9.15 m from the ball (and
+ *    outside the penalty area for a kick inside one, except on their own goal line); a wall of three or more is 1 m from every attacker;
+ *    a penalty has the keeper on his line and everybody else outside the area, 9.15 m from the mark and behind it.
  *  - 2026/27 countdowns: once the taker is ready a throw-in must be taken within 5 s or it goes to the opponents, a goal kick within 5 s
  *    or the opponents get a corner; a keeper who holds the ball more than 8 s concedes a corner.
  */
 import { SIM } from '../config';
 
-export type RestartKind = 'throwIn' | 'goalKick' | 'corner' | 'droppedBall';
+export type RestartKind = 'throwIn' | 'goalKick' | 'corner' | 'droppedBall' | 'freeKick' | 'penalty';
 
 export const RESTART = {
   /** Opponents' distance from the ball (m): a throw-in, a corner (from the arc; the ball is within a metre of its middle), a dropped ball (everybody but the taker). */
@@ -43,6 +46,17 @@ export const RESTART = {
   graceSeconds: 8,
   /** Opponents are sent this far beyond the distance asked of them (m). */
   margin: 0.4,
+  /** A free kick or a penalty: the distance opponents keep (m; the penalty's others keep it from the mark), the penalty's keeper may be this far in front of his line (m). */
+  freeKickDistance: 9.15,
+  penaltyDistance: 9.15,
+  keeperLineSlack: 0.6,
+  /** A wall of three or more: attackers keep this far from it (m). */
+  wallGap: 1,
+  /** A free kick or a penalty that is not taken this long after the taker is ready and all is legal (s) is let go by the referee: a computer taker is told to play, a human's runs on to this. */
+  fkGraceSeconds: 8,
+  /** A free kick or a penalty waits this long (s) from the taker being ready for everybody to be legal, then goes. */
+  fkLegalWaitSeconds: 6,
+  humanGraceSeconds: 30,
 } as const;
 
 /** A set-up, from the ball going out to the ball being played (the match fills the steps in as it goes). */
@@ -73,6 +87,14 @@ export interface SetPiece {
   targets: Array<{ x: number; y: number } | null>;
   /** Each player is on the move to his spot (the stop and start distances are a hysteresis, not a jitter). */
   moving: boolean[];
+  /** A free kick: a goal may be scored from it directly (false: indirect, an offence like offside; a goal straight in is a goal kick). A penalty is direct. */
+  direct: boolean;
+  /** A free kick taken quickly: nobody within 9.15 m and the kick not near enough to goal for a wall, so nothing is waited for. */
+  quick: boolean;
+  /** The wall (player indices, nearest first from the near post's end); empty without one. */
+  wall: number[];
+  /** The goalkeeper who defends the penalty (player index), or -1. */
+  keeper: number;
 }
 
 const L = SIM.pitch.length;
@@ -132,6 +154,39 @@ export function shortBy(sp: Pick<SetPiece, 'kind' | 'team' | 'x' | 'y' | 'side' 
       return team === sp.team ? 0 : Math.max(0, RESTART.cornerDistance - Math.hypot(x - sp.x, y - sp.y));
     case 'droppedBall':
       return index === sp.taker ? 0 : Math.max(0, RESTART.droppedDistance - Math.hypot(x - sp.x, y - sp.y));
+    case 'freeKick': {
+      if (team === sp.team) return 0;
+      // a man standing on his own goal line between the posts is allowed (Law 13) wherever the ball is
+      const onLine = Math.abs(Math.abs(x) - L / 2) <= RESTART.keeperLineSlack && Math.abs(y) <= SIM.goal.width / 2;
+      if (onLine) return 0;
+      // inside a penalty area (sp.side is that goal's end): everybody else stays outside it
+      let short = 0;
+      if (sp.side !== 0 && inPenaltyArea(sp.side, x, y)) {
+        const toFront = x * sp.side - (L / 2 - SIM.keeper.areaDepth);
+        const toSide = SIM.keeper.areaHalfWidth - Math.abs(y);
+        short = Math.min(toFront, toSide) + 1e-6;
+      }
+      return Math.max(short, RESTART.freeKickDistance - Math.hypot(x - sp.x, y - sp.y));
+    }
+    case 'penalty': {
+      if (index === sp.taker) return 0;
+      const mark = sp.side * sp.x;
+      if (index % 11 === 0 && team !== sp.team) {
+        // the defending keeper stands on his line between the posts
+        const off = Math.max(0, L / 2 - sp.side * x - RESTART.keeperLineSlack) + Math.max(0, Math.abs(y) - SIM.goal.width / 2);
+        return off > 0 ? off + 1e-6 : 0;
+      }
+      let short = 0;
+      if (inPenaltyArea(sp.side, x, y)) {
+        const toFront = x * sp.side - (L / 2 - SIM.keeper.areaDepth);
+        const toSide = SIM.keeper.areaHalfWidth - Math.abs(y);
+        short = Math.min(toFront, toSide) + 1e-6;
+      }
+      short = Math.max(short, RESTART.penaltyDistance - Math.hypot(x - sp.x, y - sp.y));
+      // behind the mark: further from the goal line than the ball
+      short = Math.max(short, x * sp.side - mark > 0 ? x * sp.side - mark + 1e-6 : 0);
+      return short > 0 ? short : 0;
+    }
     case 'goalKick': {
       if (team === sp.team) return 0;
       if (!inPenaltyArea(sp.side, x, y)) return 0;

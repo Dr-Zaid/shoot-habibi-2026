@@ -29,6 +29,20 @@ export interface SimInput {
    * stick direction, or the way he faces when the stick is at rest. Left out means up, so every older input still works.
    */
   slide?: boolean;
+  /**
+   * The phone's tilt for aiming (Milestone 4, step 3), left out when the input has none (a keyboard, a computer player, an old phone):
+   * `x` degrees the phone is tilted to the right of neutral (negative: left), `y` degrees it is tilted forward (flatter; negative: back),
+   * `twist` the turning speed of a quick twist in degrees a second (positive: to the right). A match reads it only while a penalty or a
+   * free kick is being aimed (`src/sim/aim.ts`) and for a human goalkeeper's dive at a penalty.
+   */
+  aim?: AimTilt;
+}
+
+/** What the phone says about its tilt (see `SimInput.aim`). */
+export interface AimTilt {
+  x: number;
+  y: number;
+  twist: number;
 }
 
 export const NO_INPUT: SimInput = Object.freeze({
@@ -87,6 +101,13 @@ export interface PendingKick {
   fromX: number;
   fromY: number;
   easeSteps: number;
+  /**
+   * An aimed shot (Milestone 4, step 3: a penalty or a free kick taken with the aim mark): the vertical launch speed (m/s) that
+   * replaces the lift the power would give, NaN for an ordinary kick; and the curl (the sideways acceleration in m/s^2, positive to the
+   * left of the way the ball travels, which decays as the ball flies), 0 for none.
+   */
+  aimVz: number;
+  curl: number;
 }
 
 /** The moment the ball left a foot: the step, who kicked it, with which foot, and the spot it left from. */
@@ -396,6 +417,8 @@ function newPlayer(team: number, x: number, y: number, heading: number): Player 
       fromX: 0,
       fromY: 0,
       easeSteps: 0,
+      aimVz: Number.NaN,
+      curl: 0,
     },
     slide: { active: false, dirX: 1, dirY: 0, speed: 0, step: 0, total: 0, resolved: false },
     knocked: 0,
@@ -479,6 +502,21 @@ export class World {
   assistPlayer = -1;
   assistPower = 0;
   /**
+   * An aimed shot (Milestone 4, step 3; set by a match before a step, cleared by the step): the player who lets go of the Shoot button on
+   * that step strikes the ball with the vertical speed `aimVz` (m/s) instead of the lift his power would give, and with the sideways
+   * acceleration `aimCurl` (m/s^2, positive to the left of the ball's way, decaying in flight). -1: none. The direction is the stick the
+   * match gives the world, as for the pass assist.
+   */
+  aimPlayer = -1;
+  aimVz = 0;
+  aimCurl = 0;
+  /**
+   * The sideways acceleration (m/s^2, positive to the left of the ball's horizontal way) of a curled ball in flight; it dies away with
+   * `SIM.ball.curlDecay` and stops at once when anybody touches the ball. There is no spin model: this is a lateral push that decays,
+   * applied only while the ball is in the air. The computer's flight maths (`flight`, `predictCrossing`) do not know about it.
+   */
+  curlA = 0;
+  /**
    * True while play is stopped (a foul, set by the match): the players keep moving by their own momentum and any slide or fall
    * runs out, but nobody kicks, the ball does not move and nobody takes it. Default false.
    */
@@ -557,6 +595,7 @@ export class World {
     b.outTimer = 0;
     b.netTimer = 0;
     b.lastTouch = b.lastContact = -1;
+    this.curlA = 0;
     for (const p of this.players) {
       p.kick.active = false;
       p.keeper.holding = false; // nobody has the ball in his hands any more
@@ -679,7 +718,9 @@ export class World {
   /** A quick sidestep to the right (+1) or left (-1) of where the player faces. */
   feint(index: number, dir: -1 | 1): void {
     const p = this.players[index];
-    if (!p || !p.active || p.feintSteps > 0) return;
+    if (!p || !p.active || p.feintSteps > 0 || p.keeper.side !== 0) return; // a goalkeeper does not feint (a quick tilt is his dive)
+    // the taker of a restart who holds the ball stands still (his twist is the curl of a set-piece shot, not a step-over)
+    if (this.restartLock && this.restartLock.taker === index && this.ball.owner === index) return;
     const side = p.heading - (Math.PI / 2) * dir; // +1 = right-hand side of the facing direction
     p.feintSteps = SIM.feint.steps;
     p.feintDx = (Math.cos(side) * SIM.feint.distance) / SIM.feint.steps;
@@ -738,6 +779,7 @@ export class World {
     else this.stepBall(dt, ev);
 
     this.assistPlayer = -1;
+    this.aimPlayer = -1;
     this.time += dt;
     this.steps++;
   }
@@ -988,6 +1030,7 @@ export class World {
         b.vz = 0;
         b.protect = 0;
         b.lastTouch = b.lastContact = i;
+        this.curlA = 0;
       } else {
         const q = this.players[victim] as Player;
         const hadBall = b.owner === victim;
@@ -1060,6 +1103,7 @@ export class World {
       if (p.active) p.gait.step(p.x, p.y, p.heading, p.speed, p.strongFoot === 'left' ? 0 : 1);
     });
     this.assistPlayer = -1;
+    this.aimPlayer = -1;
     this.time += dt;
     this.steps++;
   }
@@ -1265,6 +1309,13 @@ export class World {
     pk.power = clamp(power, 0, 1);
     pk.hold = hold;
     pk.easeSteps = 0;
+    if (this.aimPlayer === index && kind === 'shoot') {
+      pk.aimVz = this.aimVz;
+      pk.curl = this.aimCurl;
+    } else {
+      pk.aimVz = Number.NaN;
+      pk.curl = 0;
+    }
     pk.fromX = b.x - p.x;
     pk.fromY = b.y - p.y;
     this.predictSpot(p);
@@ -1402,9 +1453,11 @@ export class World {
       vertical = k.throwUp;
       b.z = k.throwReleaseZ;
     }
+    if (pk.kind === 'shoot' && !pk.throw && !Number.isNaN(pk.aimVz)) vertical = pk.aimVz;
     b.vx = pk.dirX * horizontal;
     b.vy = pk.dirY * horizontal;
     b.vz = vertical;
+    this.curlA = pk.kind === 'shoot' && !pk.throw ? pk.curl : 0;
     b.owner = -1;
     b.lastTouch = b.lastContact = index;
     p.lockout = SIM.possession.kickLockout;
@@ -1547,6 +1600,7 @@ export class World {
     const p = this.players[index] as Player;
     b.owner = index;
     b.lastTouch = b.lastContact = index;
+    this.curlA = 0;
     b.carryAngle = Math.atan2(b.y - p.y, b.x - p.x);
     // the touch rhythm is already running on his gait clock: start the carry so the ball is where it is now
     b.carryDist = Math.min(Math.hypot(b.x - p.x, b.y - p.y), SIM.possession.gainReach * 1.5) - this.touchSwing(p);
@@ -1591,6 +1645,7 @@ export class World {
         }
         p.lockout = Math.max(p.lockout, c.deflectLockout);
         b.lastContact = i; // a deflection: not control, but a touch
+        this.curlA = 0;
         return;
       }
       if (dist < bestD) {
@@ -1758,6 +1813,23 @@ export class World {
       }
     }
 
+    // a curled ball bends sideways while it flies; the push dies away
+    if (this.curlA !== 0) {
+      if (onGround) this.curlA = 0;
+      else {
+        const hv = Math.hypot(b.vx, b.vy);
+        if (hv > 1e-6) {
+          const a = this.curlA * dt;
+          const ux = b.vx / hv;
+          const uy = b.vy / hv;
+          b.vx -= uy * a;
+          b.vy += ux * a;
+        }
+        this.curlA *= Math.exp(-dt / SIM.ball.curlDecay);
+        if (Math.abs(this.curlA) < 0.01) this.curlA = 0;
+      }
+    }
+
     b.x += b.vx * dt;
     b.y += b.vy * dt;
     b.z += b.vz * dt;
@@ -1870,6 +1942,7 @@ export class World {
       return;
     }
     b.lastTouch = b.lastContact = index;
+    this.curlA = 0;
     k.handLock = K.handLock;
     // push the ball out to the edge of the reach, so it is not inside it on the next sub-step
     const zc = clamp(b.z, cz - half, cz + half);
