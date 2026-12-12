@@ -128,7 +128,7 @@ try {
         throw Error('unexpected resolution or lighting');
       await shot('0' + (3 + i) + '-match-' + level);
       await page.evaluate(() => {
-        window.view = { eye: [0, 82, 178], target: [0, 18, 0] };
+        window.view = { eye: [0, 141, 157], target: [0, 6, 0] };
         window.__game.advance(0, { draw: 1 });
       });
       await shot(String(7 + i).padStart(2, '0') + '-wide-' + level);

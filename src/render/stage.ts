@@ -3,6 +3,7 @@
  * The players are the Milestone 2 bodies (src/render/players.ts); the rings at their feet and the ball stay simple shapes.
  */
 import * as THREE from 'three';
+import { addStadium } from './stadium/bowl';
 import { addFloodlights } from './stadium/floodlights';
 import { Film, contactTexture } from './film';
 import { Graphics } from '../ui/graphics';
@@ -125,6 +126,7 @@ const MARK_IN = 0.86;
 const MARK_OUT = 1.16;
 
 export class Stage {
+  private readonly stadium: ReturnType<typeof addStadium>;
   private readonly film: Film;
   private readonly graphics: Graphics;
   readonly renderer: THREE.WebGLRenderer;
@@ -162,6 +164,7 @@ export class Stage {
     this.camera = new THREE.PerspectiveCamera(35, 16 / 9, 0.5, 400);
 
     addFloodlights(this.scene);
+    this.stadium = addStadium(this.scene);
 
     // surround and pitch
     const surround = new THREE.Mesh(new THREE.PlaneGeometry(400, 300), new THREE.MeshBasicMaterial({ color: 0x0c1118 }));
@@ -319,7 +322,7 @@ export class Stage {
 
   private pose(tx: number, tz: number, zoom: number): void {
     this.camera.position.set(tx, CAM_H * zoom, tz + CAM_D * zoom);
-    this.camera.lookAt(tx, 0, tz);
+    this.camera.lookAt(tx, 0, tz - (this.matchView ? 5 * zoom : 0));
     this.camera.updateMatrixWorld();
   }
 
@@ -558,6 +561,7 @@ export class Stage {
     this.pose(this.camX, this.camZ, this.zoom);
     this.updateEdgeMarkers(world, owners);
 
+    this.stadium(this.graphics.level);
     this.film.draw(this.scene, this.camera, this.graphics.level);
   }
 

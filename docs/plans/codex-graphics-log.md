@@ -32,3 +32,9 @@ All frame times below are Auto samples at kickoff in a 1120 × 630 viewport at D
 High and Ultra use a floating-point target, depth occlusion, bloom and a cool night grade. Low and Medium use the direct ACES path. Checked front and back lamp spill and foot and ball contact.
 
 Reviewed `making-of/stages/06-graphics/shots/03-grade/` (match 03–06, wide 07–10, pitch level 11). SwiftShader ms/frame — Low 254.17   Medium 287.47   High 327.77   Ultra 583.25. `verify:fast` passed (511 + 2), Vite build passed (large chunk warning), size checks passed. Movement 89335 B, body 20588 B, all files 1,030,692 B.
+
+### 04-stadium · Build a two-tier night stadium with a folded roof and light shafts
+
+Two decks wrap around all four sides. The camera shows the lower terrace above the far touchline. Fixed a perimeter seam visible in the initial screenshots. Low omits shafts, Medium draws four and High and Ultra eight.
+
+Reviewed `making-of/stages/06-graphics/shots/04-stadium/` (match 03–06, wide 07–10, pitch level 11). SwiftShader ms/frame — Low 1016.60   Medium 966.60   High 411.10   Ultra 558.25. `verify:fast` passed (511 + 2), Vite build passed (large chunk warning), size checks passed. Movement 89335 B, body 20588 B, all files 1,035,015 B.

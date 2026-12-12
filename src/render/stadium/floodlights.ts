@@ -3,8 +3,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { SIM } from '../../sim/config';
 
 // Scene axes. Each pair is a diagonal, so Medium lights the player from opposite ends.
-const x = SIM.pitch.length / 2 + 10;
-const z = SIM.pitch.width / 2 + 10;
+const x = SIM.pitch.length / 2 + 24;
+const z = SIM.pitch.width / 2 + 23;
 const height = 52;
 export const lamps = [
   new THREE.Vector3(x, height, z), new THREE.Vector3(-x, height, -z),
@@ -77,7 +77,7 @@ export function addFloodlights(scene: THREE.Scene): void {
     const mesh = new THREE.Mesh(mast, material);
     mesh.position.set(pos.x, 0, pos.z);
     mesh.lookAt(0, 0, 0);
-    const lamp = new THREE.PointLight(pos.z > 0 ? 0xfff5e9 : 0xe2efff, 124, 0, 1);
+    const lamp = new THREE.PointLight(pos.z > 0 ? 0xfff5e9 : 0xe2efff, 165, 0, 1);
     lamp.position.copy(pos);
     const halo = new THREE.Sprite(new THREE.SpriteMaterial({
       map: glow, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, color: 0xbfe6ff,
