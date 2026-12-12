@@ -14,19 +14,29 @@
  *    `cooldownSteps` steps have passed since the last switch, so it does not flicker.
  *  - Never while his player is winding up a kick (a kick waiting for contact, or a kick button held), and never to a player
  *    who is himself in a kick (a computer player's wind-up) or whom the other human controls.
- *  - Manual: a press of Pass (or Through: the PRD's "switch player" button) while the other team holds the ball (they mean nothing then) switches to the best placed
+ *  - Manual: a press of Through (the PRD's "switch player" button) while the other team holds the ball switches to the best placed
  *    teammate other than the one he has (the one he has is usually the best placed already). The press is used up: the button
- *    does nothing until he lets it go. For `manualLockSteps` after it the automatic defending switch is off.
+ *    does nothing until he lets it go. For `manualLockSteps` after it the automatic defending switch is off. (Milestone 3 also
+ *    switched on Pass; Milestone 4 step 1 moved that to Through alone, and gave Pass the job of Press.)
  *  - At every kick-off and restart: the outfield player nearest the ball.
+ * The defending buttons (Milestone 4, step 1; PRD section 6), while the other team holds the ball: button 1 Pass is Press (held:
+ * the controlled player is steered to close the carrier down, the stick still adds direction, and when he is within reach and the
+ * chance is good he makes the standing tackle, as a computer defender does); button 2 Shoot is a slide tackle (a fresh press, along
+ * the stick, or the way he faces); button 3 Through switches player (above); button 4 Long calls help (a second teammate presses the
+ * carrier; held for half a second, the keeper comes out towards the ball). Buttons pressed while defending are used up until let
+ * go, so a held button never starts charging a kick when the ball changes hands.
  * Pure and deterministic: its only random numbers are its own generator's (seeded from the match's seed, so the match's
  * own sequence is untouched).
  */
 import { STARTERS } from '../data/team';
 import { assistKick, passLifeSteps, powerOfHold } from './ai/assist';
+import { tackleChanceGood } from './ai/ball';
+import { AI } from './ai/tuning';
 import { rollDistance } from './ai/kickmath';
+import { SIM } from './config';
 import type { Match } from './match';
 import { Rng } from './rng';
-import { NO_INPUT, type KickKind, type Player, type SimInput } from './world';
+import { NO_INPUT, wrapPi, type KickKind, type Player, type SimInput } from './world';
 
 export const CONTROL = {
   /** A teammate takes over from the one controlled only when he is this much nearer the ball (m). */
@@ -41,6 +51,16 @@ export const CONTROL = {
   restSpeed: 3,
   /** The stick's length at the release of an assisted kick, if it was shorter (above the dead zone, so the world reads the direction). */
   releaseStick: 0.2,
+  /** Press: the human's stick adds this much of its own direction to the chase (1 = as much as the chase itself). */
+  pressStick: 0.6,
+  /** Press: the controlled player sprints while he is further than this from where he is heading (m), and closes at a jog nearer. */
+  pressSprintFrom: 4,
+  /** Press: within this distance (m) of his stand-off point he stops steering by himself when the stick is at rest. */
+  pressArrive: 0.4,
+  /** Call help held this many steps (30 = half a second) sends the keeper out; he stays out while it is held. */
+  keeperOutHold: 30,
+  /** After a Press tackle he waits this many steps before the next (the same as a computer defender). */
+  pokeCooldownSteps: AI.defend.cooldownSteps,
 } as const;
 
 export interface HumanSeat {
@@ -72,11 +92,28 @@ export class HumanControl {
   assistedToMate = 0;
   /** The pass assist is on (default). Off, a kick goes where the stick points, with the power the hold gave (no error model either). */
   assist = true;
+  /**
+   * A restart is being set up (Milestone 4, step 2): who is controlled does not change (the taker keeps his man until the ball is
+   * played), and while the restart is not yet clear to be taken (`gate.open` false) the taker's kick buttons do nothing. Set by the match.
+   */
+  locked = false;
+  gate: { index: number; open: boolean } | null = null;
+  /** A throw-in is being taken by this player: his kick is a throw (the assist aims it at a teammate with the throw's own flight). */
+  throwTaker = -1;
   private readonly lastSwitch: number[] = [];
   private readonly lastManual: number[] = [];
-  private readonly prevPass: boolean[] = [];
   private readonly prevThrough: boolean[] = [];
-  private readonly passUsed: boolean[] = [];
+  private readonly prevShoot: boolean[] = [];
+  private readonly prevLong: boolean[] = [];
+  /** The other team holds the ball, for each human, on this step. */
+  private readonly defending: boolean[] = [];
+  /** A kick button pressed while defending is used up until it is let go (by button): it never starts a kick, or charges one, afterwards. */
+  private readonly spent: Record<KickKind, boolean[]> = { pass: [], shoot: [], through: [], long: [] };
+  /** Call help: the button was pressed while defending and is still down; how many steps it has been held. */
+  private readonly helpOn: boolean[] = [];
+  private readonly helpHeld: number[] = [];
+  /** The step before which Press does not make another standing tackle. */
+  private readonly pokeAt: number[] = [];
   private readonly rng: Rng;
   /** Each human's input as the world gets it (a copy of what he sent, with the assist applied), and the whole list for the match. */
   private readonly given: SimInput[] = [];
@@ -90,9 +127,14 @@ export class HumanControl {
       this.ctrl.push(-1);
       this.lastSwitch.push(-1e9);
       this.lastManual.push(-1e9);
-      this.prevPass.push(false);
       this.prevThrough.push(false);
-      this.passUsed.push(false);
+      this.prevShoot.push(false);
+      this.prevLong.push(false);
+      this.defending.push(false);
+      for (const k of KICKS) this.spent[k].push(false);
+      this.helpOn.push(false);
+      this.helpHeld.push(0);
+      this.pokeAt.push(0);
       this.given.push({ ...NO_INPUT });
     }
     for (let i = 0; i < 2 * STARTERS; i++) this.merged.push(null);
@@ -124,6 +166,48 @@ export class HumanControl {
     }
   }
 
+  /**
+   * A restart is set up with `taker` taking it: the first human of the taker's team is given him (an outfield player; a goalkeeper
+   * who takes a goal kick is never a human's, so a human of that team keeps an outfield man), every other human the outfield player
+   * nearest the ball, and control stays there until `endRestart`.
+   */
+  beginRestart(m: Match, taker: number, throwIn: boolean): void {
+    this.locked = true;
+    this.gate = { index: taker, open: false };
+    this.throwTaker = throwIn ? taker : -1;
+    const takerTeam = taker < STARTERS ? 0 : 1;
+    const b = m.world.ball;
+    let given = false;
+    for (let h = 0; h < this.seats.length; h++) {
+      const seat = this.seats[h] as HumanSeat;
+      if (seat.team === takerTeam && !given && taker % STARTERS !== 0 && !this.heldByOther(h, taker)) {
+        this.setControl(m, h, taker, 'restart');
+        given = true;
+        continue;
+      }
+      let best = -1;
+      let bestD = Infinity;
+      for (let slot = 1; slot < STARTERS; slot++) {
+        const i = seat.team * STARTERS + slot;
+        if (i === taker || this.heldByOther(h, i)) continue;
+        const p = m.world.players[i] as Player;
+        const d = Math.hypot(p.x - b.x, p.y - b.y);
+        if (d < bestD) {
+          bestD = d;
+          best = i;
+        }
+      }
+      this.setControl(m, h, best, 'restart');
+    }
+  }
+
+  /** The restart is over (taken, or play went on from the spot): control moves again by the usual rules. */
+  endRestart(): void {
+    this.locked = false;
+    this.gate = null;
+    this.throwTaker = -1;
+  }
+
   private setControl(m: Match, h: number, to: number, reason: SwitchReason): void {
     const from = this.ctrl[h] as number;
     this.lastSwitch[h] = m.steps;
@@ -152,15 +236,25 @@ export class HumanControl {
     for (let i = 0; i < this.merged.length; i++) this.merged[i] = inputs[i] ?? null;
     for (let h = 0; h < this.seats.length; h++) {
       const hin = humanInputs[h] ?? NO_INPUT;
-      this.updateControl(m, h, hin);
+      if (this.locked) this.holdControl(h, hin);
+      else this.updateControl(m, h, hin);
       this.merged[this.ctrl[h] as number] = this.build(m, h, hin);
-      this.prevPass[h] = hin.pass;
       this.prevThrough[h] = hin.through;
+      this.prevShoot[h] = hin.shoot;
+      this.prevLong[h] = hin.long;
     }
     return this.merged;
   }
 
   // ------------------------------------------------------------------ who is controlled
+
+  /** During a restart nobody is switched and nobody defends: only the used-up buttons are let go of as they are released. */
+  private holdControl(h: number, hin: SimInput): void {
+    this.defending[h] = false;
+    this.helpOn[h] = false;
+    this.helpHeld[h] = 0;
+    for (const k of KICKS) if (!hin[k]) this.spent[k][h] = false;
+  }
 
   private updateControl(m: Match, h: number, hin: SimInput): void {
     const w = m.world;
@@ -171,16 +265,38 @@ export class HumanControl {
     const owner = ball.owner >= 0 ? (w.players[ball.owner] as Player) : null;
     const theirs = owner !== null && owner.team !== team;
 
-    if (!hin.pass && !hin.through) this.passUsed[h] = false;
+    this.defending[h] = theirs;
+    // a button pressed (or held) while the other team has the ball is used up until it is let go, so it never starts a kick afterwards
+    for (const k of KICKS) {
+      if (!hin[k]) this.spent[k][h] = false;
+      else if (theirs) this.spent[k][h] = true;
+    }
 
-    // manual switch: Pass (or Through, the PRD's "switch player" button) pressed while the other team holds the ball
-    if (((hin.pass && !this.prevPass[h]) || (hin.through && !this.prevThrough[h])) && theirs) {
+    // Call help (button 4): a press while defending asks a second teammate to press; held for half a second the keeper comes out
+    const tb = m.brains?.teams[team];
+    if (theirs && hin.long) {
+      if (!this.helpOn[h] && !this.prevLong[h]) {
+        this.helpOn[h] = true;
+        this.helpHeld[h] = 0;
+        if (tb) tb.helpUntil = m.steps + Math.round(AI.press.helpSeconds / SIM.dt);
+      }
+      if (this.helpOn[h]) {
+        const held = (this.helpHeld[h] as number) + 1;
+        this.helpHeld[h] = held;
+        if (tb && held >= CONTROL.keeperOutHold) tb.keeperOutUntil = m.steps + 10;
+      }
+    } else {
+      this.helpOn[h] = false;
+      this.helpHeld[h] = 0;
+    }
+
+    // manual switch: Through (the PRD's "switch player" button) pressed while the other team holds the ball
+    if (hin.through && !this.prevThrough[h] && theirs) {
       const to = this.bestPlaced(m, h, owner.x, owner.y, cur);
       if (to >= 0) {
         this.setControl(m, h, to, 'manual');
         this.lastManual[h] = m.steps;
       }
-      this.passUsed[h] = true; // the press is spent whether or not there was anybody to switch to
       return;
     }
 
@@ -246,17 +362,28 @@ export class HumanControl {
     const out = this.given[h] as SimInput;
     out.x = hin.x;
     out.y = hin.y;
-    out.pass = hin.pass && !this.passUsed[h];
-    out.shoot = hin.shoot;
-    out.through = hin.through && !this.passUsed[h];
-    out.long = hin.long;
+    // (a button pressed while the other team has the ball is used up: it is not a kick, now or later, until it is let go)
+    out.pass = hin.pass && !this.spent.pass[h];
+    out.shoot = hin.shoot && !this.spent.shoot[h];
+    out.through = hin.through && !this.passUsed(h);
+    out.long = hin.long && !this.spent.long[h];
     out.sprint = hin.sprint;
     out.close = hin.close;
+    out.slide = false;
+    if (this.defending[h]) this.defend(m, h, hin, out, p);
+    // the taker of a restart that is not yet clear to be taken: his kick buttons do nothing yet
+    if (this.gate && !this.gate.open && idx === this.gate.index) {
+      out.pass = false;
+      out.shoot = false;
+      out.through = false;
+      out.long = false;
+    }
 
     // a kick button let go on this step, with the ball his to kick: the assist chooses its direction and power
     for (const kind of KICKS) {
       if (!this.assist || !p.prev[kind] || out[kind] || !w.canKick(idx, kind)) continue;
-      const a = assistKick(m, idx, kind, out.x, out.y, powerOfHold(kind, p.hold[kind]), this.rng);
+      const thrown = idx === this.throwTaker;
+      const a = assistKick(m, idx, kind, out.x, out.y, powerOfHold(thrown ? 'pass' : kind, p.hold[kind]), this.rng, thrown);
       const len = Math.min(1, Math.max(CONTROL.releaseStick, Math.hypot(out.x, out.y)));
       out.x = a.dx * len;
       out.y = a.dy * len;
@@ -270,6 +397,68 @@ export class HumanControl {
       break;
     }
     return out;
+  }
+
+  private passUsed(h: number): boolean {
+    return this.spent.through[h] as boolean;
+  }
+
+  /**
+   * The defending buttons for the controlled player while the other team holds the ball. Shoot: a fresh press is a slide along the
+   * stick (or the way he faces, which the world reads). Pass: Press, held: steer to where a computer presser would stand (a stand-off
+   * from the carrier on the goal side, a little ahead of where he is going), with the stick adding its own direction; and within
+   * reach, with the chance good, make the standing tackle, as a computer defender does (the world's rules, not a stronger one).
+   */
+  private defend(m: Match, h: number, hin: SimInput, out: SimInput, me: Player): void {
+    const w = m.world;
+    const owner = w.players[w.ball.owner] as Player;
+    if (hin.shoot && !this.prevShoot[h]) out.slide = true;
+    if (!hin.pass) return;
+    const team = (this.seats[h] as HumanSeat).team;
+    const dir = m.attackDir[team] as number;
+    let gx = -(SIM.pitch.length / 2) * dir - owner.x;
+    let gy = -owner.y;
+    const gd = Math.hypot(gx, gy) || 1;
+    gx /= gd;
+    gy /= gd;
+    const tx = owner.x + Math.cos(owner.heading) * owner.speed * AI.press.lookAhead + gx * AI.press.standOff;
+    const ty = owner.y + Math.sin(owner.heading) * owner.speed * AI.press.lookAhead + gy * AI.press.standOff;
+    const dx = tx - me.x;
+    const dy = ty - me.y;
+    const d = Math.hypot(dx, dy);
+    let vx = d > 1e-6 ? dx / d : 0;
+    let vy = d > 1e-6 ? dy / d : 0;
+    const stickMag = Math.hypot(hin.x, hin.y);
+    const stickOn = stickMag > SIM.player.stickDeadzone;
+    if (stickOn) {
+      vx += hin.x * CONTROL.pressStick;
+      vy += hin.y * CONTROL.pressStick;
+    }
+    const vl = Math.hypot(vx, vy);
+    if (d < CONTROL.pressArrive && !stickOn) {
+      out.x = 0;
+      out.y = 0;
+      out.sprint = 0;
+    } else if (vl > 1e-6) {
+      const mag = d > 2.5 ? 1 : 0.7;
+      out.x = (vx / vl) * mag;
+      out.y = (vy / vl) * mag;
+      out.sprint = d > CONTROL.pressSprintFrom ? Math.max(hin.sprint, 1) : hin.sprint;
+    }
+    // the standing tackle, when he has got there and the chance is good
+    const ball = w.ball;
+    const fromOwner = Math.abs(wrapPi(Math.atan2(me.y - owner.y, me.x - owner.x) - owner.heading));
+    if (
+      m.steps >= (this.pokeAt[h] as number) &&
+      Math.hypot(ball.x - me.x, ball.y - me.y) <= AI.defend.reach &&
+      me.tackleLock <= 0 &&
+      ball.protect <= 0 &&
+      fromOwner <= SIM.possession.tackleArc - 0.1 &&
+      tackleChanceGood(m, me, owner)
+    ) {
+      out.shoot = true;
+      this.pokeAt[h] = m.steps + CONTROL.pokeCooldownSteps;
+    }
   }
 
   /** The controlled players, for the snapshot. */

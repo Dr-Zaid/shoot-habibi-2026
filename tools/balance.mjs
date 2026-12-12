@@ -1,7 +1,7 @@
 /**
  * `npm run balance`: 200 whole computer-against-computer matches at Normal difficulty and the default half length, seeds
  * 1 to 200, in Node (no browser), spread over the machine's cores. Prints the balance table and writes it to
- * docs/plans/balance-m3.md (everything before "## Tuning log" is overwritten, the log below it is kept). Takes minutes, so it
+ * docs/plans/balance-m4.md (everything before "## Tuning log" is overwritten, the log below it is kept). Takes minutes, so it
  * is not part of `verify`; `tests/match-fast.test.ts` is the quick version.
  *
  *   node tools/balance.mjs                     all 200 seeds, writes the report
@@ -99,7 +99,7 @@ async function main() {
   const text = render(table, reports, seconds, { from, to, tune, difficulty });
   process.stdout.write(`\n${text}\n`);
   if (full) {
-    const file = join(root, 'docs/plans/balance-m3.md');
+    const file = join(root, 'docs/plans/balance-m4.md');
     let tail = '';
     if (existsSync(file)) {
       const old = readFileSync(file, 'utf8');
@@ -107,7 +107,7 @@ async function main() {
       if (at >= 0) tail = old.slice(at);
     }
     writeFileSync(file, `${text}\n${tail ? `\n${tail}` : ''}`);
-    process.stdout.write(`\nWritten to docs/plans/balance-m3.md (${tail ? 'tuning log kept' : 'no tuning log yet'})\n`);
+    process.stdout.write(`\nWritten to docs/plans/balance-m4.md (${tail ? 'tuning log kept' : 'no tuning log yet'})\n`);
   } else process.stdout.write('\n(partial or tuned run: the report file was not written)\n');
   const bad = reports.filter((r) => r.crash || !r.finished);
   process.exitCode = bad.length ? 1 : 0;
@@ -152,7 +152,25 @@ function summarise(rs) {
     row('lofted passes arriving %', ok.map((r) => ratio(r.loftedDone, r.lofted) * 100), ratio(sum(ok.map((r) => r.loftedDone)), sum(ok.map((r) => r.lofted))) * 100, null, f1),
     row('clearances per match', ok.map((r) => r.clearances), null, null, f1),
     row('average possession spell (s)', ok.map((r) => ratio(r.spellSeconds, r.spells)), ratio(sum(ok.map((r) => r.spellSeconds)), sum(ok.map((r) => r.spells))), null, f1),
-    row('fouls per match (none called yet)', ok.map((r) => r.fouls), null, null, f1),
+    row('fouls per match', ok.map((r) => r.fouls), null, [2, 6], f1),
+    row('yellow cards per match (first cautions; research 11.10: 0.71)', ok.map((r) => r.yellows), null, null),
+    row('second yellows per match (shown as a red)', ok.map((r) => r.secondYellows), null, null),
+    row('straight red cards per match (research 11.10: 0.03)', ok.map((r) => r.reds), null, null),
+    row('fouls where advantage was played, per match', ok.map((r) => r.advPlayed), null, null),
+    row('  of them kept', ok.map((r) => r.advKept), null, null),
+    row('  of them called back', ok.map((r) => r.advCalledBack), null, null),
+    row('slide tackles per match', ok.map((r) => r.slides), null, null, f1),
+    row('fair challenges per match (ball-first slides, standing tackles)', ok.map((r) => r.clean), null, null, f1),
+    row('throw-ins per match (research 11.10: 5 to 8)', ok.map((r) => r.throwIns), null, null, f1),
+    row('goal kicks per match (research 11.10: 3 to 6)', ok.map((r) => r.goalKicks), null, null, f1),
+    row('corners per match (research 11.10: 2 to 5)', ok.map((r) => r.corners), null, null, f1),
+    row('  of them from a keeper holding the ball over 8 s', ok.map((r) => r.keeperHoldCorners), null, null),
+    row('dropped balls per match', ok.map((r) => r.droppedBalls), null, null),
+    row('restarts that went to the opponents (the countdown ran out)', ok.map((r) => r.lateRestarts), null, null),
+    row('restarts abandoned (the taker never got the ball: play went on from the spot)', ok.map((r) => r.abandoned), null, null),
+    row('goals taken back (a goal directly from a throw-in, or into the taker\'s own goal)', ok.map((r) => r.noDirectGoals), null, null),
+    row('restarts where somebody was still too near when the taker was let go', ok.map((r) => r.illegalAtGo), null, null),
+    row('seconds from the ball going out to a restart being taken (mean per restart)', ok.map((r) => ratio(r.setupSeconds, r.setupsTaken)), ratio(sum(ok.map((r) => r.setupSeconds)), sum(ok.map((r) => r.setupsTaken))), null),
     row('dead-ball time per match (s)', ok.map((r) => r.deadSeconds), null, null, f1),
     row('longest stuck state (s, per match; Met = the worst match)', ok.map((r) => r.longestStuck), null, [0, 10], f1, 'max'),
     row('longest loose ball at rest (s, per match)', ok.map((r) => r.longestLoose), null, null, f1),
@@ -175,7 +193,7 @@ function render(table, reports, seconds, o) {
   };
   const range = (t) => (t ? (t[1] === Infinity ? `at least ${t[0]}` : `${t[0]} to ${t[1]}`) : '');
   const lines = [];
-  lines.push('# Balance over computer-against-computer matches (Milestone 3, step 5)');
+  lines.push('# Balance over computer-against-computer matches (Milestone 4)');
   lines.push('');
   lines.push(`Run on ${date} with \`npm run balance\`: ${reports.length} full matches (seeds ${o.from} to ${o.to}), Normal difficulty${o.difficulty ? ` (overridden: ${o.difficulty})` : ''}, 5-minute halves, the full game (brains, ball play, real keepers), in Node, ${seconds.toFixed(0)} s on this machine.${o.tune ? ` Tuning overrides for this run only: ${JSON.stringify(o.tune)}.` : ''}`);
   lines.push('');
@@ -187,7 +205,7 @@ function render(table, reports, seconds, o) {
   lines.push('');
   const worst = reports.reduce((a, b) => (b.longestStuck > a.longestStuck ? b : a), reports[0]);
   const stuck = worst.longestStuck;
-  lines.push(`Crashes: ${crashes.length}${crashes.length ? ` (${crashes.map((r) => `seed ${r.seed}: ${r.crash}`).join('; ')})` : ''}. Matches that did not reach full time: ${unfinished.length}${unfinished.length ? ` (seeds ${unfinished.map((r) => r.seed).join(', ')})` : ''}. Longest stuck state in any match: ${stuck.toFixed(1)} s, seed ${worst.seed} (bar 10 s). Fouls: none are called yet (Milestone 4).`);
+  lines.push(`Crashes: ${crashes.length}${crashes.length ? ` (${crashes.map((r) => `seed ${r.seed}: ${r.crash}`).join('; ')})` : ''}. Matches that did not reach full time: ${unfinished.length}${unfinished.length ? ` (seeds ${unfinished.map((r) => r.seed).join(', ')})` : ''}. Longest stuck state in any match: ${stuck.toFixed(1)} s, seed ${worst.seed} (bar 10 s). Fouls: called by the referee since Milestone 4, step 1; restarts for a ball out of play (throw-ins, goal kicks, corners, the countdowns and the keeper's 8 seconds) since step 2; free kicks, penalties, offsides and the other cards follow in later steps.`);
   const totalGoals = reports.map((r) => r.score[0] + r.score[1]);
   lines.push(`Goal count per match, all 200: ${[0, 1, 2, 3, 4, 5, 6, 7].map((g) => `${g}${g === 7 ? '+' : ''}: ${totalGoals.filter((x) => (g === 7 ? x >= 7 : x === g)).length}`).join(', ')}.`);
   lines.push(`Choices by the carriers over the 200 matches (decisions, both teams): ${JSON.stringify(Object.fromEntries(Object.keys(reports[0]?.chosen ?? {}).map((k) => [k, sum(reports.map((r) => r.chosen[k] ?? 0))])))}.`);

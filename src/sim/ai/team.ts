@@ -31,6 +31,8 @@ export interface AiMatch {
   readonly difficulty?: Difficulty;
   /** Step 3's ball play (passing, shooting, tackling, receiving) is on (the default of `Match` since step 5). Off: the carrier runs the step-2 stand-in dribble and nobody tackles. */
   readonly ballPlay?: boolean;
+  /** The restart being set up (Milestone 4, step 2), or null in open play. Its taker chooses his kick by the restart's own rules (no dribble, a throw for a throw-in). */
+  readonly setPiece?: { readonly kind: 'throwIn' | 'goalKick' | 'corner' | 'droppedBall'; readonly taker: number } | null;
 }
 
 export type HumanInputs = ReadonlyArray<SimInput | null | undefined>;
@@ -54,6 +56,8 @@ export interface KickAct {
   tvy: number;
   /** A shot is aimed at a point of the goal line instead. */
   shot: boolean;
+  /** A throw-in's throw: the button is Pass, the ball is led by the throw's own flight time. */
+  thrown?: boolean;
 }
 
 /** A pass on its way (or about to be): who is meant to get it, and where. Read by the receiver and by the team's chaser choice. */
@@ -121,6 +125,10 @@ export class PlayerBrain {
   /** The step the chance to tackle first appeared (-1: none now), and the step before which he does not press the button again. */
   chanceSince = -1;
   tackleAt = 0;
+  /** The slide tackle (Milestone 4, step 1): he is a rash defender at his last decision (he slides in whatever the angle), the step a good chance to slide first appeared (-1 none), and the step before which he does not slide again. */
+  rash = false;
+  slideSince = -1;
+  slideAt = 0;
   /** The goalkeeper's own memory (only slot 0 uses it). */
   readonly kp: KeeperMemory = { threat: false, actAt: -1, decided: false, setY: Number.NaN, pending: false, diveAt: -1, diveY: 0, diveZ: 0, diveDown: 1.5 };
 }
@@ -146,6 +154,14 @@ export class TeamBrain {
   presser = -1;
   cover = -1;
   chaser = -1;
+  /**
+   * A second teammate who also presses the carrier (a human's Call help, Milestone 4 step 1): the slot, or -1. While `helpUntil`
+   * (a match step) has not passed, `plan` takes the cover and sends him at the carrier too, and gives the cover job to the next nearest.
+   */
+  helper = -1;
+  helpUntil = -1;
+  /** A human holds Call help: until this match step the keeper comes out towards an opponent's ball (see `keeperDecide`). */
+  keeperOutUntil = -1;
   readonly supports: boolean[] = [];
   /** For each slot, the opponent (world index) he marks, or -1. */
   readonly marks: number[] = [];
@@ -258,6 +274,7 @@ export class TeamBrain {
     this.presser = -1;
     this.cover = -1;
     this.chaser = -1;
+    this.helper = -1;
     this.supports.fill(false);
     this.marks.fill(-1);
 
@@ -298,9 +315,14 @@ export class TeamBrain {
     const penalty = ball.x * dir < this.frontLine - 3 ? AI.press.strikerPenalty : 0;
     this.presser = this.nearest(w, owner.x, owner.y, -1, prevPresser, human, penalty);
     this.cover = this.nearest(w, owner.x, owner.y, this.presser, prevCover, human, penalty);
+    if (this.helpUntil > m.steps && this.cover >= 0) {
+      // Call help: the second nearest presses too, and the next nearest covers
+      this.helper = this.cover;
+      this.cover = this.nearest(w, owner.x, owner.y, this.presser, -1, human, penalty, this.helper);
+    }
     const oppBase = (1 - this.team) * STARTERS;
     for (let s = 1; s < STARTERS; s++) {
-      if (s === this.presser || s === this.cover || !this.eligible(s, human)) continue;
+      if (s === this.presser || s === this.cover || s === this.helper || !this.eligible(s, human)) continue;
       const pb = this.players[s] as PlayerBrain;
       let best = -1;
       let bestD: number = AI.mark.reach;
@@ -323,12 +345,12 @@ export class TeamBrain {
    * The eligible slot (not `except`) nearest the point, by where the players really are. The slot that held the job last
    * time keeps it unless another is `switchMargin` metres nearer, so the job does not flick between two players.
    */
-  private nearest(w: World, x: number, y: number, except: number, previous: number, human: HumanInputs, strikerPenalty = 0): number {
+  private nearest(w: World, x: number, y: number, except: number, previous: number, human: HumanInputs, strikerPenalty = 0, except2 = -1): number {
     let best = -1;
     let bestD = Infinity;
     let prevD = Infinity;
     for (let s = 1; s < STARTERS; s++) {
-      if (s === except || !this.eligible(s, human)) continue;
+      if (s === except || s === except2 || !this.eligible(s, human)) continue;
       const p = w.players[this.base + s]!;
       const d = Math.hypot(p.x - x, p.y - y) + (s >= STARTERS - 2 ? strikerPenalty : 0);
       if (s === previous) prevD = d;

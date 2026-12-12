@@ -158,6 +158,15 @@ export function keeperDecide(t: TeamBrain, pb: PlayerBrain, index: number, m: Ai
       pb.tx = ball.x + Math.cos(o.heading) * o.speed * 0.2;
       pb.ty = ball.y + Math.sin(o.heading) * o.speed * 0.2;
       pb.tackleGate = rng.chance(lerp(K.smotherChanceLo, K.smotherChanceHi, skillOf(me.ratings.goalkeeping)));
+    } else if (o.team !== t.team && t.keeperOutUntil > m.steps) {
+      // a human's Call help held (Milestone 4, step 1): he comes out towards the ball, along the line from the middle of his goal, stopping `outStopShort` short of it and never beyond `outMax` from the goal line
+      const goalX = k.side * (L / 2);
+      const dx = ball.x - goalX;
+      const d = Math.hypot(dx, ball.y);
+      const out = clamp(d - K.outStopShort, K.lineMin, K.outMax);
+      pb.state = 'chase';
+      pb.tx = goalX + (dx / d) * out;
+      pb.ty = (ball.y / d) * out;
     }
     return;
   }

@@ -60,6 +60,10 @@ export const AI = {
     lookAhead: 0.25,
     /** While the ball is behind the front line, a striker counts as this much further from it (m) when choosing who presses and who covers. */
     strikerPenalty: 10,
+    /** A helper called by a human (Call help) stands this far (m) off to the side of the carrier's line to goal, so he comes in from the flank. */
+    helpAside: 1.8,
+    /** How long a Call help lasts (s). */
+    helpSeconds: 3,
   },
 
   cover: {
@@ -143,6 +147,9 @@ export const AI = {
     smotherChanceLo: 0.3,
     smotherChanceHi: 0.85,
     smotherCooldownSteps: 24,
+    /** Called out by a human's Call help (held): he comes out towards the ball, stopping this far (m) short of it, and never further than `outMax` (m) from his goal line. */
+    outStopShort: 4,
+    outMax: 18,
     /** After a catch he holds the ball this long (s), a different time each time, before he throws or kicks it. */
     holdMin: 1,
     holdMax: 2,
@@ -239,10 +246,12 @@ export const AI = {
     impatienceFar: 52,
     /** step 5: a keeper with an opponent this close (m) clears the ball instead of passing it. */
     keeperClearNear: 6,
+    /** Milestone 4, step 2: the taker of a throw-in or a corner looks up for this long at most (s) before he plays (the restart is a set piece he has had time to read). */
+    restartThink: 0.2,
     /** step 5: after the ball has stayed in one small place this long (s), the carrier clears it (see `AI.scrum`). */
     scrumSeconds: 4,
     /** Value of a goal and of a missed shot, in the same units as the value of a place on the pitch (0 own goal line, about 0.9 the edge of their box). */
-    goalValue: 5,
+    goalValue: 8, // Milestone 4, step 2: was 5; the restarts take time out of live play (shots fell from 17.0 to 13.5 a match), so the carrier shoots a little more readily (docs/plans/balance-m4.md, tuning log)
     missValue: -0.1,
     /** Shots are only considered from within this range (m) of the goal line. */
     shootRange: 30,
@@ -298,6 +307,32 @@ export const AI = {
     reach: 1.2,
     /** After a try, he waits this many steps before trying again. */
     cooldownSteps: 24,
+  },
+
+  /**
+   * The computer's slide tackle (Milestone 4, step 1). He slides only when the chance is good (the tackle gate of his rating has
+   * opened, the ball has been taken away from the carrier's feet, he is in front of or beside the carrier and not the last man unless
+   * the carrier is close to his goal), the ball is further than a standing tackle reaches but within what the slide covers, and he
+   * is running at it. A rash defender (a chance per decision by difficulty, drawn with the tackle gate) goes in anyway whatever
+   * the angle: that is where most fouls come from. Difficulty changes how well he judges, never his speed or stamina.
+   */
+  slide: {
+    /** The ball must be at least this far (m) from him (a standing tackle is nearer) and within what the slide would cover less this margin (m). */
+    minDistance: 1.4,
+    reachMargin: 0.5,
+    /** Good chance: the ball is this far (m) beyond the carrier's usual gap, and at least `exposedMin` from him (tighter than the standing tackle's: a slide is committed). */
+    exposedExtra: 0.4,
+    exposedMin: 1.1,
+    /** He is in front of or beside the carrier: no more than this angle (degrees) round the carrier's front. */
+    maxAngle: 100,
+    /** He is the last man (no other outfield teammate goal-side of the carrier): he slides only if the carrier is within this many metres (m) of his own goal. */
+    desperateDistance: 22,
+    /** He must be running at the ball: the ball within this angle (degrees) of where he faces. */
+    facing: 50,
+    /** A rash defender slides in a chance per decision (while the carrier is within slide range), by difficulty. */
+    rash: { easy: 0.012, normal: 0.006, hard: 0.003, legend: 0.0015 },
+    /** After a slide he waits this many steps before trying another (the world keeps him down for a second anyway). */
+    cooldownSteps: 90,
   },
 } as const;
 

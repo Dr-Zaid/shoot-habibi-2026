@@ -95,11 +95,13 @@ export function decide(t: TeamBrain, slot: number, m: AiMatch, rng: Rng): void {
   const ux = gx / gd; // from the carrier towards our goal
   const uy = gy / gd;
   if (play) considerTackle(t, pb, index, m, rng);
-  if (t.presser === slot) {
-    // close him down: stand a short way off him, on the goal side, a little ahead of where he is going
+  if (t.presser === slot || t.helper === slot) {
+    // close him down: stand a short way off him, on the goal side, a little ahead of where he is going. A helper (a human's Call
+    // help) comes in from the side, so the two do not queue up behind one another.
     pb.state = 'press';
-    pb.tx = owner.x + Math.cos(owner.heading) * owner.speed * AI.press.lookAhead + ux * AI.press.standOff;
-    pb.ty = owner.y + Math.sin(owner.heading) * owner.speed * AI.press.lookAhead + uy * AI.press.standOff;
+    const flank = t.helper === slot ? AI.press.helpAside * (((w.players[index]!.x - owner.x) * -uy + (w.players[index]!.y - owner.y) * ux) >= 0 ? 1 : -1) : 0;
+    pb.tx = owner.x + Math.cos(owner.heading) * owner.speed * AI.press.lookAhead + ux * AI.press.standOff + -uy * flank;
+    pb.ty = owner.y + Math.sin(owner.heading) * owner.speed * AI.press.lookAhead + uy * AI.press.standOff + ux * flank;
     if (pb.lunge) {
       // the chance is good (his touch took the ball away, or he is facing away): go for the ball itself
       pb.tx = w.ball.x + w.ball.vx * 0.1;

@@ -24,9 +24,11 @@ import {
   longLanding,
   planLong,
   planPass,
+  planThrow,
   phi,
   planShot,
   powerOfSteps,
+  throwLanding,
   rollTime,
   rotate,
   sampleError,
@@ -181,6 +183,8 @@ export interface Action {
   /** For a shot the point on the goal line, for a pass or a clearance where the ball should arrive. */
   tx: number;
   ty: number;
+  /** A throw-in's throw (Milestone 4, step 2): the kick is the Pass button, the world makes it a throw. */
+  thrown?: boolean;
   /** How the score came about, for tests and tuning: the chance it works, the lane's interception risk, the aim's accuracy, the receiver's freedom, the distance. */
   info?: { pSucc: number; risk: number; acc: number; open: number; distance: number; sigmaDeg: number };
 }
@@ -235,6 +239,46 @@ function evalPass(ctx: Ctx, mi: number, rng: Rng, loft: boolean): Action | null 
   const lost = lossAt((plan.ox + plan.ax) / 2, dir);
   const score = pSucc * target + (1 - pSucc) * lost + rng.range(-ctx.diff.noise, ctx.diff.noise);
   return { type: loft ? 'long' : 'pass', score, receiver: mi, plan, angle: 0, speed: 0, tx: plan.ax, ty: plan.ay, info: { pSucc, risk, acc: pAcc, open, distance: D, sigmaDeg: (sigma * 180) / Math.PI } };
+}
+
+/**
+ * A throw to teammate `mi` (a throw-in): the same weighing as a lofted pass (nobody cuts it out on the way; what counts is who is
+ * nearest where it comes down), with the throw's own flight. The numbers (the accuracy, the freedom of the receiver, what the place
+ * is worth, what losing the ball there costs) are the pass's.
+ */
+function evalThrow(ctx: Ctx, mi: number, rng: Rng): Action | null {
+  const w = ctx.m.world;
+  const mate = w.players[mi] as Player;
+  const moving = mate.speed > 1.2;
+  const vx = moving ? Math.cos(mate.heading) * mate.speed : 0;
+  const vy = moving ? Math.sin(mate.heading) * mate.speed : 0;
+  const plan = planThrow(ctx.body, mate.x, mate.y, vx, vy);
+  if (!plan.feasible) return null;
+  const D = plan.distance;
+  const rel = atRelease(ctx.me, wrapPi(Math.atan2(plan.dy, plan.dx) - ctx.me.heading), plan.steps);
+  const sigma = errorSigma({
+    kind: 'pass',
+    rating: ratingOf(ctx.me, 'passing'),
+    bodyAngle: rel.bodyAngle,
+    power: plan.power,
+    pressure: ctx.near,
+    weak: weakShare(ctx.me, plan.dx, plan.dy),
+    sprint: 0,
+    stamina: ctx.me.stamina,
+    range: D,
+  });
+  const pAcc = chanceWithin(Math.atan2(SIM.possession.gainReach + 0.3, D), sigma);
+  let risk = 0.05;
+  for (const o of ctx.opps) {
+    const to = B.oppReact + Math.max(0, Math.hypot(o.x - plan.ax, o.y - plan.ay) - B.oppReach) / B.oppSpeed;
+    risk = 1 - (1 - risk) * (1 - sigmoid((plan.eta - to) / B.riskScale) * 0.6);
+  }
+  const open = openness(ctx, plan.ax, plan.ay);
+  const pSucc = (1 - risk) * pAcc * (1 - 0.4 * (1 - open));
+  const target = valueAt(plan.ax, ctx.dir) - B.openPenalty * (1 - open);
+  const lost = lossAt((plan.ox + plan.ax) / 2, ctx.dir);
+  const score = pSucc * target + (1 - pSucc) * lost + rng.range(-ctx.diff.noise, ctx.diff.noise);
+  return { type: 'pass', score, receiver: mi, plan, angle: 0, speed: 0, tx: plan.ax, ty: plan.ay, thrown: true, info: { pSucc, risk, acc: pAcc, open, distance: D, sigmaDeg: (sigma * 180) / Math.PI } };
 }
 
 function evalShot(ctx: Ctx, rng: Rng): Action | null {
@@ -443,6 +487,44 @@ export function chooseAction(ctx: Ctx, pb: PlayerBrain, rng: Rng, thinking: bool
   return options[0] ?? { type: 'dribble', score: -1, receiver: NONE, plan: null, angle: ctx.me.heading, speed: 0, tx: ctx.me.x, ty: ctx.me.y };
 }
 
+/**
+ * The taker's choice at a restart (Milestone 4, step 2): there is no dribble and no shot. A throw-in: the best throw to a teammate
+ * (every teammate within range is weighed, the nearest first; if none can be reached, the nearest gets it anyway). A corner: the best
+ * pass or lofted ball to a teammate, or a clearance into the box if none is on.
+ */
+export function chooseRestart(ctx: Ctx, pb: PlayerBrain, rng: Rng, kind: 'throwIn' | 'corner'): Action {
+  const w = ctx.m.world;
+  const mates: number[] = [];
+  for (let s = 1; s < STARTERS; s++) {
+    if (s === ctx.slot) continue;
+    const p = w.players[ctx.t.base + s] as Player;
+    if (p.active) mates.push(ctx.t.base + s);
+  }
+  const dist = (i: number) => Math.hypot((w.players[i] as Player).x - ctx.me.x, (w.players[i] as Player).y - ctx.me.y);
+  mates.sort((a, b) => dist(a) - dist(b) || a - b);
+  let best: Action | null = null;
+  if (kind === 'throwIn') {
+    for (const mi of mates.slice(0, ctx.diff.passOptions + 2)) {
+      const a = evalThrow(ctx, mi, rng);
+      if (a && (!best || a.score > best.score)) best = a;
+    }
+    if (!best) {
+      // nobody can be reached: the nearest teammate, with the strongest throw that still lands short of him or the weakest that carries
+      const mate = w.players[mates[0] as number] as Player;
+      const plan = planThrow(ctx.body, mate.x, mate.y, 0, 0);
+      best = { type: 'pass', score: 0, receiver: mates[0] as number, plan, angle: 0, speed: 0, tx: plan.ax, ty: plan.ay, thrown: true };
+    }
+    return best;
+  }
+  for (const o of evaluateOptions(ctx, pb, rng, false)) {
+    if ((o.type === 'pass' || o.type === 'long') && (!best || o.score > best.score)) best = o;
+  }
+  if (best) return best;
+  const clear = evalClear(ctx, rng);
+  if (clear) return clear;
+  return chooseAction(ctx, pb, rng, false);
+}
+
 // ------------------------------------------------------------------ doing it
 
 /** Starts what the carrier chose: a dribble sets his heading and speed, a kick starts the button hold. */
@@ -469,6 +551,7 @@ export function startAction(ctx: Ctx, pb: PlayerBrain, a: Action): void {
     tvx: 0,
     tvy: 0,
     shot: a.type === 'shoot',
+    thrown: a.thrown === true,
   };
   if (a.receiver >= 0) {
     const mate = m.world.players[a.receiver] as Player;
@@ -521,6 +604,18 @@ export function carrierDecide(t: TeamBrain, pb: PlayerBrain, index: number, m: A
     pb.thinkUntil = m.steps + Math.round(ctx.diff.thinkSeconds / SIM.dt);
     if (Number.isNaN(pb.dribbleDir)) pb.dribbleDir = Math.atan2(ctx.me.y * -0.5, (L / 2) * ctx.dir - ctx.me.x);
   }
+  const sp = m.setPiece;
+  if (sp && sp.taker === index && (sp.kind === 'throwIn' || sp.kind === 'corner')) {
+    // the taker of a throw-in or a corner: he looks up, stands still, then plays his throw or his cross (no dribbling off with the ball)
+    if (m.steps < pb.heldSince + Math.round(Math.min(ctx.diff.thinkSeconds, B.restartThink) / SIM.dt)) {
+      pb.speedCmd = 0;
+      pb.tx = ctx.me.x;
+      pb.ty = ctx.me.y;
+      return;
+    }
+    startAction(ctx, pb, chooseRestart(ctx, pb, rng, sp.kind));
+    return;
+  }
   const a = chooseAction(ctx, pb, rng, m.steps < pb.thinkUntil);
   startAction(ctx, pb, a);
   if (a.type === 'dribble') return;
@@ -545,10 +640,11 @@ function aimNow(m: AiMatch, me: Player, a: KickAct): { dx: number; dy: number } 
     let T = 0;
     const v0 = launchSpeeds(a.kind, powerOfSteps(a.kind, a.steps)).h;
     if (a.kind === 'long') T = longLanding(a.steps).t;
+    if (a.thrown) T = throwLanding(a.steps).t;
     for (let i = 0; i < 3; i++) {
       tx = clamp(mate.x + vx * T, -L / 2 - 1, L / 2 + 1);
       ty = clamp(mate.y + vy * T, -W / 2 - 1, W / 2 + 1);
-      if (a.kind === 'long') break;
+      if (a.kind === 'long' || a.thrown) break;
       const o = aimFrom(body, a.kind, tx, ty);
       const t2 = rollTime(v0, Math.hypot(tx - o.ox, ty - o.oy));
       T = Number.isFinite(t2) ? t2 : v0 / SIM.ball.rollDecel;
@@ -625,6 +721,7 @@ export function applyBall(m: AiMatch, t: TeamBrain, slot: number, index: number,
     pb.chanceSince = -1;
     return;
   }
+  if (wantsSlide(m, t, pb, me, index, owner, out)) return;
   const dBall = Math.hypot(ball.x - me.x, ball.y - me.y);
   if (dBall > AI.defend.reach) {
     if (dBall > 3) pb.chanceSince = -1;
@@ -649,6 +746,65 @@ export function applyBall(m: AiMatch, t: TeamBrain, slot: number, index: number,
     pb.tackleAt = m.steps + AI.defend.cooldownSteps;
     pb.tackleGate = false;
   }
+}
+
+/**
+ * The computer's slide tackle (see `AI.slide`): when the ball is out of a standing tackle's reach but inside what a slide covers,
+ * he is running at it, and either the chance is good (his tackle gate has opened, the ball has been taken away from the carrier's feet,
+ * he is in front of or beside the carrier, and he is not the last man unless the carrier is close to his goal) or he is rash, he goes in:
+ * the slide button for one step with the stick on the ball. Returns true when he did (nothing else is done on that step).
+ */
+function wantsSlide(m: AiMatch, t: TeamBrain, pb: PlayerBrain, me: Player, index: number, owner: Player, out: SimInput): boolean {
+  const w = m.world;
+  const ball = w.ball;
+  const S = AI.slide;
+  if (m.steps < pb.slideAt || !w.canSlide(index)) return false;
+  const sc = SIM.slide;
+  const dBall = Math.hypot(ball.x - me.x, ball.y - me.y);
+  const v0 = clamp(me.speed + sc.boost, sc.minSpeed, sc.maxSpeed);
+  const travel = (v0 * v0) / (2 * sc.decel) + sc.footAhead;
+  if (dBall < S.minDistance || dBall > travel - S.reachMargin) {
+    pb.slideSince = -1;
+    return false;
+  }
+  const aim = Math.atan2(ball.y + ball.vy * 0.12 - me.y, ball.x + ball.vx * 0.12 - me.x);
+  if (me.speed > sc.freeTurnSpeed && Math.abs(wrapPi(aim - me.heading)) > (S.facing * Math.PI) / 180) return false;
+  let go = pb.rash;
+  if (!go) {
+    if (!pb.tackleGate) {
+      pb.slideSince = -1;
+      return false;
+    }
+    const exposed = Math.hypot(ball.x - owner.x, ball.y - owner.y) > Math.max(S.exposedMin, usualGap(owner) + S.exposedExtra);
+    const fromFront = Math.abs(wrapPi(Math.atan2(me.y - owner.y, me.x - owner.x) - owner.heading)) <= (S.maxAngle * Math.PI) / 180;
+    if (!exposed || !fromFront) {
+      pb.slideSince = -1;
+      return false;
+    }
+    // not the last man unless the carrier is close to his goal: is another outfield teammate between the carrier and our goal?
+    const d = m.attackDir[me.team] as number;
+    let covered = false;
+    for (let s = 1; s < STARTERS && !covered; s++) {
+      const j = t.base + s;
+      if (j === index) continue;
+      const mate = w.players[j] as Player;
+      if (!mate.active || mate.knocked > 0 || mate.slide.active) continue;
+      if ((owner.x - mate.x) * d > 0.5 && Math.abs(mate.y - owner.y) <= 12) covered = true;
+    }
+    if (!covered && Math.hypot(-d * (L / 2) - owner.x, owner.y) > S.desperateDistance) return false;
+    if (pb.slideSince < 0) pb.slideSince = m.steps;
+    if (m.steps - pb.slideSince < Math.round((difficultyOf(m).reactSeconds * 0.5) / SIM.dt)) return false;
+    go = true;
+  }
+  if (!go) return false;
+  out.x = Math.cos(aim);
+  out.y = Math.sin(aim);
+  out.slide = true;
+  pb.slideAt = m.steps + S.cooldownSteps;
+  pb.tackleGate = false;
+  pb.rash = false;
+  pb.slideSince = -1;
+  return true;
 }
 
 function nearestOpponent(m: AiMatch, t: TeamBrain, me: Player): number {
@@ -707,7 +863,12 @@ export function considerTackle(t: TeamBrain, pb: PlayerBrain, index: number, m: 
   }
   const rating = ratingOf(me, 'tackling');
   const p = AI.defend.tackleChanceLo + ((AI.defend.tackleChanceHi - AI.defend.tackleChanceLo) * rating) / 99;
-  pb.tackleGate = rng.chance(p);
+  // one draw gives both: the low end of the number opens the tackle gate (as before), the top end makes him rash (he slides in
+  // whatever the angle). The two ends never overlap (the gate chance is at most 0.8, the rash chance about 0.01), and no extra draw
+  // is taken, so the match's sequence of random numbers is exactly what it was.
+  const u = rng.next();
+  pb.tackleGate = u < p;
+  pb.rash = u >= 1 - AI.slide.rash[m.difficulty ?? 'normal'];
   if (pb.tackleGate && tackleChanceGood(m, me, owner)) pb.lunge = true;
 }
 

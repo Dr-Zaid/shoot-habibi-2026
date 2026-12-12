@@ -54,9 +54,21 @@ export class Brains {
         p.hadBall = false;
         p.lunge = false;
         p.tackleGate = false;
+        p.rash = false;
+        p.slideSince = -1;
         p.chanceSince = -1;
       }
     }
+  }
+
+  /** A restart has been taken and play goes on: the scrum timer starts afresh. */
+  resume(): void {
+    this.anchorFresh = true;
+  }
+
+  /** Everybody thinks again on the next step (the taker of a restart is let go). */
+  thinkAgain(): void {
+    this.everything = true;
   }
 
   /**

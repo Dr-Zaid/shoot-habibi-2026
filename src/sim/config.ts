@@ -170,9 +170,52 @@ export const SIM = {
      */
     spotAhead: 0.45,
     spotSide: 0.16,
+    /**
+     * The throw-in (Milestone 4, step 2): a hand-thrown pass. The ball leaves from head height (`throwReleaseZ`) a little upwards
+     * (`throwUp`, m/s) at a speed from `throwMin` to `throwMax` by power (the hold time, as for a pass), so it comes down 4 to 13 m
+     * away and bounces on. The same contact delay as a pass.
+     */
+    throwReleaseZ: 1.9,
+    throwUp: 1.0,
+    throwMin: 5,
+    throwMax: 17,
   },
 
   feint: { distance: 1.0, steps: 9 },
+
+  /**
+   * The slide tackle (Milestone 4, step 1). A committed move: a burst along the chosen direction (his own speed plus `boost`,
+   * between `minSpeed` and `maxSpeed`), then friction (`decel`) until he stops: from a sprint (8.5 m/s) 10.5 m/s and 4.6 m, from a
+   * jog or standing 7 m/s and 2 m, so a slide covers about 2 to 5 m. He is on the ground, unable to do anything, for `groundSeconds` (PRD
+   * section 7: about 1 s), or the slide plus `riseSeconds` of getting up if that is longer. His feet are a point `footAhead` metres
+   * in front of his body: the ball is reached when it is within `footBallRadius` of it, a man when he is within `footManRadius`
+   * (a body of 0.35 m plus a leg). Whichever the feet reach first decides the challenge: the ball (it is pushed away along the
+   * slide at `ballPush` m/s, loose) or the man (he is knocked down for `knockSeconds`, losing the ball, which rolls on at
+   * `knockBallPush`). Nobody slides while holding the ball.
+   */
+  slide: {
+    boost: 2,
+    minSpeed: 7,
+    maxSpeed: 10.5,
+    decel: 12,
+    groundSeconds: 1.0,
+    riseSeconds: 0.2,
+    /** After he is up he cannot slide or tackle again for this long (s). */
+    cooldown: 0.5,
+    /** He cannot slide backwards at speed: above this speed (m/s) the direction is kept within `maxTurn` of where he faces. */
+    freeTurnSpeed: 3,
+    maxTurn: (75 * Math.PI) / 180,
+    /** His body turns to the slide direction at this rate (rad/s). */
+    turnRate: 14,
+    /** A slide that has slowed below this speed (m/s) does no more harm: he is lying on the ground. */
+    minContactSpeed: 1,
+    footAhead: 0.7,
+    footBallRadius: 0.45,
+    footManRadius: 0.55,
+    ballPush: 7,
+    knockBallPush: 3.5,
+    knockSeconds: 0.7,
+  },
 
   /**
    * The goalkeeper's body and hands (Milestone 3, step 4). Only a player marked as a keeper (`World.setKeeper`) has hands,

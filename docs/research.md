@@ -518,3 +518,208 @@ These are **our choices**, built from the tables above. They are not findings. A
 Not found, so tune by feel: a pass speed range for a league, shot speed average, goal kick speed, rolling slowdown on natural grass, possession length in passes for a league, how long a keeper stays down, how long a slide tackle lasts, back spin and top spin size.
 
 Sources for 10.7: the sources of 10.1 to 10.6 above.
+
+## 11. The laws and set pieces in numbers (Milestone 4)
+
+Looked up on 2026-12-12.
+
+This section collects the rules the match referee in the game must follow, and how often each rule's event happens in real top-flight football. The rules come from the IFAB Laws of the Game, which is the source of truth. Real leagues appear only as the source of a number. None of it is a suggestion for the game until 11.10.
+
+**Which edition.** The IFAB page `theifab.com/laws/latest/` showed the **2026/27** edition on 2026-12-12 (its "Law changes 26/27" page lists the changes; a search summary says it took effect on 1 July 2026). Every rule below is read from that edition. The 2025/26 edition is still on the site, but the latest page has replaced it. Items that are new in 2026/27 are marked **(new in 2026/27)**. The links use `/laws/latest/`, so they will show a newer edition when one comes.
+
+**How the pages were read.** The IFAB pages are very long. They were read through the fetch tool, which returns a summary plus short quotes. Words in quotation marks are the page's own. Other points are the tool's summary of the page. Where a part of a page was not read (Law 12 is 302,000 characters and only the first 200,000 were read), the row says so. The two years in the brief ("2022" for the dropped ball and "2016" for the double punishment) were on no page that was read, so they are left out. The dropped-ball rule on the current page is different from the brief (see 11.1).
+
+Status words are the same as in section 10. **Checked** means read in the source itself. **From search summary** means only a search result said it. **Calculated** means worked out here from numbers marked Checked, with the sum shown. **Not found** means looked for, no usable answer.
+
+### 11.1 Restarts (Laws 8, 15, 16, 17)
+
+| Question | Finding | Status |
+| --- | --- | --- |
+| Throw-in: who and when | Awarded to the opponents of the last player to touch the ball, when the whole ball has crossed the touchline, on the ground or in the air. | Checked ([FA copy of Law 15, 2025/26](https://www.thefa.com/football-rules-governance/lawsandrules/laws/football-11-11/law-15---the-throw-in), same opening words as the IFAB page) |
+| Throw-in: where and how | From the point where the ball left the field. The thrower faces the field, has part of each foot on or beyond the touchline, and throws with both hands from behind and over the head. | Checked ([IFAB Law 15](https://www.theifab.com/laws/latest/the-throw-in/)) |
+| Throw-in: opponents and ball in play | "All opponents must stand at least 2 m (2 yds) from the point on the touchline where the throw-in is to be taken." The ball is in play once it enters the field. If it touches the ground before entering, the same team retakes it from the same spot. | Checked (IFAB Law 15) |
+| Throw-in: goals and offences | A goal cannot be scored directly. Into the opponents' goal: goal kick. Into the thrower's own goal: corner kick. The thrower may not touch the ball again until another player has. A second touch is an indirect free kick, handball a direct free kick (penalty kick in the thrower's own area). A throw taken wrongly goes to the opponents. Distracting the thrower (including moving inside 2 m) is a caution. | Checked (IFAB Law 15) |
+| Throw-in: delay **(new in 2026/27)** | If a player delays a throw-in, the referee starts a five-second visual countdown. If it runs out, the throw-in goes to the opponents. The player is cautioned only for excessive delay after that. | Checked (IFAB Law 15; [Law changes 26/27](https://www.theifab.com/law-changes/latest/)) |
+| Goal kick: when awarded | When the whole ball crosses the goal line, on the ground or in the air, after an attacker touched it last and no goal is scored. | Checked ([IFAB Law 16](https://www.theifab.com/laws/latest/the-goal-kick/)) |
+| Goal kick: how | "The ball must be stationary and is kicked from any point within the goal area by a player of the defending team." "The ball is in play when it is kicked and clearly moves." "Opponents must be outside the penalty area until the ball is in play." The ball does not need to leave the penalty area. | Checked (IFAB Law 16) |
+| Goal kick: goals and offences | A goal may be scored directly, but only against the opposing team. Into the kicker's own goal: corner kick to the opponents. A second touch by the kicker is an indirect free kick. Opponents who had no time to leave the area may stay and play goes on. If an opponent in the area touches or challenges for the ball before it is in play, the kick is retaken. | Checked (IFAB Law 16) |
+| Goal kick: delay **(new in 2026/27)** | Same five-second countdown. If it runs out, a corner kick goes to the opponents. | Checked (IFAB Law 16; Law changes 26/27) |
+| Corner kick | The ball is placed in the corner area nearest to where it crossed. It is kicked by an attacker. "The ball is in play when it is kicked and clearly moves; it does not need to leave the corner area." The flagpost must not be moved. "Opponents must remain at least 9.15 m (10 yds) from the corner arc until the ball is in play." A goal may be scored directly against the opponents. Into the kicker's own goal: corner to the opponents. Second touch by the kicker: indirect free kick. Any other offence: retake. | Checked ([IFAB Law 17](https://www.theifab.com/laws/latest/the-corner-kick/)). When it is awarded (the ball crosses the goal line after a defender touched it last) was not in the part read; it is the standard wording |
+| Corner for the keeper holding the ball | A corner kick is given when the referee penalises a goalkeeper for controlling the ball with the hands or arms for more than eight seconds. The page presents this as a change in the latest edition. | Checked (Law changes 26/27) |
+| Kick-off: who | A coin toss decides who kicks off and who picks the goal. The team that chose the first-half goal takes the kick-off to start the second half, and teams swap ends. After a goal, the team that conceded kicks off. | Checked ([IFAB Law 8](https://www.theifab.com/laws/latest/the-start-and-restart-of-play/)) |
+| Kick-off: where and how | The ball is stationary on the centre mark. "All players, except the player taking the kick-off, must be in their own half." Opponents must be at least 9.15 m from the ball until it is in play. In play when kicked and "clearly moves". A goal may be scored directly against the opponents. Into the kicker's own goal: corner to the opponents. Second touch by the kicker: indirect free kick. | Checked (IFAB Law 8) |
+| Dropped ball: who gets it | Ball inside the penalty area when play stopped: dropped for the defending goalkeeper in that area. Ball outside the penalty area: dropped for one player of "the team that has or would have retained or gained possession", including from a restart that would have happened, "if this can be determined by the referee; otherwise, it is dropped for one player of the team that last touched it." **(the possession wording is new in 2026/27)** The brief's rule (team that last touched it) is now only the fall-back. | Checked (IFAB Law 8; Law changes 26/27) |
+| Dropped ball: where and how | Dropped where play stopped, unless it hit a match official or outside agent, then where that happened. "All other players (of both teams) must remain at least 4 m (4.5 yds) from the ball until it is in play." In play when it touches the ground. Dropped again if it touches a player first or leaves the field without touching a player. A goal cannot be scored directly: if it enters a goal without touching at least two players, the restart is a goal kick (opponents' goal) or a corner kick (own goal). | Checked (IFAB Law 8). The two-player rule is the summary's reading |
+
+Sources: [IFAB Law 8, the start and restart of play](https://www.theifab.com/laws/latest/the-start-and-restart-of-play/), [IFAB Law 15, the throw-in](https://www.theifab.com/laws/latest/the-throw-in/), [IFAB Law 16, the goal kick](https://www.theifab.com/laws/latest/the-goal-kick/), [IFAB Law 17, the corner kick](https://www.theifab.com/laws/latest/the-corner-kick/), [IFAB: law changes 26/27](https://www.theifab.com/law-changes/latest/), [The FA: Law 15](https://www.thefa.com/football-rules-governance/lawsandrules/laws/football-11-11/law-15---the-throw-in).
+
+### 11.2 Free kicks (Law 13)
+
+| Question | Finding | Status |
+| --- | --- | --- |
+| Direct and indirect: what is the difference | Both go to the opponents of the player who committed the offence. A goal can be scored directly from a direct free kick, not from an indirect one. Direct into the opponents' goal: goal. Indirect into the opponents' goal: goal kick. Direct or indirect into the kicker's own goal: corner kick to the opponents. | Checked ([IFAB Law 13](https://www.theifab.com/laws/latest/free-kicks/)) |
+| Indirect signal | The referee raises one arm above the head and keeps it up until the ball touches another player, goes out of play, or a direct goal is clearly impossible. If the signal is not given and the ball goes straight in, the kick is retaken. | Checked (IFAB Law 13) |
+| Which offences give a direct free kick | Careless, reckless or excessive-force challenges, and contact offences: charging, tripping, pushing, holding, impeding with contact, handball, spitting, throwing an object. Inside the offender's own penalty area these become a penalty kick. | Checked ([IFAB Law 12](https://www.theifab.com/laws/latest/fouls-and-misconduct/)) |
+| Which offences give an indirect free kick | Dangerous play, impeding without contact, dissent and verbal offences, stopping the goalkeeper from releasing the ball, a deliberate trick to pass to the goalkeeper, and goalkeeper offences inside the penalty area (for example touching the ball again after releasing it). Offside also gives an indirect free kick (11.4). | Checked (IFAB Law 12; Law 11) |
+| Where it is taken | Normally where the offence happened. Exceptions: an indirect free kick for an attacker's offence inside the opponents' goal area is taken from the nearest point on the goal-area line. A free kick for the defending team inside its own goal area can be taken from anywhere in that area. Offences off the field restart from the nearest boundary line. | Checked (IFAB Law 13) |
+| Ball in play | The ball must be stationary. It is in play once it is kicked and "clearly moves". The kicker cannot touch it again until another player has. A second touch is an indirect free kick. | Checked (IFAB Law 13) |
+| Distance | Opponents must stay "at least 9.15 m (10 yds) from the ball" until it is in play. The one exception is standing on their own goal line between the posts. For a free kick inside the opponents' penalty area, they must also stay outside that area. | Checked (IFAB Law 13) |
+| The wall | When three or more defenders form a wall, attackers must stay "at least 1 m (1 yd) from the 'wall'" until the ball is in play. An attacker closer than that when the kick is taken gives an indirect free kick. | Checked (IFAB Law 13) |
+| Quick free kicks | If a quick kick is intercepted by an opponent who is inside 9.15 m, play continues. An opponent who deliberately delays a quick restart is cautioned. | Checked (IFAB Law 13) |
+| A free kick taken by the defending team inside its own penalty area | Opponents who had no time to leave may stay and play goes on. If an opponent in the area touches or challenges for the ball before it is in play, the kick is retaken. | Checked (IFAB Law 13) |
+
+Sources: [IFAB Law 13, free kicks](https://www.theifab.com/laws/latest/free-kicks/), [IFAB Law 12, fouls and misconduct](https://www.theifab.com/laws/latest/fouls-and-misconduct/).
+
+### 11.3 The penalty kick (Law 14)
+
+| Question | Finding | Status |
+| --- | --- | --- |
+| The ball | Stationary, with "part of the ball touching or overhanging the centre of the penalty mark". Goalposts, crossbar and net must not be moving. The distance from the goal line (11 m) is in Law 1 and was not re-read here. | Checked ([IFAB Law 14](https://www.theifab.com/laws/latest/the-penalty-kick/)) |
+| The goalkeeper | Stays on the goal line, facing the kicker, between the posts, until the ball is kicked. When it is kicked, the keeper needs "at least part of one foot touching, in line with, or behind, the goal line". The keeper must not unfairly distract the kicker, for example by delaying the kick or touching the posts, crossbar or net. | Checked (IFAB Law 14) |
+| All other players | At least 9.15 m (10 yds) from the penalty mark, "behind the penalty mark", inside the field of play and outside the penalty area. The text read does not mention the penalty arc; the arc only marks the 9.15 m. | Checked (IFAB Law 14) |
+| The kick | The kicker is clearly identified and kicks the ball forward (a backheel is allowed if the ball goes forward). The referee signals. In play when kicked and "clearly moves". The kicker cannot play the ball again until another player has touched it. The kick is completed when the ball stops, goes out of play, or the referee stops play for an offence. | Checked (IFAB Law 14) |
+| Encroachment by a kicker's team-mate | Penalised only if it clearly affected the goalkeeper, or the encroacher plays or challenges for the ball and then scores, tries to score, or creates a chance. | Checked (IFAB Law 14, summary table, which the page shows as an image and the tool re-wrote from the text) |
+| Encroachment by a goalkeeper's team-mate | Penalised only if it clearly affected the kicker, or the encroacher plays or challenges for the ball and stops a scoring attempt or chance. Goal: it stands. No goal: retake. | Checked (IFAB Law 14, same note) |
+| Goalkeeper breaks the rules | Goal: the goal stands. Saved or missed: retake only if the offence clearly affected the kicker. The goalkeeper is warned for a first offence, then cautioned. | Checked (IFAB Law 14, same note) |
+| Kicker or team-mate breaks the rules | Goal: retake. No goal: indirect free kick. Illegal feinting, a backward kick or an unidentified kicker: indirect free kick whatever the result, and the feinting kicker is cautioned. | Checked (IFAB Law 14, same note) |
+| Both sides offend | Retake, unless a more serious offence such as illegal feinting occurs. | Checked (IFAB Law 14, same note) |
+
+Not read: the last 6,500 characters of the Law 14 page.
+
+Sources: [IFAB Law 14, the penalty kick](https://www.theifab.com/laws/latest/the-penalty-kick/).
+
+### 11.4 Offside (Law 11)
+
+| Question | Finding | Status |
+| --- | --- | --- |
+| Offside position | "It is not an offence to be in an offside position." A player is in an offside position if any part of the head, body or feet is in the opponents' half (not counting the halfway line) and is nearer the opponents' goal line than both the ball and the second-last opponent. Hands and arms are disregarded, goalkeepers' too. A player level with the second-last opponent, or with the last two opponents, is not in an offside position. | Checked ([IFAB Law 11](https://www.theifab.com/laws/latest/offside/)) |
+| When it is judged | At "the moment the ball is played or touched" by a team-mate. | Checked (IFAB Law 11) |
+| When it becomes an offence | Only when the player becomes "involved in active play" by: interfering with play; interfering with an opponent (for example blocking the line of vision, challenging for the ball, or an obvious action that affects the opponent's ability to play the ball); or gaining an advantage from a ball that rebounded or was deflected off a post, crossbar, match official or opponent, or was deliberately saved by an opponent. | Checked (IFAB Law 11) |
+| Ball played deliberately by an opponent | An offside player who receives the ball from an opponent who "deliberately played" it is not considered to have gained an advantage, unless it was a deliberate save. Deliberate play means the player controls the ball with a realistic possibility of passing it, gaining possession or clearing it. A poor or inaccurate attempt still counts. | Checked (IFAB Law 11) |
+| No offence from | A goal kick, a throw-in or a corner kick. | Checked (IFAB Law 11) |
+| Own half | A player cannot be in an offside position in their own half (the halfway line is not counted as the opponents' half). | Checked (IFAB Law 11, from the position definition) |
+| Restart | An indirect free kick "where the offence occurred", including when that is in the offender's own half. | Checked (IFAB Law 11) |
+
+Not read: the last 9,700 characters of the Law 11 page.
+
+Sources: [IFAB Law 11, offside](https://www.theifab.com/laws/latest/offside/).
+
+### 11.5 Fouls and misconduct (Law 12) and sending off (Law 3)
+
+| Question | Finding | Status |
+| --- | --- | --- |
+| Three grades of challenge | Careless: "a lack of attention or consideration", no card needed. Reckless: "disregard to the danger to, or consequences for, an opponent", a caution. Excessive force: it "exceeds the necessary use of force", a sending-off. All three give a direct free kick or a penalty kick. | Checked ([IFAB Law 12](https://www.theifab.com/laws/latest/fouls-and-misconduct/)) |
+| Yellow card (caution) | Reckless direct-free-kick offences. Stopping or interfering with a promising attack (unsporting behaviour). Dissent, persistent offences, other unsporting behaviour, delaying the restart. A non-deliberate handball that stops a goal when a penalty is awarded, is a caution. Two separate cautionable offences "should result in two cautions". | Checked (IFAB Law 12). "Promising attack" is not defined in the part read |
+| Red card (sending-off) | Serious foul play: "A tackle or challenge that endangers the safety of an opponent or uses excessive force or brutality must be sanctioned as serious foul play." Violent conduct. Denying a goal or an obvious goal-scoring opportunity (DOGSO) by a deliberate handball (except a goalkeeper in the own penalty area) or by a non-deliberate handball outside the own penalty area. DOGSO outside the penalty area. DOGSO inside the penalty area when the offence is not an attempt to play the ball. Biting or spitting. Offensive, insulting or abusive language. A second caution in the same match. | Checked (IFAB Law 12) |
+| DOGSO: what the referee weighs | "distance between the offence and the goal", "general direction of the play", "likelihood of keeping or gaining control of the ball", "location and number of defenders and attackers". "For DOGSO offences it is the tactical impact that is the determining factor not the (physical) seriousness of the offence." | Checked (IFAB Law 12) |
+| DOGSO inside the penalty area, the "double punishment" reduction | A penalty kick is given and the player is cautioned (yellow) when the offence was an attempt to play the ball or a challenge for the ball. The exceptions stay a red card: "deliberate handball, holding, pulling, pushing, no possibility to play the ball". DOGSO outside the penalty area is always a red card. | Checked (IFAB Law 12, from its questions-and-answers part). The year this began: Not found |
+| Stopping a promising attack | Outside the penalty area: a caution (for example pulling a shirt). Inside the penalty area, no caution for it when the offence was a challenge for the ball punished with a penalty. If advantage is played and the attack goes on, no caution for it. | Checked (IFAB Law 12) |
+| Two yellows | A second caution in the same match is a red card. | Checked (IFAB Law 12) |
+| Is a sent-off player replaced? | No. "A player sent off after kick-off cannot be replaced." A player sent off after being named but before kick-off may be replaced (that replacement cannot be replaced). The sent-off player must leave "the vicinity of the field of play and the technical area". A match may not start or continue if a team has fewer than seven players. | Checked ([IFAB Law 3](https://www.theifab.com/laws/latest/the-players/)) |
+| Where the restart happens | A free kick or penalty kick is taken where the offence happened. "A penalty kick is awarded if this is within the offender's penalty area." | Checked (IFAB Law 12) |
+| Two offences at once | The more serious one is punished. | Checked (IFAB Law 12) |
+
+Not read: the last 102,000 characters of the Law 12 page (it is 302,000 long). The full list of cautions, the exact wording of 12.3 and the general restart after a sending-off were not seen.
+
+Sources: [IFAB Law 12, fouls and misconduct](https://www.theifab.com/laws/latest/fouls-and-misconduct/), [IFAB Law 3, the players](https://www.theifab.com/laws/latest/the-players/).
+
+### 11.6 Advantage (Law 5)
+
+| Question | Finding | Status |
+| --- | --- | --- |
+| How it is played | The referee "allows play to continue when an offence occurs, or a restart is incorrectly taken and the ball is in play" if the non-offending team benefits. It can apply to a wrong throw-in, to offside and to a free kick taken while the ball is moving. | Checked ([IFAB Law 5](https://www.theifab.com/laws/latest/the-referee/)) |
+| How long | The referee can come back to the original offence if the expected advantage "does not ensue at that time or within a few seconds". The Laws give no number of seconds. | Checked (IFAB Law 5). Number: Not found |
+| If it does not work | The referee returns to the original offence and gives the normal restart (for example a direct free kick from where the foul happened). | Checked (IFAB Law 5) |
+| Cards | Advantage does not cancel a card. A reckless challenge is cautioned "when play next stops". DOGSO with advantage and the goal scored: no card. DOGSO with advantage, no goal: a caution. | Checked (IFAB Law 5, from its examples) |
+
+Sources: [IFAB Law 5, the referee](https://www.theifab.com/laws/latest/the-referee/).
+
+### 11.7 Added (stoppage) time (Law 7)
+
+| Question | Finding | Status |
+| --- | --- | --- |
+| What counts | The referee adds time at the end of each half for time lost to: substitutions, assessing or removing injured players, wasting time, disciplinary sanctions, permitted medical stoppages (drinks, cooling breaks), VAR checks and reviews, goal celebrations, and other causes such as significant delays to a restart. | Checked ([IFAB Law 7](https://www.theifab.com/laws/latest/the-duration-of-the-match/)) |
+| Who decides | The fourth official shows the minimum added time. The referee can increase it, not reduce it. A half is extended until a penalty kick is completed. | Checked (IFAB Law 7) |
+| Length of a match | Two halves of 45 minutes. Half-time is up to 15 minutes. | Checked (IFAB Law 7) |
+| Added time in the second half | Averaged 4:49 (2021/22), 5:32 (2022/23), 7:29 (2023/24), 6:32 (2024/25) and 6:48 (2025/26, first 110 matches). The article calls 6:48 "the second-highest number on record". | Checked ([Premier League: trends from 2025/26 so far](https://www.premierleague.com/en/news/4461793/what-are-the-biggest-trends-from-202526-so-far)) |
+| Added time in the first half | No published average found. Worked out from section 10.4: the whole match averaged 101:36 (2023/24), 99:44 (2024/25) and 100:35 (2025/26), so total added time is 11:36, 9:44 and 10:35. Minus the second half: 11:36 - 7:29 = 4:07, 9:44 - 6:32 = 3:12 and 10:35 - 6:48 = 3:47. The samples differ a little (the second-half figure for 2025/26 uses 110 matches), and any other time added after a half-time interval is not in these. | Calculated (from Checked numbers) |
+| Share of the half | First half: 3:12 to 4:07 on 45 minutes is 7% to 9%. Second half: 6:32 to 7:29 is 15% to 17%. | Calculated |
+| Announced and played time | Not found. No dataset of minimum added time shown by the fourth official against time played was found. | Not found |
+
+Sources: [IFAB Law 7, the duration of the match](https://www.theifab.com/laws/latest/the-duration-of-the-match/), [Premier League: biggest trends from 2025/26 so far](https://www.premierleague.com/en/news/4461793/what-are-the-biggest-trends-from-202526-so-far), [The Analyst: ball in play, 2025/26](https://theanalyst.com/articles/premier-league-ball-in-play-are-we-seeing-less-football-2025-26).
+
+### 11.8 Substitutions (Law 3)
+
+| Question | Finding | Status |
+| --- | --- | --- |
+| How many | Up to five substitutes, a number set by the competition. In top-division matches each team has three substitution opportunities, plus half-time. Several players can be changed in one opportunity. | Checked ([IFAB Law 3](https://www.theifab.com/laws/latest/the-players/)). "Several players in one opportunity": Calculated from the page's use of "opportunities" |
+| Bench size | Competition rules set the number of named substitutes "from three to a maximum of fifteen". | Checked (IFAB Law 3, as read through the summary) |
+| How a substitute enters | The referee must be told first. The substitute enters only "during a stoppage in play", "at the halfway line", "after the player being replaced has left", and after a signal from the referee. | Checked (IFAB Law 3) |
+| Leaving the field **(new in 2026/27)** | The replaced player must leave within ten seconds of the signal. If not, the substitute cannot enter until the first stoppage after one minute of running clock. | Checked (IFAB Law 3; Law changes 26/27) |
+| Injured players **(new in 2026/27)** | A player treated or assessed on the field, or who causes a stoppage by injury, must leave and stay off for one minute after play restarts, then may come back from the touchline while the ball is in play. Exceptions: the goalkeeper, and a player hurt by an offence that is punished with a caution or a sending-off. | Checked (Law changes 26/27) |
+| Swapping with the goalkeeper | Any player may swap with the goalkeeper if the referee is told first and it is during a stoppage. | Checked (IFAB Law 3) |
+| Sent-off player | Not replaced after kick-off (see 11.5). A named substitute who is sent off cannot be replaced either. | Checked (IFAB Law 3) |
+
+Sources: [IFAB Law 3, the players](https://www.theifab.com/laws/latest/the-players/), [IFAB: law changes 26/27](https://www.theifab.com/law-changes/latest/).
+
+### 11.9 Match statistics for professional men's league football
+
+The first rows come from the same 5,255-match file as section 10.4 (England, Spain, Germany, Italy, France, 2023-24 to 2025-26). That file has fouls, corners and cards but **no offside, throw-in or goal-kick column**. The header of the 2025-26 England file was checked: it has shots, shots on target, fouls, corners, yellow and red cards, and nothing else about restarts. The other rows come from articles about the Premier League, a single league.
+
+| Measure (both teams, per match) | Real number | How it was found | Status |
+| --- | --- | --- | --- |
+| Fouls | 23.6 (20.9 to 25.9) | Section 10.4 | Calculated from [football-data.co.uk](https://www.football-data.co.uk/data.php) |
+| Yellow cards | 4.06 (3.7 to 4.8) | Section 10.4 | Calculated |
+| Yellow cards per foul | 4.06 / 23.6 = 17% | Section 10.4 numbers | Calculated |
+| Red cards | 0.19 (0.10 to 0.27) | Section 10.4 | Calculated |
+| Red cards per foul | 0.19 / 23.6 = 0.8% | Section 10.4 numbers | Calculated |
+| Corners | 9.7 (8.8 to 10.8) | Section 10.4 | Calculated |
+| Throw-ins | About 35.8 | An October 2026 article about the Premier League says 13,615 throw-ins were taken "last season" (2025/26). 13,615 / 380 matches = 35.8 for both teams. | Checked for 13,615 ([Opta Analyst, Premier League: 2026/27 so far](https://www.premierleague.com/ar/news/4729254/more-comebacks-and-quicker-restarts-five-trends-from-202627-so-far)). Per match: Calculated (assumes a full 380-match season) |
+| Goal kicks | About 15.5 | Same article: 5,901 goal kicks "last season". 5,901 / 380 = 15.5. | Checked for 5,901 (same). Per match: Calculated |
+| Offsides | About 4 per match (England 3.8 to 4.7, Spain 4.5 to 5.9, Germany 4.0 to 6.3, France 3.1 to 5.6, Italy 3.7 to 6.2, by season, 2009/10 to 2018/19, 18,259 matches). England in 2018/19: 4.1. This is old. No recent league-wide number was found. A recent club-level search shows single clubs at 1.7 to 2.3 a game, which is per team, not per match. | Checked ([Frontiers in Psychology 2021, Table 2](https://www.frontiersin.org/journals/psychology/articles/10.3389/fpsyg.2021.719270/full)). Recent: Not found |
+| Free kicks awarded | About 28 | Fouls plus offsides: 23.6 + 4.0 = 27.6. Some fouls end in a penalty, a goal-line or advantage restart, so this is a ceiling. | Calculated |
+| Penalties awarded | 0.26 per match in 2023/24 (106 in the season, the second-highest ever). 0.23 per match in 2024/25 mid-season (46 awarded by mid-season), the lowest since VAR began. 0.22 per 90 minutes in the 2024/25 season review. | 0.26 and 106: Checked ([The Analyst, 2024-05](https://theanalyst.com/2024/05/premier-league-penalties-like-free-goal)). 0.23 and 0.22: From search summary ([Premier League, 2024/25 in numbers](https://www.premierleague.com/news/4316617)) |
+| Penalties per foul | 0.26 / 23.6 = 1.1% of fouls (about one in 90) | Calculated | Calculated |
+| Penalty conversion | 89.6% in 2023/24 (the record), 74.8% in 2022/23, 83.9% in 2013/14, 81.9% over 2020/21 to 2023/24. 8 of 106 saved in 2023/24 (7.5%). Section 10.5 gives 16.8% saved of on-target penalties from a separate paper. | Checked (The Analyst, 2024-05). 2024/25 and 2025/26 full-season: Not found |
+| Direct free kicks shot | 264 attempts in 2023/24 up to May (264 / 380 = 0.69 per match, but not the full season). 301 attempts in 2022/23 (301 / 380 = 0.79). 337 in 2021/22 (0.89). Five leagues, 2008-09 vs a recent year: 183 goals in 2008-09 and 63 in the latest season. | 264: Checked ([Premier League: free kicks, 2024-05](https://www.premierleague.com/en/news/4001463)). 301, 337: From search summary. Per match: Calculated. Five leagues: Checked ([The Analyst: free-kick specialists](https://theanalyst.com/articles/free-kick-specialists-celebrating-an-endangered-species)) |
+| Direct free kick conversion | 2023/24: 9 goals from 264 attempts = 3.4% (the season ended with 11 goals). 2022/23: 17 goals from 301 = 5.65%. 2021/22: 19 goals from 337 = 5.64%. 2018/19: 6.49%. 2019/20: 6.84%. 2020/21: 3.62%. La Liga: 2.8% in 2021-22 and 2.4% in 2023-24. An average expected-goal value of 0.06 per direct free kick is quoted, which is 6%. | 9 of 264: Checked (Premier League article); 11 for the season: From search summary. The others: From search summary. La Liga: Checked (The Analyst article) |
+| Ball in play | About 55 to 58 minutes of 100 (section 10.4) | Section 10.4 | Checked (The Analyst) |
+| Added time per match | 11:36 (2023/24), 9:44 (2024/25), 10:35 (2025/26). Second half alone 6:32 to 7:29. First half by subtraction 3:12 to 4:07 (see 11.7). | See 11.7 | Calculated |
+
+Sources: [football-data.co.uk, the results files](https://www.football-data.co.uk/data.php), [Opta Analyst via Premier League: five trends from 2026/27 so far](https://www.premierleague.com/ar/news/4729254/more-comebacks-and-quicker-restarts-five-trends-from-202627-so-far), [Frontiers in Psychology 2021: offside offences per match, five leagues](https://www.frontiersin.org/journals/psychology/articles/10.3389/fpsyg.2021.719270/full), [The Analyst: Premier League penalties](https://theanalyst.com/2024/05/premier-league-penalties-like-free-goal), [Premier League: the 2024/25 season in numbers](https://www.premierleague.com/news/4316617), [Premier League: free kicks article](https://www.premierleague.com/en/news/4001463), [The Analyst: free-kick specialists](https://theanalyst.com/articles/free-kick-specialists-celebrating-an-endangered-species).
+
+### 11.10 What this means for the build
+
+**How per-match counts scale to a 10-minute game.** A real match has about 57 minutes of live play (section 10.4). The game's default match is 10 minutes. Multiplying a real per-match count by 10 / 57 = 0.175 gives the number for 10 live minutes. That is the **time-scaled** column. The other basis, as section 10.4 explained, is the PRD's goal and shot targets (2 to 4 goals, 14 to 22 shots), which are about 3 to 8 times more intense per minute of live play than real football. Anything that is caused by a shot (corners, goal kicks after a missed shot, penalties after a chance) will follow the shots. Anything caused by the clock (fouls, throw-ins, cards) follows time. So the game will land between the two columns. This needs Zaid's call (the same call as in 10.7).
+
+| Event | Real, per match | Time-scaled, 10 live minutes (x 0.175) | Where it lands |
+| --- | --- | --- | --- |
+| Fouls | 23.6 | 4.1 | Time. Matches the PRD's 2 to 6 |
+| Yellow cards | 4.06 | 0.71 | Time. Section 10.7 says "0.3"; 0.71 is the right sum. 10.7 was left unchanged |
+| Red cards | 0.19 | 0.03 | Time, but too rare to see. See below |
+| Offsides | about 4.0 | 0.70 | Between. They depend on how often passes go behind the line |
+| Free kicks (fouls + offsides) | 27.6 | 4.8 | Time |
+| Throw-ins | 35.8 | 6.3 | Time |
+| Goal kicks | 15.5 | 2.7 | Between. 0.61 per shot gives 8.6 to 13.4 for 14 to 22 shots, which is too many. Part of real goal kicks follow passes, not shots |
+| Corners | 9.7 | 1.7 | Between. 0.38 per shot gives 5.4 to 8.4 for 14 to 22 shots |
+| Penalties | 0.26 | 0.05 | Time. One penalty in 22 games |
+| Direct free kicks shot | about 0.8 | 0.14 | Time |
+
+**Proposed values for the game.** These are **our choices**, built from the tables above. They are not findings. Zaid decides and they are tuned on screen.
+
+- **Rules to implement as the Laws state them (Milestone 4 core).** Throw-in: nearest point where the ball crossed the touchline, no goal directly, opponents 2 m back, thrower cannot touch it twice. Goal kick: ball placed anywhere in the goal area, in play when kicked and moves, opponents outside the penalty area, a goal directly is allowed. Corner: corner area, 9.15 m, goal directly allowed. Kick-off: own half for all but the kicker, 9.15 m, the team that conceded kicks off. Free kicks: 9.15 m, wall of 3 or more with attackers 1 m away, ball in play once it moves, indirect free kicks for the listed offences and offside. Penalty: keeper on the line with one foot on, in line with or behind it, others behind the spot, outside the area and 9.15 m away.
+- **Offside.** Judge at the moment of the pass (ball touched by the team-mate). Offside position: any part of head, body or feet (not arms) in the opponents' half, nearer the goal line than both the ball and the second-last opponent. Level is onside. Offence only for a player who touches the ball or clearly blocks an opponent's play. No offence from a goal kick, throw-in or corner. Restart: indirect free kick at the offender's position. Ball played deliberately by an opponent resets it (keeps the Law's exception, simple version). Show the flag when the offside player becomes involved, not at the moment of the pass.
+- **Fouls.** Three grades from the contact the physics already measures: careless is a free kick, reckless is a free kick and a yellow, excessive force or a challenge that endangers an opponent is a red. A foul in the defender's penalty area is a penalty kick. Yellow for: reckless, stopping a promising attack, time wasting, dissent. Red for: serious foul play, violent conduct, a second yellow, DOGSO. DOGSO inside the area: yellow if it was an attempt to play the ball, red if holding, pulling or no chance of playing the ball. A sent-off player is not replaced, so the team plays on with 10.
+- **Card rates.** About 17% of fouls get a yellow (4.06 / 23.6) and about 0.8% a red. In a game with 4 fouls that is 0.7 yellows and 0.03 reds per match, so a red would show about once in 30 games. If Zaid wants reds to be seen, raise the red share, for example to 0.1 a match, and say it is a game choice, not real football.
+- **Advantage.** Wait up to 3 seconds of real time (the Laws say "a few seconds" with no number; 3 is our choice). If the fouled team keeps the ball or has a clear chance, play on, and show a card at the next stop. If not, go back to the free kick where the foul happened. In the penalty area, play on only if the attack clearly continues, otherwise give the penalty.
+- **Penalties.** Real is 0.26 a match. Our choice: about 0.1 per match, so one in 10 games (between 0.05 time-scaled and 0.26 real). Conversion about 80% to 85% for an average taker (4-season real 81.9%, 2023/24 record 89.6%, section 10.5 saved share 16.8% of on-target); the tilt-aimed penalty is tuned with Zaid.
+- **Direct free kicks.** Real is 5% to 6% of shots going in (3.4% to 6.8% by season). Give any free kick within about 30 m of goal a chance to be a shot (our choice). A skilled tilt-curled kick can beat 5%. Set the AI to about 5%.
+- **Dropped ball.** Keeper in own area. Elsewhere, the team that last touched it (the Law's fall-back, which stays simple). The possession wording needs a judgement the game cannot easily make, so it is not built. 4 m for the others.
+- **Added time.** The Law's list is substitutions, injuries, cards, time wasting, goal celebrations and big delays. Real averages: about 3 to 4 minutes in the first half and 6.5 to 7.5 minutes in the second. With the 9x clock (about 6.7 real seconds for each displayed minute), show the first-half board at 2 to 4 minutes and the second-half board at 5 to 8 minutes, built from the actual time lost (celebrations, substitutions, injuries, cards), rounded up to a whole minute, never below 1. That is about 13 to 27 real seconds in the first half and 33 to 53 in the second. The referee may extend, never cut.
+- **Substitutions.** Five substitutes per match in at most three opportunities, plus half-time, as in the Law. A bench of 7 (the Law allows 3 to 15, our choice). A substitute comes on at the halfway line after the replaced player has left, and the replaced player leaves within 10 seconds of the signal. A sent-off player is not replaced and a named substitute who is sent off cannot be replaced either.
+- **Restart counts to expect in a 10-minute game.** Throw-ins 5 to 8. Goal kicks 3 to 6. Corners 2 to 5. Fouls 2 to 6 (4 expected). Offsides 0 to 3 (about 1). Free kicks 4 to 6 (including fouls and offsides). Yellow cards about 0.7. These are the numbers to compare with the match log in the check, not targets by themselves.
+- **2026/27 rules.** The five-second throw-in and goal-kick countdown, the ten-second leave rule, the one-minute rule for injured players and the eight-second goalkeeper rule are new. Keep them as options in the rules data (our choice), default on, because they match the current Laws and the faster restart rhythm: throw-ins now average 15.3 s and goal kicks 27.7 s in the first five weeks of 2026/27 (Checked, Opta Analyst article above).
+
+Not found, so tune by feel: how many real seconds "a few seconds" of advantage is, a recent league-wide offside average, the share of fouls that are in the penalty area, the first-half added time as a published figure, and full-season penalty conversion for 2024/25 and 2025/26.
+
+Sources for 11.10: the sources of 11.1 to 11.9 above.

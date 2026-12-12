@@ -56,8 +56,30 @@ export interface BalanceReport {
   longestStuck: number;
   /** The longest time (s) the ball lay loose at rest in live play. */
   longestLoose: number;
-  /** Fouls: none are called yet (Milestone 4). */
+  /** Fouls the referee called (Milestone 4, step 1), the cards shown (a second yellow counts as a red), the slides started, and the fair challenges. */
   fouls: number;
+  /** Yellow cards shown (a first caution), second yellows (shown as a red), straight reds, and what advantage came of the fouls. */
+  yellows: number;
+  secondYellows: number;
+  reds: number;
+  advPlayed: number;
+  advKept: number;
+  advCalledBack: number;
+  slides: number;
+  clean: number;
+  /** Restarts set up (Milestone 4, step 2) by kind, and how they ended: taken, late (the countdown ran out), abandoned (play went on from the spot); and how many came from a keeper's 8-second hold or a disallowed goal. */
+  throwIns: number;
+  goalKicks: number;
+  corners: number;
+  droppedBalls: number;
+  lateRestarts: number;
+  abandoned: number;
+  keeperHoldCorners: number;
+  noDirectGoals: number;
+  /** Restarts not legal when the taker was let go, and the seconds from the set-up to the ball played, added up over the restarts that were taken (and how many). */
+  illegalAtGo: number;
+  setupSeconds: number;
+  setupsTaken: number;
   shapeIn: PhaseShape;
   shapeOut: PhaseShape;
   /** What the carriers chose, both teams added up. */
@@ -108,6 +130,25 @@ export function playBalanced(seed: number, opts: Partial<MatchOptions> = {}): Ba
     longestStuck: 0,
     longestLoose: 0,
     fouls: 0,
+    yellows: 0,
+    secondYellows: 0,
+    reds: 0,
+    advPlayed: 0,
+    advKept: 0,
+    advCalledBack: 0,
+    slides: 0,
+    clean: 0,
+    throwIns: 0,
+    goalKicks: 0,
+    corners: 0,
+    droppedBalls: 0,
+    lateRestarts: 0,
+    abandoned: 0,
+    keeperHoldCorners: 0,
+    noDirectGoals: 0,
+    illegalAtGo: 0,
+    setupSeconds: 0,
+    setupsTaken: 0,
     shapeIn: blankShape(),
     shapeOut: blankShape(),
     chosen: {},
@@ -136,9 +177,14 @@ export function playBalanced(seed: number, opts: Partial<MatchOptions> = {}): Ba
       spellStart = step;
     };
 
+    const sliding = new Array<boolean>(22).fill(false);
     while (!m.finished) {
       m.step();
       const step = m.steps;
+      w.players.forEach((p, i) => {
+        if (p.slide.active && !sliding[i]) r.slides++;
+        sliding[i] = p.slide.active;
+      });
       const ev = m.lastEvents;
 
       // clearances: a team choosing one marks its next kick
@@ -208,9 +254,10 @@ export function playBalanced(seed: number, opts: Partial<MatchOptions> = {}): Ba
         r.longestLoose = Math.max(r.longestLoose, looseRun / SPS);
       } else looseRun = 0;
 
-      // one team-shape sample a second, as in step 2: the ten outfield players of each team
-      if (step % SPS === 0 && m.state === 'play' && owner >= 0) {
-        const holder = w.players[owner]!.team;
+      // one team-shape sample a second, as in step 2: the ten outfield players of each team. At a restart (Milestone 4, step 2) the team
+      // taking it is the one "in possession" (its taker has the ball, or is about to), the other is out of it
+      if (step % SPS === 0 && ((m.state === 'play' && owner >= 0) || (m.state === 'setPiece' && m.setPiece))) {
+        const holder = m.state === 'setPiece' ? (m.setPiece as { team: number }).team : w.players[owner]!.team;
         for (let team = 0; team < 2; team++) {
           let umin = Infinity;
           let umax = -Infinity;
@@ -237,6 +284,33 @@ export function playBalanced(seed: number, opts: Partial<MatchOptions> = {}): Ba
       }
     }
     endSpell(m.steps);
+    r.fouls = m.refEvents.length;
+    r.clean = m.cleanChallenges;
+    for (const e of m.refEvents) {
+      if (e.card === 'yellow') r.yellows++;
+      else if (e.card === 'red') {
+        if (e.secondYellow) r.secondYellows++;
+        else r.reds++;
+      }
+      if (e.advantage !== 'none') r.advPlayed++;
+      if (e.advantage === 'kept') r.advKept++;
+      if (e.advantage === 'calledBack') r.advCalledBack++;
+    }
+    for (const sp of m.setPieceLog) {
+      if (sp.kind === 'throwIn') r.throwIns++;
+      else if (sp.kind === 'goalKick') r.goalKicks++;
+      else if (sp.kind === 'corner') r.corners++;
+      else r.droppedBalls++;
+      if (sp.outcome === 'late') r.lateRestarts++;
+      if (sp.outcome === 'abandoned') r.abandoned++;
+      if (sp.cause === 'keeperHold') r.keeperHoldCorners++;
+      if (sp.cause === 'noDirectGoal') r.noDirectGoals++;
+      if (sp.goStep >= 0 && !sp.legalAtGo) r.illegalAtGo++;
+      if (sp.outcome === 'taken') {
+        r.setupSeconds += (sp.takenStep - sp.startStep) / SPS;
+        r.setupsTaken++;
+      }
+    }
     if (brains) for (const t of brains.teams) for (const [key, n] of Object.entries(t.chosen)) r.chosen[key] = (r.chosen[key] ?? 0) + n;
   } catch (e) {
     r.crash = e instanceof Error ? `${e.message} @ ${(e.stack ?? '').split('\n')[1]?.trim() ?? ''}` : String(e);

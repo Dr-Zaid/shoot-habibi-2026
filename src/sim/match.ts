@@ -13,10 +13,13 @@
 import { FORMATION_SLOTS, STARTERS, type Team } from '../data/team';
 import { SIM } from './config';
 import { Brains, type Difficulty } from './ai';
+import { chooseTaker, planSetPiece, walkInput } from './ai/setpiece';
 import { FORMATIONS } from './formations';
 import { HumanControl, type HumanSeat } from './human';
 import { Rng } from './rng';
-import { World, type PlayerSpec, type SimInput } from './world';
+import { AdvantagePlay, cardAfterAdvantage, contextFor, judge, offersAdvantage, type Card, type CardReason, type Decision, type FoulContext, type Offence } from './rules/referee';
+import { RESTART, cornerFor, goalKickFor, inPenaltyArea, restartForBallOut, shortBy, type RestartKind, type SetPiece } from './rules/restarts';
+import { NO_INPUT, World, type ChallengeEvent, type PlayerSpec, type SimInput } from './world';
 
 export const PLAYERS_PER_TEAM = STARTERS;
 export const HALF_MINUTES_OPTIONS = [3, 5, 8] as const;
@@ -27,6 +30,12 @@ const MATCH_MINUTES_PER_HALF = 45;
 /** How far from the touchline or the goal line the stand-in restart puts the ball, and how close a player may stand to it. */
 const RESTART_INSET = 0.5;
 const RESTART_CLEARANCE = 1.5;
+/** How long play stays stopped at a foul before the stand-in restart (s): long enough for the tackler's second on the ground to run out, short of the PRD's 3 s cut. */
+const FOUL_PAUSE_SECONDS = 1.5;
+/** The most referee events kept (a match has a handful). */
+const MAX_REF_EVENTS = 500;
+/** The most restarts kept in `setPieceLog` (a match has about fifty). */
+const MAX_SET_PIECES = 500;
 
 export interface MatchOptions {
   /** Seeds the match's random numbers. Default 1. */
@@ -54,10 +63,50 @@ export interface MatchOptions {
    * (`controlled`), and every other player is run by the brains. Their inputs go to `step`'s second argument. Left out: nobody.
    */
   humans?: readonly HumanSeat[];
+  /**
+   * What happens when the ball goes out of play: 'laws' (Milestone 4, step 2: a throw-in, goal kick or corner, taken by a player who
+   * walks to the spot while the others take their places) or 'standIn' (the ball goes back at once, a player placed beside it:
+   * Milestone 3's stand-in). Left out: 'laws' for the full game (computer players with ball play), 'standIn' for a match without them (nobody
+   * could take the restart).
+   */
+  restarts?: 'laws' | 'standIn';
 }
 
-/** 'play': the ball is live. 'goal': the ball is in the net and the goal is shown, until the restart. 'fullTime': over; `step` does nothing. */
-export type MatchState = 'play' | 'goal' | 'fullTime';
+/**
+ * 'play': the ball is live. 'goal': the ball is in the net and the goal is shown, until the restart. 'foul': the referee has
+ * stopped play for a foul (Milestone 4, step 1) and the restart comes in about a second and a half. 'setPiece': a throw-in, goal kick,
+ * corner or dropped ball is being set up (Milestone 4, step 2): the taker walks to the ball and the others take their places; the clock
+ * runs. 'fullTime': over; `step` does nothing.
+ */
+export type MatchState = 'play' | 'goal' | 'foul' | 'setPiece' | 'fullTime';
+
+/** One foul the referee called (Milestone 4, step 1): when, who, what grade, which card (after advantage), and what advantage came of it. */
+export interface RefereeEvent {
+  step: number;
+  half: 1 | 2;
+  /** The clock as the screen shows it when it happened. */
+  clock: { minute: number; second: number };
+  kind: 'slide' | 'stand';
+  tackler: number;
+  victim: number;
+  foulingTeam: 0 | 1;
+  fouledTeam: 0 | 1;
+  /** Where it happened (the man's place), where the restart goes. */
+  x: number;
+  y: number;
+  offence: Offence;
+  /** The card shown: 'none' while advantage is still being played. A second yellow shows as a red with `secondYellow`. */
+  card: Card;
+  cardReason: CardReason;
+  secondYellow: boolean;
+  dogso: boolean;
+  promising: boolean;
+  inArea: boolean;
+  /** 'none': play stopped at once. 'played': advantage is being played. 'kept': it ensued. 'calledBack': it did not and play came back to the foul. */
+  advantage: 'none' | 'played' | 'kept' | 'calledBack';
+  /** The restart is the stand-in until the real free kicks and penalties (steps 2 and 3): the ball goes to the fouled team at the spot. */
+  restart: 'standIn';
+}
 
 /** What happened on the last step. */
 export interface MatchEvents {
@@ -66,8 +115,12 @@ export interface MatchEvents {
   /** The first half ended on this step: the sides changed ends and the other team kicked off. */
   halfTime: boolean;
   fullTime: boolean;
-  /** A restart was set up on this step: the kick-off after a goal or at the start of a half, or the stand-in restart after the ball went out. */
-  restart: 'kickoff' | 'outOfPlay' | null;
+  /** A restart was set up on this step: the kick-off after a goal or at the start of a half, a throw-in, goal kick, corner or dropped ball (Milestone 4, step 2), or the stand-in restart after a foul (or after the ball went out, in a match with 'standIn' restarts). */
+  restart: 'kickoff' | 'outOfPlay' | 'foul' | RestartKind | null;
+  /** A throw-in, goal kick or corner was taken on this step (the taker played the ball), or a dropped ball was let go: its kind. */
+  taken: RestartKind | null;
+  /** Play was stopped for a foul on this step (or an advantage was called back). */
+  foul: boolean;
 }
 
 export class Match {
@@ -90,7 +143,20 @@ export class Match {
   readonly keepers: boolean;
   /** The humans' control (step 6): who each controls, the switching rules and the pass assist. Null when nobody plays. */
   readonly control: HumanControl | null;
-  readonly lastEvents: MatchEvents = { goal: -1, halfTime: false, fullTime: false, restart: null };
+  readonly lastEvents: MatchEvents = { goal: -1, halfTime: false, fullTime: false, restart: null, taken: null, foul: false };
+  /** Every foul the referee called, in order (Milestone 4, step 1). */
+  readonly refEvents: RefereeEvent[] = [];
+  /** Challenges that made contact and were judged fair (a ball-first slide, a standing tackle). */
+  cleanChallenges = 0;
+  /** What happens when the ball goes out: 'laws' (the real restarts) or 'standIn' (see `MatchOptions.restarts`). */
+  readonly restarts: 'laws' | 'standIn';
+  /** The restart being set up (a throw-in, goal kick, corner or dropped ball), or null in open play; read-only outside the match. */
+  setPiece: SetPiece | null = null;
+  /** Every restart set up so far, in order (the targets are dropped once it is over). Capped. */
+  readonly setPieceLog: SetPiece[] = [];
+  /** The cards each player has (index = team * 11 + slot): yellows, and whether a red was shown (a second yellow is a red). Recorded only: sending off is step 5. */
+  readonly yellowCards: number[] = new Array<number>(2 * PLAYERS_PER_TEAM).fill(0);
+  readonly redCards: boolean[] = new Array<boolean>(2 * PLAYERS_PER_TEAM).fill(false);
 
   /** 1 or 2. */
   half: 1 | 2 = 1;
@@ -107,11 +173,22 @@ export class Match {
 
   private restartIn = 0;
   private concedingTeam: 0 | 1 = 0;
+  /** Advantage being played, if any: the clock of it, the foul it belongs to, and what the referee judged. */
+  private advantage: { play: AdvantagePlay; event: RefereeEvent; decision: Decision; fouledTeam: 0 | 1; shot: boolean } | null = null;
+  /** The restart after a foul: who gets the ball and where. */
+  private foulRestart: { team: 0 | 1; x: number; y: number } | null = null;
   /** True while the ball is outside the lines; where it went out and which team touched it last then. */
   private wasOut = false;
   private outX = 0;
   private outY = 0;
   private outTouchTeam: 0 | 1 = 0;
+  /** After a throw-in, goal kick or corner has been taken: the taker's rule about goals (no goal directly from a throw-in; none into his own goal) holds until another player touches the ball. */
+  private direct: { kind: RestartKind; taker: number; team: 0 | 1 } | null = null;
+  /** Steps each keeper has held the ball in his hands in open play (the 8-second rule). */
+  private readonly keeperHold: [number, number] = [0, 0];
+  /** The inputs the set-up gives (scratch): the director's own, and the list handed to the brains and the world. */
+  private readonly dirIn: SimInput[] = [];
+  private readonly plan: Array<SimInput | null> = [];
 
   constructor(home: Team, away: Team, opts: MatchOptions = {}) {
     const halfMinutes = opts.halfMinutes ?? 5;
@@ -121,6 +198,11 @@ export class Match {
     const brains = opts.brains ?? true;
     this.ballPlay = opts.ballPlay ?? true;
     this.keepers = brains && this.ballPlay;
+    this.restarts = opts.restarts ?? (brains && this.ballPlay ? 'laws' : 'standIn');
+    for (let i = 0; i < 2 * PLAYERS_PER_TEAM; i++) {
+      this.dirIn.push({ ...NO_INPUT });
+      this.plan.push(null);
+    }
     this.halfSteps = Math.round((halfMinutes * 60) / SIM.dt);
     this.teams = [home, away];
     this.rng = new Rng(opts.seed ?? 1);
@@ -192,20 +274,50 @@ export class Match {
     ev.halfTime = false;
     ev.fullTime = false;
     ev.restart = null;
+    ev.taken = null;
+    ev.foul = false;
     if (this.state === 'fullTime') return;
+
+    if (this.state === 'setPiece') {
+      this.stepSetPiece(inputs, humanInputs);
+      this.tickClock();
+      return;
+    }
+
+    if (this.state === 'foul') {
+      // play is stopped: everybody runs out his momentum (a slide ends, a fall ends), the ball stays where it is
+      this.world.step([]);
+      this.steps++;
+      this.restartIn--;
+      if (this.restartIn <= 0) this.restartAfterFoul();
+      this.tickClock();
+      return;
+    }
 
     const given = this.control ? this.control.apply(this, inputs, humanInputs) : inputs;
     this.world.step(this.brains ? this.brains.step(this, given) : given);
     this.steps++;
 
     if (this.state === 'play') {
-      if (this.world.lastEvents.goal > 0) this.scored();
-      else this.watchBall();
+      if (this.direct && this.world.ball.lastContact >= 0 && this.world.ball.lastContact !== this.direct.taker) this.direct = null;
+      if (this.world.lastEvents.goal > 0) {
+        if (!this.disallowDirectGoal()) this.scored();
+      } else {
+        this.judgeChallenges();
+        if (this.state === 'play') this.tickAdvantage();
+        if (this.state === 'play') this.watchBall();
+        if (this.state === 'play') this.watchKeeperHold();
+      }
     } else if (this.state === 'goal') {
       this.restartIn--;
       if (this.restartIn <= 0) this.setUpKickoff(this.concedingTeam);
     }
+    this.tickClock();
+  }
 
+  /** The clock: one more step of the half; at the end of the half the sides change, at the end of the second the match is over. */
+  private tickClock(): void {
+    const ev = this.lastEvents;
     this.stepInHalf++;
     if (this.stepInHalf >= this.halfSteps) {
       if (this.half === 1) {
@@ -216,6 +328,10 @@ export class Match {
         this.setUpKickoff(this.firstKickoffTeam === 0 ? 1 : 0);
         ev.halfTime = true;
       } else {
+        this.finishAdvantage('kept', false);
+        this.world.setDead(false);
+        this.clearSetPiece();
+        this.foulRestart = null;
         this.state = 'fullTime';
         ev.fullTime = true;
       }
@@ -226,11 +342,168 @@ export class Match {
   private scored(): void {
     const side = this.world.ball.inNet;
     const scorer: 0 | 1 = this.attackDir[0] === side ? 0 : 1;
+    this.finishAdvantage('kept', scorer === this.advantage?.fouledTeam);
     this.score[scorer]++;
     this.concedingTeam = scorer === 0 ? 1 : 0;
     this.state = 'goal';
     this.restartIn = Math.max(1, Math.round(SIM.ball.goalResetSeconds / SIM.dt));
     this.lastEvents.goal = scorer;
+  }
+
+  // ------------------------------------------------------------------ the referee (Milestone 4, step 1)
+
+  /**
+   * Judges the challenges that made contact on this step. A fair one (a ball-first slide, a standing tackle) is only counted. A
+   * foul is called: if the fouled team keeps a good chance the referee plays advantage, otherwise play stops at once. If two
+   * fouls come on one step the worse one (card, then severity) is the one called.
+   */
+  private judgeChallenges(): void {
+    const list = this.world.lastChallenges;
+    if (list.length === 0) return;
+    let worst: { c: ChallengeEvent; d: Decision; ctx: FoulContext } | null = null;
+    for (const c of list) {
+      const victimTeam = this.teamOf(c.victim);
+      const ctx = contextFor(this.world, c, this.attackDir[victimTeam] as number);
+      const d = judge(c, ctx);
+      if (!d.foul) {
+        this.cleanChallenges++;
+        continue;
+      }
+      const rank = (x: Decision) => (x.card === 'red' ? 2 : x.card === 'yellow' ? 1 : 0) * 10 + x.severity;
+      if (!worst || rank(d) > rank(worst.d)) worst = { c, d, ctx };
+    }
+    if (worst) this.callFoul(worst.c, worst.d);
+  }
+
+  private callFoul(c: ChallengeEvent, d: Decision): void {
+    const fouledTeam = this.teamOf(c.victim);
+    const foulingTeam = this.teamOf(c.tackler);
+    // an advantage still running is settled first, as it stands now
+    if (this.advantage) this.settleAdvantage();
+    const alreadyStopped = this.state === 'foul';
+    const event: RefereeEvent = {
+      step: this.steps,
+      half: this.half,
+      clock: this.clock,
+      kind: c.kind,
+      tackler: c.tackler,
+      victim: c.victim,
+      foulingTeam,
+      fouledTeam,
+      x: c.x,
+      y: c.y,
+      offence: d.offence,
+      card: 'none',
+      cardReason: 'none',
+      secondYellow: false,
+      dogso: d.dogso,
+      promising: d.promising,
+      inArea: d.inArea,
+      advantage: 'none',
+      restart: 'standIn',
+    };
+    if (this.refEvents.length < MAX_REF_EVENTS) this.refEvents.push(event);
+    if (alreadyStopped) {
+      // the first foul's advantage was called back on this very step: play is already stopped, so this one is only booked, and the restart goes to where it happened
+      this.giveCard(event, d.card, d.cardReason);
+      this.foulRestart = { team: fouledTeam, x: c.x, y: c.y };
+      return;
+    }
+    if (offersAdvantage(this.world, d, c, fouledTeam, this.attackDir[fouledTeam] as number)) {
+      event.advantage = 'played';
+      this.advantage = { play: new AdvantagePlay(this.steps, fouledTeam), event, decision: d, fouledTeam, shot: false };
+      return;
+    }
+    this.giveCard(event, d.card, d.cardReason);
+    this.stopForFoul(event);
+  }
+
+  /** Advantage is being played: every step, see how it is going. */
+  private tickAdvantage(): void {
+    const a = this.advantage;
+    if (!a) return;
+    const w = this.world;
+    const b = w.ball;
+    const k = w.lastKick;
+    if (k.step === w.steps - 1 && k.kind === 'shoot' && this.teamOf(k.player) === a.fouledTeam) a.shot = true;
+    const res = a.play.update({
+      step: this.steps,
+      ownerTeam: b.owner >= 0 ? this.teamOf(b.owner) : -1,
+      lastTouchTeam: b.lastTouch >= 0 ? this.teamOf(b.lastTouch) : -1,
+      out: b.outTimer > 0,
+      goal: -1,
+      shot: a.shot,
+    });
+    if (res !== 'play') this.finishAdvantage(res, false);
+  }
+
+  /** The advantage window is cut short by another foul: it counts as it stands (ensued if the fouled team has the ball now, else called back). */
+  private settleAdvantage(): void {
+    const a = this.advantage;
+    if (!a) return;
+    const b = this.world.ball;
+    const mine = b.owner >= 0 ? this.teamOf(b.owner) === a.fouledTeam : b.lastTouch >= 0 && this.teamOf(b.lastTouch) === a.fouledTeam;
+    this.finishAdvantage(mine ? 'kept' : 'calledBack', false);
+  }
+
+  /**
+   * Ends the advantage. Kept: the card goes by `cardAfterAdvantage` (with `goal` when the fouled team scored). Called back: the
+   * decision stands in full and play comes back to the foul, with the restart at the spot.
+   */
+  private finishAdvantage(result: 'kept' | 'calledBack', goal: boolean): void {
+    const a = this.advantage;
+    if (!a) return;
+    this.advantage = null;
+    a.event.advantage = result;
+    if (result === 'kept') {
+      this.giveCard(a.event, cardAfterAdvantage(a.decision, goal || a.play.goal), a.decision.cardReason);
+    } else {
+      this.giveCard(a.event, a.decision.card, a.decision.cardReason);
+      this.stopForFoul(a.event);
+    }
+  }
+
+  /** The card book: a yellow, a second yellow (which is a red) or a red. Recorded only; sending off is step 5. */
+  private giveCard(event: RefereeEvent, card: Card, reason: CardReason): void {
+    if (card === 'none') return;
+    const p = event.tackler;
+    event.cardReason = reason;
+    if (card === 'yellow') {
+      this.yellowCards[p] = (this.yellowCards[p] as number) + 1;
+      event.card = 'yellow';
+      if ((this.yellowCards[p] as number) >= 2) {
+        event.card = 'red';
+        event.secondYellow = true;
+        this.redCards[p] = true;
+      }
+    } else {
+      event.card = 'red';
+      this.redCards[p] = true;
+    }
+  }
+
+  /** Play stops for the foul: the ball and the kicks freeze, and the restart is set for the fouled team at the spot. */
+  private stopForFoul(event: RefereeEvent): void {
+    this.state = 'foul';
+    this.world.setDead(true);
+    this.foulRestart = { team: event.fouledTeam, x: event.x, y: event.y };
+    this.restartIn = Math.max(1, Math.round(FOUL_PAUSE_SECONDS / SIM.dt));
+    this.wasOut = false;
+    this.lastEvents.foul = true;
+  }
+
+  /** The stand-in restart after a foul: the ball to the fouled team at the spot, play on, the computer players thinking afresh. */
+  private restartAfterFoul(): void {
+    const r = this.foulRestart;
+    this.foulRestart = null;
+    this.world.setDead(false);
+    if (!r) {
+      this.state = 'play';
+      return;
+    }
+    this.placeRestart(r.x, r.y, r.team);
+    this.lastEvents.restart = 'foul';
+    this.brains?.kickoff(r.team);
   }
 
   /** The stand-in restart: the ball outside the lines for the World's `outOfPlaySeconds` goes back, to the side that did not touch it last. */
@@ -245,7 +518,15 @@ export class Match {
       this.wasOut = true;
       this.outX = b.x;
       this.outY = b.y;
-      this.outTouchTeam = b.lastTouch >= 0 ? this.teamOf(b.lastTouch) : this.kickoffTeam;
+      this.outTouchTeam = b.lastContact >= 0 ? this.teamOf(b.lastContact) : b.lastTouch >= 0 ? this.teamOf(b.lastTouch) : this.kickoffTeam;
+    }
+    if (this.restarts === 'laws') {
+      if (b.outTimer >= RESTART.startDelaySeconds - 1e-6) {
+        this.wasOut = false;
+        const r = restartForBallOut(this.outX, this.outY, this.outTouchTeam, this.attackDir);
+        this.beginSetPiece(r.kind, r.team, r.x, r.y, r.side, r.cornerSide, 'out');
+      }
+      return;
     }
     if (b.outTimer >= SIM.ball.outOfPlaySeconds - 1e-6) {
       this.wasOut = false;
@@ -254,11 +535,19 @@ export class Match {
   }
 
   private restartOutOfPlay(): void {
+    this.placeRestart(this.outX, this.outY, this.outTouchTeam === 0 ? 1 : 0);
+    this.lastEvents.restart = 'outOfPlay';
+  }
+
+  /**
+   * The stand-in restart: the ball at (x, y) pulled inside the lines, the nearest outfield player of `team` beside it facing into
+   * the pitch, everybody else at least `RESTART_CLEARANCE` away, play on. Steps 2 and 3 replace it with the real restarts.
+   */
+  private placeRestart(x: number, y: number, team: 0 | 1): void {
     const w = this.world;
     const half = { x: SIM.pitch.length / 2 - RESTART_INSET, y: SIM.pitch.width / 2 - RESTART_INSET };
-    const sx = Math.min(half.x, Math.max(-half.x, this.outX));
-    const sy = Math.min(half.y, Math.max(-half.y, this.outY));
-    const team: 0 | 1 = this.outTouchTeam === 0 ? 1 : 0;
+    const sx = Math.min(half.x, Math.max(-half.x, x));
+    const sy = Math.min(half.y, Math.max(-half.y, y));
     w.placeBall(sx, sy);
 
     // the nearest outfield player of that team takes it, standing just outside the spot, facing into the pitch
@@ -296,7 +585,6 @@ export class Match {
       w.placePlayer(i, sx + ux * RESTART_CLEARANCE, sy + uy * RESTART_CLEARANCE, p.heading);
     });
     this.state = 'play';
-    this.lastEvents.restart = 'outOfPlay';
     this.control?.refocus(this);
   }
 
@@ -304,6 +592,10 @@ export class Match {
   private setUpKickoff(team: 0 | 1): void {
     const w = this.world;
     this.kickoffTeam = team;
+    this.finishAdvantage('kept', false);
+    w.setDead(false);
+    this.clearSetPiece();
+    this.foulRestart = null;
     this.state = 'play';
     this.wasOut = false;
     w.placeBall(0, 0);
@@ -329,6 +621,233 @@ export class Match {
     this.control?.refocus(this);
   }
 
+
+  // ------------------------------------------------------------------ restarts (Milestone 4, step 2)
+
+  /**
+   * Stops play and sets up a restart: a throw-in, goal kick or corner for `team` at (x, y), or a dropped ball. For a goal kick or a
+   * corner `side` is the goal end (-1 or 1) and `cornerSide` the side of the pitch (the sign of y). The ball is put at the spot, the
+   * taker is chosen (the keeper takes a goal kick, the nearest outfield player the rest) and everybody walks to his place; play goes
+   * on when the taker has played the ball (see `stepSetPiece`).
+   */
+  awardRestart(kind: RestartKind, team: 0 | 1, x: number, y: number): void {
+    this.beginSetPiece(kind, team, x, y, kind === 'goalKick' || kind === 'corner' ? (x < 0 ? -1 : 1) : 0, y < 0 ? -1 : 1);
+  }
+
+  /**
+   * A dropped ball where the ball is now, after a stoppage that is no foul and no ball out of play. Inside a penalty area it goes to that
+   * area's keeper; elsewhere to `team`, by default the team that holds the ball or touched it last (research 11.10); everybody else is 4 m away.
+   */
+  dropBall(team?: 0 | 1): void {
+    const b = this.world.ball;
+    const x = Math.min(SIM.pitch.length / 2 - 0.5, Math.max(-SIM.pitch.length / 2 + 0.5, b.x));
+    const y = Math.min(SIM.pitch.width / 2 - 0.5, Math.max(-SIM.pitch.width / 2 + 0.5, b.y));
+    let t: 0 | 1 = team ?? (b.owner >= 0 ? this.teamOf(b.owner) : b.lastContact >= 0 ? this.teamOf(b.lastContact) : b.lastTouch >= 0 ? this.teamOf(b.lastTouch) : this.kickoffTeam);
+    for (const side of [-1, 1] as const) {
+      // the keeper of the goal this area belongs to gets it: the team that defends that end (it attacks the other way)
+      if (inPenaltyArea(side, x, y)) t = (this.attackDir[0] === -side ? 0 : 1) as 0 | 1;
+    }
+    this.beginSetPiece('droppedBall', t, x, y, 0, y < 0 ? -1 : 1);
+  }
+
+  private beginSetPiece(kind: RestartKind, team: 0 | 1, x: number, y: number, side: -1 | 0 | 1, cornerSide: -1 | 1, cause: SetPiece['cause'] = 'awarded'): void {
+    const w = this.world;
+    const keeperGets = kind === 'droppedBall' && (inPenaltyArea(-1, x, y) || inPenaltyArea(1, x, y));
+    const taker = keeperGets ? team * PLAYERS_PER_TEAM : chooseTaker(this, kind, team, x, y);
+    const sp: SetPiece = {
+      kind,
+      team,
+      x,
+      y,
+      side,
+      cornerSide,
+      taker,
+      cause,
+      startStep: this.steps,
+      readyStep: -1,
+      goStep: -1,
+      takenStep: -1,
+      outcome: '',
+      legalAtGo: false,
+      targets: [],
+      moving: new Array<boolean>(2 * PLAYERS_PER_TEAM).fill(false),
+    };
+    this.wasOut = false;
+    this.direct = null;
+    this.keeperHold[0] = this.keeperHold[1] = 0;
+    w.placeBall(x, y);
+    planSetPiece(this, sp);
+    w.setRestartLock(taker, kind === 'throwIn');
+    this.setPiece = sp;
+    if (this.setPieceLog.length < MAX_SET_PIECES) this.setPieceLog.push(sp);
+    this.state = 'setPiece';
+    this.lastEvents.restart = kind;
+    this.brains?.kickoff(team);
+    this.control?.beginRestart(this, taker, kind === 'throwIn');
+  }
+
+  /** The input the set-up gives a computer player who has none: walk to his spot, or stand still. */
+  private directInput(sp: SetPiece, i: number): SimInput {
+    const w = this.world;
+    const p = w.players[i] as (typeof w.players)[number];
+    const out = this.dirIn[i] as SimInput;
+    const t = sp.targets[i];
+    if (!t || p.slide.active || p.knocked > 0 || (i === sp.taker && w.ball.owner === i)) {
+      walkInput(p, p.x, p.y, out, false);
+      sp.moving[i] = false;
+      return out;
+    }
+    sp.moving[i] = walkInput(p, t.x, t.y, out, sp.moving[i] === true);
+    return out;
+  }
+
+  /** Is everybody the laws ask to keep away where the laws want him? */
+  private allLegal(sp: SetPiece): boolean {
+    const ps = this.world.players;
+    for (let i = 0; i < ps.length; i++) {
+      const p = ps[i] as (typeof ps)[number];
+      if (shortBy(sp, i, this.teamOf(i), p.x, p.y) > 1e-6) return false;
+    }
+    return true;
+  }
+
+  /** A corner waits for its box to fill: most of the players sent to a place (at least four) are within 3 m of it, or `settleSeconds` have gone. Everything else needs no waiting. */
+  private settled(sp: SetPiece): boolean {
+    if (sp.kind !== 'corner') return true;
+    if (this.steps - sp.startStep >= Math.round(RESTART.settleSeconds / SIM.dt)) return true;
+    let there = 0;
+    let sent = 0;
+    for (let i = 0; i < sp.targets.length; i++) {
+      const t = sp.targets[i];
+      const p = this.world.players[i] as (typeof this.world.players)[number];
+      if (!t || i === sp.taker || i % PLAYERS_PER_TEAM === 0 || this.teamOf(i) !== sp.team) continue;
+      // only the places in the box count (the rest of the team keeps its shape, which is anywhere)
+      if (Math.abs(t.x - sp.side * (SIM.pitch.length / 2)) > 22) continue;
+      sent++;
+      if (Math.hypot(p.x - t.x, p.y - t.y) < 3) there++;
+    }
+    return sent === 0 || there >= Math.ceil(sent * 0.7);
+  }
+
+  /** One step of a set-up: everybody walks to his place, the taker gets the ball, and when all is clear he plays. */
+  private stepSetPiece(inputs: ReadonlyArray<SimInput | null | undefined>, humanInputs: ReadonlyArray<SimInput | null | undefined>): void {
+    const sp = this.setPiece as SetPiece;
+    const w = this.world;
+    const b = w.ball;
+    if (this.control?.gate) this.control.gate.open = sp.goStep >= 0;
+    const given = this.control ? this.control.apply(this, inputs, humanInputs) : inputs;
+    const brainTakes = sp.goStep >= 0 && this.brains !== null;
+    for (let i = 0; i < 2 * PLAYERS_PER_TEAM; i++) {
+      const g = given[i];
+      // a human's taker is walked to the ball by the match until he has it (his stick is his own once he stands at the ball)
+      const walked = i === sp.taker && sp.readyStep < 0 && this.control !== null && this.control.humanOf(i) >= 0;
+      if (g != null && !walked) this.plan[i] = g;
+      else if (i === sp.taker && brainTakes) this.plan[i] = null;
+      else this.plan[i] = this.directInput(sp, i);
+    }
+    w.step(this.brains ? this.brains.step(this, this.plan) : this.plan);
+    this.steps++;
+    b.outTimer = 0;
+
+    const k = w.lastKick;
+    const played = k.step >= 0 && k.step === w.steps - 1 ? k.player : -1;
+    if (sp.readyStep < 0 && b.owner === sp.taker) sp.readyStep = this.steps;
+    const elapsed = this.steps - sp.startStep;
+    if (sp.goStep < 0 && sp.readyStep >= 0) {
+      const legal = this.allLegal(sp);
+      const settled = this.settled(sp);
+      if (settled && (legal || this.steps - sp.readyStep >= Math.round(RESTART.legalWaitSeconds / SIM.dt))) {
+        sp.goStep = this.steps;
+        sp.legalAtGo = legal;
+        if (this.control?.gate) this.control.gate.open = true;
+        this.brains?.thinkAgain();
+      }
+    }
+
+    if (sp.goStep >= 0 && sp.kind === 'droppedBall') return this.endSetPiece('taken');
+    if (played >= 0) return this.endSetPiece(sp.goStep >= 0 && played === sp.taker ? 'taken' : 'abandoned');
+    const countdown = sp.kind === 'throwIn' || sp.kind === 'goalKick';
+    if (sp.goStep >= 0) {
+      const after = this.steps - sp.goStep;
+      if (countdown && after >= Math.round(RESTART.countdownSeconds / SIM.dt)) return this.lateRestart(sp);
+      if (!countdown && after >= Math.round(RESTART.graceSeconds / SIM.dt)) return this.endSetPiece('abandoned');
+    } else if (elapsed >= Math.round(RESTART.maxSetupSeconds / SIM.dt)) return this.endSetPiece('abandoned');
+  }
+
+  /** The restart is over: the lock goes, control moves again, and play is on. `taken`: the taker played the ball (a goal directly from it may be disallowed). */
+  private endSetPiece(outcome: 'taken' | 'abandoned' | 'late'): void {
+    const sp = this.setPiece as SetPiece;
+    const w = this.world;
+    sp.outcome = outcome;
+    if (outcome === 'taken') {
+      sp.takenStep = this.steps;
+      this.lastEvents.taken = sp.kind;
+    }
+    sp.targets = [];
+    this.clearSetPiece();
+    this.state = 'play';
+    this.wasOut = false;
+    w.ball.outTimer = 0;
+    this.direct = outcome === 'taken' && sp.kind !== 'droppedBall' ? { kind: sp.kind, taker: sp.taker, team: sp.team } : null;
+    this.brains?.resume();
+  }
+
+  /** The countdown ran out with the taker ready: a throw-in goes to the opponents, a goal kick gives them a corner. */
+  private lateRestart(sp: SetPiece): void {
+    const opp = (sp.team === 0 ? 1 : 0) as 0 | 1;
+    this.endSetPiece('late');
+    if (sp.kind === 'throwIn') this.beginSetPiece('throwIn', opp, sp.x, sp.y, 0, sp.cornerSide, 'late');
+    else {
+      const c = cornerFor(opp, sp.side as -1 | 1, sp.cornerSide);
+      this.beginSetPiece('corner', opp, c.x, c.y, c.side, c.cornerSide, 'late');
+    }
+  }
+
+  /** Drops whatever is set up: the lock on the ball, the control lock and the set-up itself. */
+  private clearSetPiece(): void {
+    this.world.clearRestartLock();
+    this.control?.endRestart();
+    this.setPiece = null;
+  }
+
+  /**
+   * No goal directly from a throw-in, and none into the taker's own goal from a goal kick or a corner (Laws 15, 16, 17): while nobody
+   * else has touched the ball, the goal is taken back. Into the opponents' goal from a throw-in: a goal kick for the defenders; into his
+   * own: a corner for the opponents. Returns true when the goal was disallowed (the restart is set up).
+   */
+  private disallowDirectGoal(): boolean {
+    const d = this.direct;
+    if (!d) return false;
+    const side = this.world.ball.inNet;
+    if (side === 0) return false;
+    const attackers = (this.attackDir[0] === side ? 0 : 1) as 0 | 1;
+    const ownGoal = attackers !== d.team;
+    if (!(d.kind === 'throwIn' || ownGoal)) return false;
+    const y = this.world.ball.y;
+    this.world.undoGoal();
+    this.direct = null;
+    const r = ownGoal ? cornerFor(attackers, side, y < 0 ? -1 : 1) : goalKickFor((attackers === 0 ? 1 : 0) as 0 | 1, side, y);
+    this.beginSetPiece(r.kind, r.team, r.x, r.y, r.side, r.cornerSide, 'noDirectGoal');
+    return true;
+  }
+
+  /** The 8-second rule (2026/27): a keeper who has held the ball in his hands in open play for more than 8 seconds concedes a corner. */
+  private watchKeeperHold(): void {
+    if (!this.keepers || this.restarts !== 'laws') return;
+    const w = this.world;
+    for (let t = 0; t < 2; t++) {
+      const gk = w.players[t * PLAYERS_PER_TEAM] as (typeof w.players)[number];
+      const held = gk.keeper.side !== 0 && gk.keeper.holding && w.ball.owner === t * PLAYERS_PER_TEAM ? (this.keeperHold[t] as number) + 1 : 0;
+      this.keeperHold[t] = held;
+      if (held > Math.round(RESTART.keeperHoldSeconds / SIM.dt)) {
+        const opp = (t === 0 ? 1 : 0) as 0 | 1;
+        const c = cornerFor(opp, gk.keeper.side as -1 | 1, w.ball.y < 0 ? -1 : 1);
+        this.beginSetPiece('corner', opp, c.x, c.y, c.side, c.cornerSide, 'keeperHold');
+        return;
+      }
+    }
+  }
+
   /** The formation's position name for a player index (for the screen and the tests). */
   positionOf(index: number): string {
     const team = this.teams[this.teamOf(index)]!;
@@ -348,6 +867,9 @@ export class Match {
       kickoffTeam: this.kickoffTeam,
       rngState: this.rng.state,
       events: { ...this.lastEvents },
+      referee: { fouls: this.refEvents.length, clean: this.cleanChallenges, yellows: this.yellowCards.slice(), reds: this.redCards.slice() },
+      setPiece: this.setPiece ? { kind: this.setPiece.kind, team: this.setPiece.team, taker: this.setPiece.taker, startStep: this.setPiece.startStep, readyStep: this.setPiece.readyStep, goStep: this.setPiece.goStep } : null,
+      setPieces: this.setPieceLog.length,
       world: this.world.snapshot(),
       controlled: this.control ? this.control.snapshot() : [],
     };

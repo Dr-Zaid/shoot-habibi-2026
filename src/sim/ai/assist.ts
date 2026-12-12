@@ -28,7 +28,9 @@ import {
   launchSpeeds,
   longLanding,
   planLong,
+  planThrow,
   rollSpeedAfter,
+  throwLanding,
   rollTime,
   rotate,
   sampleError,
@@ -135,7 +137,9 @@ export function pickReceiver(m: AiMatch, index: number, aim: number): number {
  * What happens to a kick the player at `index` lets go of. `stickX`/`stickY` is his stick at that moment, `power` the power
  * his hold gave. The random numbers come from `rng`, drawn in a fixed order (two for the error).
  */
-export function assistKick(m: AiMatch, index: number, kind: KickKind, stickX: number, stickY: number, power: number, rng: Rng): KickAssist {
+export function assistKick(m: AiMatch, index: number, kindIn: KickKind, stickX: number, stickY: number, power: number, rng: Rng, throwIn = false): KickAssist {
+  // a throw-in's throw: whatever button he used, it is a pass, aimed at the teammate best lined up, with the throw's own flight
+  const kind: KickKind = throwIn ? 'pass' : kindIn;
   const w = m.world;
   const me = w.players[index] as Player;
   const stick = Math.hypot(stickX, stickY);
@@ -151,7 +155,7 @@ export function assistKick(m: AiMatch, index: number, kind: KickKind, stickX: nu
     const r = pickReceiver(m, index, aim);
     if (r >= 0) {
       out.receiver = r;
-      range = planAssisted(m, body, kind, r, power, out);
+      range = throwIn ? planAssistedThrow(body, w.players[r] as Player, power, out) : planAssisted(m, body, kind, r, power, out);
     }
   }
 
@@ -215,6 +219,44 @@ function planAssisted(m: AiMatch, body: Body, kind: KickKind, r: number, power: 
   out.ay = ay;
   out.eta = t;
   return Math.hypot(ax - a.ox, ay - a.oy);
+}
+
+/** Aims a throw-in's throw at teammate `mate` into `out`: the person's hold is kept while the throw would come down near him, else the hold that does. */
+function planAssistedThrow(body: Body, mate: Player, power: number, out: KickAssist): number {
+  const moving = mate.speed > 1.2;
+  const vx = moving ? Math.cos(mate.heading) * mate.speed : 0;
+  const vy = moving ? Math.sin(mate.heading) * mate.speed : 0;
+  const plan = planThrow(body, mate.x, mate.y, vx, vy);
+  if (!plan.feasible) {
+    // too far (or too near) for any throw to come down on him: it goes at him with the power the person gave
+    const a = aimFrom(body, 'pass', mate.x, mate.y);
+    out.dx = a.dx;
+    out.dy = a.dy;
+    out.ax = mate.x;
+    out.ay = mate.y;
+    out.eta = 0;
+    return Math.hypot(mate.x - a.ox, mate.y - a.oy);
+  }
+  const steps = clamp(Math.round(power * HOLD_STEPS.pass), 1, HOLD_STEPS.pass);
+  const land = throwLanding(steps);
+  if (steps >= 2 && Math.abs(land.d - plan.distance) <= ASSIST.longTolerance * plan.distance) {
+    const ax = clamp(mate.x + vx * land.t, -L / 2 - 1, L / 2 + 1);
+    const ay = clamp(mate.y + vy * land.t, -W / 2 - 1, W / 2 + 1);
+    const a = aimFrom(body, 'pass', ax, ay);
+    out.dx = a.dx;
+    out.dy = a.dy;
+    out.ax = ax;
+    out.ay = ay;
+    out.eta = land.t;
+    return Math.hypot(ax - a.ox, ay - a.oy);
+  }
+  out.dx = plan.dx;
+  out.dy = plan.dy;
+  out.power = plan.power;
+  out.ax = plan.ax;
+  out.ay = plan.ay;
+  out.eta = plan.eta;
+  return plan.distance;
 }
 
 function planAssistedLong(body: Body, mate: Player, vx: number, vy: number, power: number, out: KickAssist): number {

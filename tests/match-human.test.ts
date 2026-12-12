@@ -434,17 +434,18 @@ describe('control when the other team has the ball', () => {
     expect(m.controlled(0)).toBe(4);
   });
 
-  it('Pass while the other team has the ball switches to the best placed teammate other than the one he has; the press is used up', () => {
+  // step 1 of Milestone 4: switch player moved to button 3 (PRD section 6); Pass is Press now
+  it('Through while the other team has the ball switches to the best placed teammate other than the one he has; the press is used up', () => {
     const m = defending();
     for (let s = 0; s < 120; s++) m.step([], [NO_INPUT]);
     expect(m.controlled(0)).toBe(6);
     const second = nearestTo(m, -25, 15, 6);
-    m.step([], [stick(0, 0, { pass: true })]);
+    m.step([], [stick(0, 0, { through: true })]);
     expect(m.controlled(0)).toBe(second);
     const sw = m.control!.switches[m.control!.switches.length - 1]!;
     expect(sw).toMatchObject({ reason: 'manual', from: 6, to: second });
     // held down on, it does nothing more: no second switch, no kick
-    for (let s = 0; s < 30; s++) m.step([], [stick(0, 0, { pass: true })]);
+    for (let s = 0; s < 30; s++) m.step([], [stick(0, 0, { through: true })]);
     expect(m.controlled(0)).toBe(second);
     expect(m.world.lastKick.step).toBe(-1);
     // and the automatic switch stays off for two seconds, so the player he chose is not taken away again at once
@@ -452,7 +453,7 @@ describe('control when the other team has the ball', () => {
     expect(m.controlled(0)).toBe(second);
     // pressing again goes on to the next one
     m.step([], [NO_INPUT]);
-    m.step([], [stick(0, 0, { pass: true })]);
+    m.step([], [stick(0, 0, { through: true })]);
     expect(m.controlled(0)).not.toBe(second);
     expect(m.control!.switches.filter((x) => x.reason === 'manual')).toHaveLength(2);
   });
@@ -536,14 +537,15 @@ describe('two humans on opposite teams', () => {
     expect(m.controlled(1)).toBe(b);
   });
 
-  it('each has his own control switching: the away human’s Pass switches his player, the home human’s stays', () => {
+  it('each has his own control switching: the away human’s Through switches his player, the home human’s stays', () => {
     const m = twoHumans();
     // the home side kicked off: for the away human the other team has the ball, so Pass is a switch
     m.step([], [NO_INPUT, NO_INPUT]); // the kick-off taker takes the ball
     expect(m.world.ball.owner).toBe(9);
     const a = m.controlled(0);
     const b = m.controlled(1);
-    m.step([], [NO_INPUT, stick(0, 0, { pass: true })]);
+    // step 1 of Milestone 4: switch player moved to button 3 (PRD section 6)
+    m.step([], [NO_INPUT, stick(0, 0, { through: true })]);
     expect(m.controlled(0)).toBe(a);
     expect(m.controlled(1)).not.toBe(b);
     expect(pos(m, m.controlled(1)).team).toBe(1);

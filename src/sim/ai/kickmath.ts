@@ -304,6 +304,78 @@ function trackAt(tr: Track, dist: number): { z: number; t: number } | null {
   return null;
 }
 
+// ------------------------------------------------------------------ the throw-in's throw (Milestone 4, step 2)
+
+/** Where a throw held `steps` steps (the pass button's hold) first comes down (m along the throw), and when (s after the release): the world's own air rules from head height. */
+const throwLandings = new Map<number, { d: number; t: number }>();
+export function throwLanding(steps: number): { d: number; t: number } {
+  const key = Math.max(1, Math.round(steps));
+  let l = throwLandings.get(key);
+  if (!l) {
+    let h = lerp(K.throwMin, K.throwMax, powerOfSteps('pass', key));
+    let vz = K.throwUp;
+    let z = K.throwReleaseZ;
+    let d = 0;
+    let t = 0;
+    const dt = DT / B.substeps;
+    for (let i = 0; i < 20 * 60 * B.substeps; i++) {
+      vz -= B.gravity * dt;
+      const sp = Math.sqrt(h * h + vz * vz);
+      const f = Math.max(0, 1 - B.airDrag * sp * dt);
+      h *= f;
+      vz *= f;
+      d += h * dt;
+      z += vz * dt;
+      t += dt;
+      if (z < B.radius) break;
+    }
+    l = { d, t };
+    throwLandings.set(key, l);
+  }
+  return l;
+}
+
+/**
+ * A throw (the pass button, in a throw-in) to a teammate at (tx, ty) moving at (tvx, tvy): the hold whose throw first comes down
+ * nearest to him, he led by the time it takes. The plan's kind is the button ('pass'); `speed` is the throw's horizontal speed.
+ */
+export function planThrow(p: Body, tx: number, ty: number, tvx: number, tvy: number): KickPlan {
+  const plan = blank('pass');
+  let ax = tx;
+  let ay = ty;
+  let a = aimFrom(p, 'pass', ax, ay);
+  let best = { steps: 2, d: 0, t: 0 };
+  for (let i = 0; i < 3; i++) {
+    const want = Math.hypot(ax - a.ox, ay - a.oy);
+    let bestErr = Infinity;
+    for (let n = 2; n <= HOLD_STEPS.pass; n++) {
+      const l = throwLanding(n);
+      const err = Math.abs(l.d - want);
+      if (err < bestErr) {
+        bestErr = err;
+        best = { steps: n, d: l.d, t: l.t };
+      }
+    }
+    ax = clamp(tx + tvx * best.t, -LIM_X, LIM_X);
+    ay = clamp(ty + tvy * best.t, -LIM_Y, LIM_Y);
+    a = aimFrom(p, 'pass', ax, ay);
+  }
+  const want = Math.hypot(ax - a.ox, ay - a.oy);
+  plan.steps = best.steps;
+  plan.power = powerOfSteps('pass', best.steps);
+  plan.speed = lerp(K.throwMin, K.throwMax, plan.power);
+  plan.ox = a.ox;
+  plan.oy = a.oy;
+  plan.dx = a.dx;
+  plan.dy = a.dy;
+  plan.distance = want;
+  plan.ax = ax;
+  plan.ay = ay;
+  plan.eta = best.t;
+  plan.feasible = Math.abs(best.d - want) < 1.5 && want >= 3;
+  return plan;
+}
+
 /** Where a lofted ball launched at this hold lands first (m along the kick), and when (s). */
 export function longLanding(steps: number): { d: number; t: number } {
   const tr = trackOf('long', steps);
