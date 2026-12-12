@@ -1,0 +1,250 @@
+/**
+ * Plays one whole computer-against-computer match and measures it (Milestone 3, step 5). Used by `tools/balance.mjs`
+ * (200 matches, run as `npm run balance`) and by `tests/match-fast.test.ts` (5 short matches in `verify`). It only reads the
+ * match and the world (who kicked, who owns the ball), so the counts are what a viewer would see. No browser.
+ */
+import { AWAY_TEST, HOME_TEST } from '../src/data/teams';
+import { flight } from '../src/sim/ai/kickmath';
+import { SIM } from '../src/sim/config';
+import { Match, type MatchOptions } from '../src/sim/match';
+
+/** Re-exported so `tools/balance.mjs --tune` can override a tuning value in the same bundle the matches run in. */
+export { AI } from '../src/sim/ai/tuning';
+
+const SPS = Math.round(1 / SIM.dt);
+
+/** The researched team-shape ranges (research section 10.6) and the tolerance step 2 used (m). */
+export const SHAPE_RANGE = {
+  in: { length: [37, 39], width: [44, 52] },
+  out: { length: [35, 39], width: [39, 43] },
+} as const;
+export const SHAPE_TOLERANCE = 5;
+
+const within = (v: number, r: readonly number[], tol: number) => v >= (r[0] as number) - tol && v <= (r[1] as number) + tol;
+
+export interface PhaseShape {
+  samples: number;
+  lengthOk: number;
+  widthOk: number;
+  bothOk: number;
+}
+
+export interface BalanceReport {
+  seed: number;
+  /** Non-empty when the match threw: the message and where. The rest is then partial. */
+  crash: string;
+  steps: number;
+  finished: boolean;
+  score: [number, number];
+  goals: number;
+  shots: number;
+  onTarget: number;
+  /** Kicks that were passes to a teammate (clearances left out), how many arrived, and how many of them were lofted. */
+  passes: number;
+  passesDone: number;
+  lofted: number;
+  loftedDone: number;
+  clearances: number;
+  /** Seconds of live play each team had the ball (the team of the last player to own it), added up: the base for passes per minute of possession. */
+  possessionSeconds: number;
+  /** The number of possession spells and their total length (s). */
+  spells: number;
+  spellSeconds: number;
+  /** Real seconds in which the ball was dead: out of play, or in the net waiting for the kick-off. */
+  deadSeconds: number;
+  /** The longest time (s) the ball stayed within 3 m of one place in live play with no restart (a stuck state if over 10 s). */
+  longestStuck: number;
+  /** The longest time (s) the ball lay loose at rest in live play. */
+  longestLoose: number;
+  /** Fouls: none are called yet (Milestone 4). */
+  fouls: number;
+  shapeIn: PhaseShape;
+  shapeOut: PhaseShape;
+  /** What the carriers chose, both teams added up. */
+  chosen: Record<string, number>;
+}
+
+const blankShape = (): PhaseShape => ({ samples: 0, lengthOk: 0, widthOk: 0, bothOk: 0 });
+
+/** Whether the shot that has just left a foot is heading between the posts and under the bar (its straight path, with the ball's real flight). */
+function shotOnTarget(m: Match, team: number): boolean {
+  const b = m.world.ball;
+  const goalX = (SIM.pitch.length / 2) * (m.attackDir[team] as number);
+  const h = Math.hypot(b.vx, b.vy);
+  if (h < 1e-6 || Math.sign(b.vx) !== Math.sign(goalX)) return false;
+  const dLine = (Math.abs(goalX - b.x) * h) / Math.abs(b.vx);
+  let z = -1;
+  flight(h, b.vz, 4, (_t, d, zz) => {
+    if (d >= dLine) {
+      z = zz;
+      return true;
+    }
+    return false;
+  });
+  const yCross = b.y + (b.vy / b.vx) * (goalX - b.x);
+  return z >= 0 && z < SIM.goal.height && Math.abs(yCross) < SIM.goal.width / 2;
+}
+
+/** Plays one match to full time with the full game (the default) and measures it. A crash is caught and reported, not thrown. */
+export function playBalanced(seed: number, opts: Partial<MatchOptions> = {}): BalanceReport {
+  const r: BalanceReport = {
+    seed,
+    crash: '',
+    steps: 0,
+    finished: false,
+    score: [0, 0],
+    goals: 0,
+    shots: 0,
+    onTarget: 0,
+    passes: 0,
+    passesDone: 0,
+    lofted: 0,
+    loftedDone: 0,
+    clearances: 0,
+    possessionSeconds: 0,
+    spells: 0,
+    spellSeconds: 0,
+    deadSeconds: 0,
+    longestStuck: 0,
+    longestLoose: 0,
+    fouls: 0,
+    shapeIn: blankShape(),
+    shapeOut: blankShape(),
+    chosen: {},
+  };
+  let m: Match | null = null;
+  try {
+    m = new Match(HOME_TEST, AWAY_TEST, { seed, ...opts });
+    const w = m.world;
+    const brains = m.brains;
+    let lastKickStep = -1;
+    let pending: { team: number; from: number; long: boolean } | null = null;
+    const clearFlag = [-1, -1]; // step at which a team chose a clearance, until its next kick
+    const prevClear = [0, 0];
+    let possTeam: number = m.kickoffTeam;
+    let spellStart = 0;
+    let anchorX = 0;
+    let anchorY = 0;
+    let anchorStep = 0;
+    let looseRun = 0;
+
+    const endSpell = (step: number) => {
+      if (step > spellStart) {
+        r.spells++;
+        r.spellSeconds += (step - spellStart) / SPS;
+      }
+      spellStart = step;
+    };
+
+    while (!m.finished) {
+      m.step();
+      const step = m.steps;
+      const ev = m.lastEvents;
+
+      // clearances: a team choosing one marks its next kick
+      if (brains) {
+        for (let t = 0; t < 2; t++) {
+          const c = brains.teams[t]!.chosen.clear ?? 0;
+          if (c > prevClear[t]!) clearFlag[t] = step;
+          prevClear[t] = c;
+        }
+      }
+
+      // a kick released on this step
+      const k = w.lastKick;
+      if (k.step !== lastKickStep && k.step === w.steps - 1) {
+        lastKickStep = k.step;
+        const team = k.player < 11 ? 0 : 1;
+        if (pending) pending = null; // the earlier pass never reached anybody before this kick
+        if (k.kind === 'shoot') {
+          r.shots++;
+          if (shotOnTarget(m, team)) r.onTarget++;
+        } else if (clearFlag[team]! >= 0 && step - clearFlag[team]! < 6 * SPS) {
+          clearFlag[team] = -1;
+          r.clearances++;
+        } else {
+          r.passes++;
+          if (k.kind === 'long') r.lofted++;
+          pending = { team, from: k.player, long: k.kind === 'long' };
+        }
+      }
+
+      // a pass arrives when a teammate owns the ball
+      const owner = w.ball.owner;
+      if (owner >= 0) {
+        const ot = owner < 11 ? 0 : 1;
+        if (pending && owner !== pending.from) {
+          if (ot === pending.team) {
+            r.passesDone++;
+            if (pending.long) r.loftedDone++;
+          }
+          pending = null;
+        } else if (pending && owner === pending.from && w.steps - lastKickStep > 20) pending = null;
+        if (ot !== possTeam) {
+          endSpell(step);
+          possTeam = ot;
+        }
+      }
+      if (ev.goal >= 0) {
+        r.goals++;
+        endSpell(step);
+      }
+      if (ev.restart) endSpell(step);
+
+      // dead-ball time and possession time
+      const live = m.state === 'play' && w.ball.outTimer <= 0;
+      if (!live) r.deadSeconds += SIM.dt;
+      else r.possessionSeconds += SIM.dt;
+
+      // a stuck state: the ball stays within 3 m of one place in live play, with no restart or goal
+      if (!live || ev.restart || ev.goal >= 0 || Math.hypot(w.ball.x - anchorX, w.ball.y - anchorY) > 3) {
+        anchorX = w.ball.x;
+        anchorY = w.ball.y;
+        anchorStep = step;
+      } else r.longestStuck = Math.max(r.longestStuck, (step - anchorStep) / SPS);
+      const speed = Math.hypot(w.ball.vx, w.ball.vy);
+      if (live && owner < 0 && speed < 0.5) {
+        looseRun++;
+        r.longestLoose = Math.max(r.longestLoose, looseRun / SPS);
+      } else looseRun = 0;
+
+      // one team-shape sample a second, as in step 2: the ten outfield players of each team
+      if (step % SPS === 0 && m.state === 'play' && owner >= 0) {
+        const holder = w.players[owner]!.team;
+        for (let team = 0; team < 2; team++) {
+          let umin = Infinity;
+          let umax = -Infinity;
+          let vmin = Infinity;
+          let vmax = -Infinity;
+          for (let s = 1; s < 11; s++) {
+            const p = w.players[team * 11 + s]!;
+            const u = p.x * (m.attackDir[team] as number);
+            umin = Math.min(umin, u);
+            umax = Math.max(umax, u);
+            vmin = Math.min(vmin, p.y);
+            vmax = Math.max(vmax, p.y);
+          }
+          const phase = holder === team ? 'in' : 'out';
+          const bucket = phase === 'in' ? r.shapeIn : r.shapeOut;
+          const rg = SHAPE_RANGE[phase];
+          const lo = within(umax - umin, rg.length, SHAPE_TOLERANCE);
+          const wo = within(vmax - vmin, rg.width, SHAPE_TOLERANCE);
+          bucket.samples++;
+          if (lo) bucket.lengthOk++;
+          if (wo) bucket.widthOk++;
+          if (lo && wo) bucket.bothOk++;
+        }
+      }
+    }
+    endSpell(m.steps);
+    if (brains) for (const t of brains.teams) for (const [key, n] of Object.entries(t.chosen)) r.chosen[key] = (r.chosen[key] ?? 0) + n;
+  } catch (e) {
+    r.crash = e instanceof Error ? `${e.message} @ ${(e.stack ?? '').split('\n')[1]?.trim() ?? ''}` : String(e);
+  }
+  if (m) {
+    r.steps = m.steps;
+    r.finished = m.finished;
+    r.score = [m.score[0], m.score[1]];
+  }
+  return r;
+}

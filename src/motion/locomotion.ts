@@ -28,6 +28,14 @@
  *   foot's striking point is driven along a curve that meets the ball's centre on the simulation's contact step, the
  *   pelvis turns into the kick and the arms go out. After contact at a run the gait takes the plant foot back and the
  *   kicking foot lands when the gait clock says; standing, both feet settle. A cancelled kick swings on in the air.
+ * - In a match (Milestone 3; the movement guard, tests/motion/match-guard.test.ts, runs whole matches): the simulation moves
+ *   players in jolts the scripted traces never had (a collision cuts the speed in one step, a computer player turns 13
+ *   degrees in a step and back on the next, a kick starts mid-turn and the simulation turns him away straight after it).
+ *   So the gait's shape is built from eased numbers (its clock stays the simulation's), the pelvis turns at most `rootStep` a
+ *   step, a foot in the air is carried round with a quick turn, turns at most `footYawStep` a step and stays within reach,
+ *   the kick's knee, landing and exit are continuous, and a planted foot that cannot be reached lifts. Last, a leg off the
+ *   ground (and the pelvis over a planted leg) turns no faster than `freeLegStep`; the feet are then where they are drawn.
+ *   None of this changes the Milestone 2 traces beyond small amounts inside their bars.
  */
 import {
   DEG,
@@ -35,6 +43,7 @@ import {
   quatConjugate,
   quatFromAxisAngle,
   quatFromYawPitchRoll,
+  quatAngleBetween,
   quatMul,
   quatSetIdentity,
   quatSqrt,
@@ -170,6 +179,8 @@ export const LOCO = {
   fadeSpeed: 0.8,
   /** Time constant of the acceleration and turn-rate estimates (s). */
   historyTime: CLOCK.historyTime,
+  /** Time constant (s) of the speed and quick-step shares the gait's shape (not its clock) is built from. Milestone 3. */
+  shapeTime: 0.08,
 
   // ---- step 3: lean, start, stop, turn
   gravity: 9.81,
@@ -202,6 +213,42 @@ export const LOCO = {
   footTurnLead: 0.5,
   /** A planted foot twisted this far from where he faces lifts early. */
   maxTwist: 50 * DEG,
+  /** Milestone 3: the pelvis turns at most this much a step (rad); the bar for every joint is 25 degrees. */
+  rootStep: 20 * DEG,
+  /** Milestone 3: a knee's pointing direction, where it is not simply its foot's, turns at most this much a step (rad). */
+  poleStep: 16 * DEG,
+  /** Milestone 3: the kicking knee points at most this far from where the pelvis faces (rad). */
+  poleMaxOff: 80 * DEG,
+  /** Milestone 3: a kicking foot due to land further than this from its landing spot (m) is put down where it is. */
+  landSnap: 0.08,
+  /** Milestone 3: the follow-through goes at most this far from where he runs (rad). */
+  followMaxOff: 100 * DEG,
+  /** Milestone 3: a foot in the air is carried round with his turn when he turns more than `carryFrom` a step, fully from `carryFull`. */
+  carryFrom: 4 * DEG,
+  carryFull: 12 * DEG,
+  /**
+   * Milestone 3: a leg whose foot is off the ground turns (hip, knee or ankle) at most this much a step (rad), the bar's
+   * 25 degrees less a hair: above every turn the Milestone 2 traces make (24.9 at most), so it never acts on them.
+   */
+  freeLegStep: 24.95 * DEG,
+  /** Milestone 3: a foot in the air lowers the pelvis at most this much a step (m at 1.80 m; a planted leg's limit is not bound). */
+  swingFall: 0.03,
+  /** Milestone 3: the neck and the head each turn at most this much a step (rad). */
+  headStep: 20 * DEG,
+  /** Milestone 3: the chest's turn towards the look changes at most this much a step (rad). */
+  chestStep: 4 * DEG,
+  /** Milestone 3: a foot in the air turns at most this much a step (rad). */
+  footYawStep: 16 * DEG,
+  /**
+   * Milestone 3: a foot in the air is kept inside this share of the leg's length from its hip (the free leg never locks
+   * straight with the knee snapping back as the foot comes in reach): eased from `swingReachSoft`, never past
+   * `swingReachMax` mid-swing.
+   */
+  swingReachSoft: 0.92,
+  swingReachMax: 0.985,
+  /** ... eased in over this share of the swing after lift-off, and out over this share before the landing. */
+  swingReachIn: 0.25,
+  swingReachOut: 0.2,
 
   // ---- standing
   /** A standing foot further than this from its spot (m) takes a settling step. */
@@ -331,6 +378,36 @@ function nlerpQuat(out: Float64Array, oo: number, a: Float64Array, ao: number, b
   out[oo + 3] = out[oo + 3]! / n;
 }
 
+/** out = the rotation a turned towards b by the share t of the angle between them (spherical, the shorter way). out may be a or b. */
+function nlerpTurn(out: Float64Array, oo: number, a: Float64Array, ao: number, b: Float64Array, bo: number, t: number): void {
+  let dot = a[ao]! * b[bo]! + a[ao + 1]! * b[bo + 1]! + a[ao + 2]! * b[bo + 2]! + a[ao + 3]! * b[bo + 3]!;
+  const sign = dot < 0 ? -1 : 1;
+  dot = Math.min(1, Math.abs(dot));
+  const half = Math.acos(dot);
+  const sinHalf = Math.sin(half);
+  let ka = 1 - t;
+  let kb = t * sign;
+  if (sinHalf > 1e-9) {
+    ka = Math.sin((1 - t) * half) / sinHalf;
+    kb = (Math.sin(t * half) / sinHalf) * sign;
+  }
+  const x = ka * a[ao]! + kb * b[bo]!;
+  const y = ka * a[ao + 1]! + kb * b[bo + 1]!;
+  const z = ka * a[ao + 2]! + kb * b[bo + 2]!;
+  const w = ka * a[ao + 3]! + kb * b[bo + 3]!;
+  const n = Math.hypot(x, y, z, w) || 1;
+  out[oo] = x / n;
+  out[oo + 1] = y / n;
+  out[oo + 2] = z / n;
+  out[oo + 3] = w / n;
+}
+
+/** Turns q (in place) towards it from `from`, so it is at most `max` (rad) from `from`: the shorter way, at an even rate. */
+function turnAtMost(q: Float64Array, from: Float64Array, max: number): void {
+  const angle = quatAngleBetween(from, 0, q, 0);
+  if (angle > max) nlerpTurn(q, 0, from, 0, q, 0, max / angle);
+}
+
 /** Yaw, pitch and roll of q = Rz(yaw) Ry(pitch) Rx(roll) (the order quatFromYawPitchRoll builds), into out[oo..oo+2]. */
 function yprFromQuat(q: Float64Array, qo: number, out: Float64Array, oo: number): void {
   const x = q[qo]!, y = q[qo + 1]!, z = q[qo + 2]!, w = q[qo + 3]!;
@@ -427,6 +504,51 @@ export class Locomotion {
   private haveArm = false;
   private leanFv = 0;
   private leanLv = 0;
+  /** The eased speed and quick-step shares the gait's shape is built from (see `shapeTime`). */
+  private shapeV = 0;
+  private shapeAccel = 0;
+  private shapeBrake = 0;
+  private shapeTurn = 0;
+  private shapeAccelV = 0;
+  private haveShape = false;
+  /** The pelvis's turn as last drawn (for the turn limit `rootStep`). */
+  private readonly prevRootRot = new Float64Array(4);
+  private havePrevRoot = false;
+  /** How far the heading turned on this step (rad). */
+  private dHeading = 0;
+  /** The head's turn from the chest (neck and head together), as last drawn. */
+  private readonly headRel = new Float64Array(4);
+  private haveHead = false;
+  /** The chest's turn towards the look, as last drawn (rad). */
+  private chestYawNow = 0;
+  private haveChest = false;
+  /** Scratch for a leg's hip, knee and ankle locals; the pelvis's turn as last drawn; scratch angles. */
+  private readonly legQ = new Float64Array(12);
+  private readonly lastRootRot = new Float64Array(4);
+  private readonly lfQ0 = new Float64Array(4);
+  private readonly lfQ1 = new Float64Array(4);
+  private readonly lfP = new Float64Array(3);
+  /** Where each knee points (yaw, rad), and whether it is held away from its foot's direction after a limited step. */
+  private readonly poleYaw = new Float64Array(2);
+  private readonly poleHeld = new Uint8Array(2);
+  private readonly lpPos = new Float64Array(3);
+  private readonly lpRot = new Float64Array(4);
+  /** The walk-to-run blend when each planted foot came down. */
+  private readonly plantW = new Float64Array(2);
+  /** Each foot's pitch as last drawn. */
+  private readonly lastPitch = new Float64Array(2);
+  /** How many times the pelvis was held back for its planted legs (see `limitPelvis`): reported by the movement guard. */
+  pelvisLimited = 0;
+  /** How many times the pelvis came down for a planted leg to reach its foot after the limits above (`reachPlanted`). */
+  reachDrops = 0;
+  /** A pose has been drawn since the reset (the free-leg limit compares against it). */
+  private legReady = false;
+  /** The foot came down on this step. */
+  private readonly landedNow = new Uint8Array(2);
+  /** The kicking leg was turned only part of the way on this step (`freeLegStep`). */
+  private readonly kickLimited = new Uint8Array(2);
+  /** How many times a free leg's turn was limited (`freeLegStep`) since the solver was made: reported by the movement guard. */
+  freeLegLimited = 0;
   /** Offset of the pelvis from the sim position (x, y): over the feet while standing, 0 while moving. */
   private offX = 0;
   private offY = 0;
@@ -499,6 +621,8 @@ export class Locomotion {
   /** Per-foot landing spot relative to the body this step: ahead (along heading) and to his left (m). */
   private readonly landAhead = new Float64Array(2);
   private readonly landLeft = new Float64Array(2);
+  /** How far each swinging foot is pulled to the ball this step (the dribble touch), 0..1. */
+  private readonly touchBw = new Float64Array(2);
 
   // ---- the kick (step 4)
   /** 0 none, 1 the backswing while the button is held (standing), 2 the swing to contact, 3 follow-through and landing. */
@@ -558,6 +682,10 @@ export class Locomotion {
   private kTwist0 = 0;
   private kPole0 = 0;
   private kPoleFrom = 0;
+  /** The kicking knee's direction as last drawn, from where the pelvis faces (rad). */
+  private kPoleRel = 0;
+  /** The side of the pelvis the kicking knee points to (+1 his left, -1 his right). */
+  private kPoleSide = 1;
   /** Follow-through: the step at its top, the step the foot lands, and where and how it lands. */
   private kTop = -1;
   private kLand = -1;
@@ -696,6 +824,14 @@ export class Locomotion {
     this.leanLeft = 0;
     this.leanFv = 0;
     this.leanLv = 0;
+    this.haveShape = false;
+    this.havePrevRoot = false;
+    this.dHeading = 0;
+    this.legReady = false;
+    this.haveChest = false;
+    this.haveHead = false;
+    this.poleHeld[0] = 0;
+    this.poleHeld[1] = 0;
     this.offX = 0;
     this.offY = 0;
     this.lookYaw = 0;
@@ -756,6 +892,7 @@ export class Locomotion {
     const ease = 1 - Math.exp(-dt / LOCO.historyTime);
     this.accel += ((speed - this.pSpeed) / dt - this.accel) * ease;
     this.turnRate += (wrapPi(heading - this.pHeading) / dt - this.turnRate) * ease;
+    this.dHeading = wrapPi(heading - this.pHeading);
     this.px = x;
     this.py = y;
     this.pHeading = heading;
@@ -939,6 +1076,7 @@ export class Locomotion {
         if (s >= 1) {
           this.settling[f] = 0;
           this.contact[f] = 1;
+          this.landedNow[f] = 1;
           this.ankle[o] = this.v3[0]!;
           this.ankle[o + 1] = this.v3[1]!;
           this.footYaw[f] = targetYaw;
@@ -959,6 +1097,8 @@ export class Locomotion {
   private resumeGait(x: number, y: number, ch: number, sh: number, duty: number, stride: number): void {
     let air = -1;
     for (let f = 0; f < 2; f++) if (!this.contact[f]) air = f;
+    // (Milestone 3: both in the air, the higher one goes on and the lower one is put down)
+    if (!this.contact[0] && !this.contact[1]) air = this.ankle[2]! > this.ankle[5]! ? 0 : 1;
     let lift: number;
     if (air >= 0) lift = air;
     else {
@@ -967,9 +1107,11 @@ export class Locomotion {
       const a1 = (this.ankle[3]! - x) * ch + (this.ankle[4]! - y) * sh;
       lift = a1 < a0 - 0.02 * this.k ? 1 : 0;
     }
-    // dribbling: the simulation's clock starts with the foot that is not his strong foot lifting first
+    // dribbling: the simulation's clock starts with the foot that is not his strong foot lifting first (unless a foot is
+    // still in the air from a stop: that one goes on, as putting it down where it is in the air would drop it to the
+    // grass in one step; the clock then catches the simulation's up over the next steps)
     const dv = this.dView;
-    if (dv && dv.lock && this.kickMode === 0) lift = 1 - dv.strongFoot;
+    if (dv && dv.lock && this.kickMode === 0 && air < 0) lift = 1 - dv.strongFoot;
     const liftPh = 0.5 + duty / 2;
     this.phase = frac(liftPh - 0.5 * lift);
     for (let f = 0; f < 2; f++) {
@@ -978,6 +1120,7 @@ export class Locomotion {
       else if (!this.contact[f]) {
         // (both were in the air: put this one down where it is)
         this.contact[f] = 1;
+        this.landedNow[f] = 1;
         this.settling[f] = 0;
         this.plantAnkleLock(f);
       }
@@ -990,19 +1133,45 @@ export class Locomotion {
     const dt = L.dt;
     const moving = dist > 1e-9;
     const standingNow = !moving && v < 1e-6;
+    this.landedNow[0] = 0;
+    this.landedNow[1] = 0;
     // speeding up hard: quick short steps, the run style from the first step (exactly 0 at a steady speed)
     const accelShare = standingNow ? 0 : smooth((this.accel - L.accelFrom) / (L.accelFull - L.accelFrom));
     // braking hard or turning sharply: the same quick, short steps (players chop their steps to stop and to turn)
     const brakeShare = standingNow ? 0 : smooth((-this.accel - L.accelFrom) / (L.accelFull - L.accelFrom));
     const turnShare = standingNow ? 0 : smooth((Math.abs(this.turnRate) - L.plantFrom) / (L.plantTo - L.plantFrom));
     const quick = Math.max(accelShare, brakeShare, turnShare);
-    const rate = lerp(stepRate(v), startStepRate(v), quick);
-    const len = rate > 1e-9 ? Math.max(GAIT.minStepLength, v / rate) : GAIT.minStepLength;
-    const duty = lerp(dutyFactor(v), startDutyFactor(v), accelShare) * (1 + (this.dutyK - 1) * gaitBlend(v));
-    const w = Math.max(gaitBlend(v), accelShare, turnShare);
-    const fade = clamp(v / L.fadeSpeed, 0, 1);
-    const sprint = clamp((v - 4.5) / 4, 0, 1);
-    const sprintW = smooth((v - L.sprintFrom) / (L.sprintTo - L.sprintFrom));
+    // The clock's stride: exactly the simulation's (src/motion/gait.ts quickStepLength), so the two clocks agree.
+    const rateClock = lerp(stepRate(v), startStepRate(v), quick);
+    const strideClock = 2 * (rateClock > 1e-9 ? Math.max(GAIT.minStepLength, v / rateClock) : GAIT.minStepLength);
+    // The shape of the gait (stride, ground time, walk-to-run blend, lift, lean of the swing) follows the same numbers,
+    // eased (`shapeTime`): in a match the speed and the turn come in jolts (a collision cuts the speed in one step, a
+    // computer player re-aims every few steps), and a shape rebuilt from scratch each step would throw a foot in the
+    // air back and forth. At a steady speed the eased numbers are the plain ones.
+    if (!this.haveShape) {
+      this.shapeV = v;
+      this.shapeAccel = accelShare;
+      this.shapeBrake = brakeShare;
+      this.shapeTurn = turnShare;
+      this.shapeAccelV = this.accel;
+      this.haveShape = true;
+    } else {
+      const se = 1 - Math.exp(-dt / L.shapeTime);
+      this.shapeV += (v - this.shapeV) * se;
+      this.shapeAccel += (accelShare - this.shapeAccel) * se;
+      this.shapeBrake += (brakeShare - this.shapeBrake) * se;
+      this.shapeTurn += (turnShare - this.shapeTurn) * se;
+      this.shapeAccelV += ((standingNow ? 0 : this.accel) - this.shapeAccelV) * se;
+    }
+    const vs = this.shapeV;
+    const quickS = Math.max(this.shapeAccel, this.shapeBrake, this.shapeTurn);
+    const rate = lerp(stepRate(vs), startStepRate(vs), quickS);
+    const len = rate > 1e-9 ? Math.max(GAIT.minStepLength, vs / rate) : GAIT.minStepLength;
+    const duty = lerp(dutyFactor(vs), startDutyFactor(vs), this.shapeAccel) * (1 + (this.dutyK - 1) * gaitBlend(vs));
+    const w = Math.max(gaitBlend(vs), this.shapeAccel, this.shapeTurn);
+    const fade = clamp(vs / L.fadeSpeed, 0, 1);
+    const sprint = clamp((vs - 4.5) / 4, 0, 1);
+    const sprintW = smooth((vs - L.sprintFrom) / (L.sprintTo - L.sprintFrom));
     this.speed = v;
     this.stepLen = len;
     this.duty = duty;
@@ -1037,16 +1206,16 @@ export class Locomotion {
     const hipH =
       this.rest * (lerp(L.pelvisWalk, L.pelvisJog, w) - (L.pelvisJog - L.pelvisSprint) * sprint) * Math.cos(Math.hypot(this.leanForward, this.leanLeft));
     let offAhead = -hipH * Math.tan(this.leanForward);
-    if (offAhead > 0 && this.accel < -1) {
+    if (offAhead > 0 && this.shapeAccelV < -1) {
       // braking: never land further past the point where he will stop than a little
-      const stopDist = (v * v) / (2 * -this.accel);
+      const stopDist = (vs * vs) / (2 * -this.shapeAccelV);
       offAhead = Math.min(offAhead, Math.max(0, stopDist + L.stopMargin * k - land));
     }
     // running: the lean moves the stance, but the stance must stay within the leg's reach at both ends (the pelvis's
     // planned height, the foot on its toe at lift-off), or the pelvis would have to drop suddenly as a foot lifts
     if (w > 0 && !standingNow) {
       const legLen = this.thigh + this.shank;
-      const sprint0 = clamp((v - 4.5) / 4, 0, 1);
+      const sprint0 = clamp((vs - 4.5) / 4, 0, 1);
       const hip = this.rest * (lerp(L.pelvisWalk, L.pelvisJog, w) - (L.pelvisJog - L.pelvisSprint) * sprint0);
       const rl = lerp(L.reachStance, L.reachLandRun, w) * legLen;
       const rb = lerp(L.reachStance, L.reachLiftRun, w) * legLen;
@@ -1071,10 +1240,32 @@ export class Locomotion {
       if (f === outside) this.landLeft[f] = this.landLeft[f]! - Math.sign(this.turnRate) * L.plantWide * k * plant;
     }
     // a landing foot is turned into the turn it will make while down
-    const stanceTime = v > 0.1 ? (duty * stride) / v : 0;
+    const stanceTime = vs > 0.1 ? (duty * stride) / vs : 0;
     const yawLead = clamp(this.turnRate * stanceTime * L.footTurnLead, -25 * DEG, 25 * DEG);
 
     const pose = this.pose;
+    // ---- a foot in the air turns with him (Milestone 3): when he turns, the free leg is carried round with his body,
+    // from where it left the ground, instead of staying behind in the world and twisting the hip by the whole turn. In a
+    // match the simulation turns him up to 13 degrees a step. Only quick turns (`carryFrom` to `carryFull` a step): a
+    // gentle curve keeps the swing as it was.
+    const carry = smooth((Math.abs(this.dHeading) - L.carryFrom) / (L.carryFull - L.carryFrom)) * this.dHeading;
+    if (carry !== 0 && this.kickMode === 0) {
+      const cd = Math.cos(carry);
+      const sd = Math.sin(carry);
+      for (let f = 0; f < 2; f++) {
+        if (this.contact[f]) continue;
+        const o = f * 3;
+        const rx = this.liftPos[o]! - x;
+        const ry = this.liftPos[o + 1]! - y;
+        this.liftPos[o] = x + cd * rx - sd * ry;
+        this.liftPos[o + 1] = y + sd * rx + cd * ry;
+        const lx = this.liftRel[f * 2]!;
+        const ly = this.liftRel[f * 2 + 1]!;
+        this.liftRel[f * 2] = cd * lx - sd * ly;
+        this.liftRel[f * 2 + 1] = sd * lx + cd * ly;
+        this.liftYaw[f] = this.liftYaw[f]! + carry;
+      }
+    }
     // ---- the kick (step 4): it takes over the feet and the pelvis from the press (standing) or the release
     this.updateKickMode(v, standingNow);
     // ---- celebrations (step 6): start a waiting one, step the jump's phases, ease an overlay out
@@ -1088,10 +1279,10 @@ export class Locomotion {
       // the jump owns the feet and the pelvis (jumpBody, below); the gait clock keeps running for the arms' sake
       this.standing = true;
       this.standTime += dt;
-      if (moving) this.phase = frac(this.phase + dist / stride);
+      if (moving) this.phase = frac(this.phase + dist / strideClock);
     } else if (this.kickMode !== 0 && gaitMask === 0) {
       // the gait clock keeps running under the kick (the arms' swing reads it); the kick owns the feet
-      if (moving) this.phase = frac(this.phase + dist / stride);
+      if (moving) this.phase = frac(this.phase + dist / strideClock);
     } else if (standingNow && this.kickMode === 0) {
       this.standing = true;
       this.standTime += dt;
@@ -1108,7 +1299,7 @@ export class Locomotion {
       // instead of hanging out in front of him)
       const quickClock = this.kGaitP ? this.afterClock(v) : 1;
       if (moving) {
-        const adv = quickClock * Math.max(dist / stride, (brakeShare * L.brakeStepRate * dt) / 2);
+        const adv = quickClock * Math.max(dist / strideClock, (brakeShare * L.brakeStepRate * dt) / 2);
         // dribbling: this clock follows the simulation's, by at most half a step's gain extra a step, never backwards
         let catchUp = 0;
         const dv = this.dView;
@@ -1132,17 +1323,19 @@ export class Locomotion {
         if (this.contact[f]) {
           if (moving && !wrapped && ph >= duty) {
             // toe-off: the foot leaves from its full push-off (heel up round the ball), not from the last step's pose
-            this.placePlanted(f, this.stancePitch(1, w, fade));
-            this.liftOff(f, ph, duty, x, y, ch, sh, stride, offDesign);
+            this.placePlanted(f, this.stancePitch(1, this.heelFirst[f] ? w : Math.max(w, this.plantW[f]!), fade));
+            this.liftOff(f, ph, duty, x, y, ch, sh, strideClock, offDesign);
           }
         } else if (wrapped) {
           // touch-down: lock where the pelvis was at the exact moment of landing (ph past it), plus the landing offset
-          const ahead = this.landAhead[f]! - ph * stride;
+          const ahead = this.landAhead[f]! - ph * strideClock;
           const lat = this.landLeft[f]!;
           this.contact[f] = 1;
+          this.landedNow[f] = 1;
           this.ankle[f * 3] = x + ch * ahead - sh * lat;
           this.ankle[f * 3 + 1] = y + sh * ahead + ch * lat;
-          this.footYaw[f] = heading + sideOf(f) * L.toeOut + yawLead;
+          const yawWas = this.footYaw[f]! + this.dHeading;
+          this.footYaw[f] = yawWas + clamp(wrapPi(heading + sideOf(f) * L.toeOut + yawLead - yawWas), -L.footYawStep, L.footYawStep);
           // the pitch it has on this first planted step (the landing was a moment ago), so the locked point and the
           // heel-rise cap are measured from where the foot is first seen down
           this.footPitch[f] = this.stancePitch(clamp(ph / Math.max(duty, 1e-6), 0, 1), w, fade);
@@ -1152,6 +1345,7 @@ export class Locomotion {
             this.heelUp[f] = 0;
             this.lockBall(f);
           }
+          this.plantW[f] = w;
         }
       }
       // planted feet: pitch, and the ankle placed from the locked point
@@ -1160,7 +1354,10 @@ export class Locomotion {
         const u = clamp(this.footPhase[f]! / Math.max(duty, 1e-6), 0, 1);
         if (!this.ballLocked[f] && this.heelFirst[f] && u >= 0.5) this.lockBall(f);
         if (u >= (this.heelFirst[f] ? 0.5 : L.heelOffRun)) this.heelUp[f] = 1;
-        this.placePlanted(f, this.stancePitch(u, w, fade));
+        // (Milestone 3: a foot that came down on the ball of the foot keeps a running foot's roll through its stance even if
+        // he slows to a walk meanwhile, as when the simulation stops him dead: rolling it back towards a walking heel strike
+        // round the locked ball would slide the ankle)
+        this.placePlanted(f, this.stancePitch(u, this.heelFirst[f] ? w : Math.max(w, this.plantW[f]!), fade));
       }
       // a planted foot twisted too far from where he now faces lifts early
       for (let f = 0; f < 2; f++) {
@@ -1186,7 +1383,7 @@ export class Locomotion {
 
     this.gaitYaw = heading + turnOsc;
     const kicking = this.kickMode !== 0;
-    if (kicking) this.kickBody(x, y, heading, v, dist, w, fade, duty, stride, standingNow);
+    if (kicking) this.kickBody(x, y, heading, v, dist, w, fade, duty, strideClock, standingNow);
     if (jumping) this.jumpBody(x, y, heading);
     // the gait's swinging feet (after a kick's exit this step, the kick has already placed everything)
     const swingMask = kicking ? gaitMask : 3;
@@ -1197,7 +1394,7 @@ export class Locomotion {
     if (swingMask !== 0) {
     // ---- swinging feet: from the lift-off spot towards the predicted landing spot, on an arc
     if (!this.standing) {
-      const lift = this.liftHeight(v, w, fade);
+      const lift = this.liftHeight(vs, w, fade);
       const landPitch = this.landPitch(w, fade);
       const landZ = this.groundAnkleZ(landPitch);
       const hipZ = this.havePelvis ? this.pelvisZ : this.rest * L.pelvisSprint;
@@ -1257,11 +1454,16 @@ export class Locomotion {
         // flip it to the other side)
         const targetYaw = this.swingYawT[f]! + wrapPi(heading + sideOf(f) * L.toeOut + yawLead - this.swingYawT[f]!);
         this.swingYawT[f] = targetYaw;
-        this.footYaw[f] = this.liftYaw[f]! + (targetYaw - this.liftYaw[f]!) * e;
+        // (a foot in the air turns with him, and on top of that at most `footYawStep` a step: the simulation can turn him 13
+        // degrees in one step, back the other way on the next, and the lead into the turn comes on top)
+        const yawNow = this.footYaw[f]! + this.dHeading;
+        this.footYaw[f] = yawNow + clamp(wrapPi(this.liftYaw[f]! + (targetYaw - this.liftYaw[f]!) * e - yawNow), -L.footYawStep, L.footYawStep);
         this.footPitch[f] = pitch;
         // the dribble touch (step 5): on the push stride the strong foot's swing passes through the ball
+        this.touchBw[f] = 0;
         if (this.touchW > 0 && dv !== null && f === dv.strongFoot) {
           const bw = this.touchW * touchBump(this.footPhase[f]!, lp, dv.pushPhase);
+          this.touchBw[f] = bw;
           if (bw > 0) {
             this.touchTarget(f, x, y, ch, sh, dv, this.footYaw[f]!, pitch);
             ax += (this.v3[0]! - ax) * bw;
@@ -1322,6 +1524,9 @@ export class Locomotion {
     const landReachShare = lerp(L.reachStance, L.reachLandRun, w);
     let rz = designed;
     let capZ = Infinity;
+    // (Milestone 3: what the feet in the air ask of the pelvis is gathered apart: it is a forecast of the landing, and it
+    // lowers the pelvis at most `swingFall` a step. A planted leg's limit still applies at once, so a planted foot holds.)
+    let swingCap = Infinity;
     for (let f = 0; f < 2; f++) {
       const planted = this.contact[f] === 1;
       const u = planted && !this.standing ? clamp(this.footPhase[f]! / Math.max(duty, 1e-6), 0, 1) : planted ? 0.5 : 1;
@@ -1355,11 +1560,14 @@ export class Locomotion {
         const landZ = this.groundAnkleZ(this.landPitch(w, fade));
         const zLand = ld < landReach ? landZ + Math.sqrt(landReach * landReach - ld * ld) - this.v3[2]! : designed - 0.25 * k;
         const relaxLand = L.swingReachRelax * k * (1 - smooth((sw - 0.3) / 0.55));
-        rz = smin(rz, Math.min(zLift, Math.max(zLand, designed - 0.25 * k) + relaxLand), L.reachSmooth * k);
+        swingCap = smin(swingCap, Math.min(zLift, Math.max(zLand, designed - 0.25 * k) + relaxLand), L.reachSmooth * k);
         continue;
       }
       const otherDown = this.contact[1 - f] === 1 || duty < 0.5;
-      if (moving && behind && otherDown && zMax < designed - L.maxDrop * k) {
+      // (Milestone 3: a foot so far behind that even the lowest pelvis cannot reach it lifts anyway, the other foot in the
+      // air or not: a moment with both feet off the ground is better than a planted foot dragged along the grass)
+      const unreachable = zMax < designed - 0.25 * k;
+      if (moving && behind && (otherDown || unreachable) && zMax < designed - L.maxDrop * k) {
         // left too far behind: lift it now instead of dragging the body down (never leaving him with no foot down
         // where the gait has no flight)
         this.liftOff(f, this.footPhase[f]!, this.footPhase[f]!, x, y, ch, sh, stride, this.footPitch[f]!);
@@ -1369,6 +1577,10 @@ export class Locomotion {
         continue;
       }
       rz = smin(rz, Math.max(zMax, designed - 0.25 * k), L.reachSmooth * k);
+    }
+    if (swingCap < Infinity) {
+      if (this.havePelvis && !this.standing) swingCap = Math.max(swingCap, this.pelvisZ - L.swingFall * k);
+      rz = smin(rz, swingCap, L.reachSmooth * k);
     }
     // the pelvis may drop at once (a planted leg needs it) but rises no faster than a body can be lifted
     if (this.havePelvis) rz = Math.min(rz, this.pelvisZ + L.pelvisRiseSpeed * k * dt);
@@ -1389,36 +1601,63 @@ export class Locomotion {
       nlerpQuat(pose.rootRot, 0, this.kExitRot, 0, pose.rootRot, 0, t);
       this.kExit--;
     }
+    // ---- the pelvis turns at most `rootStep` a step, however the heading, the kick's turn or its hand-back move: in a
+    // match the simulation can turn him 13 degrees in a step on top of the gait's own turn. The legs (solved next, from
+    // the pelvis as it is) catch up.
+    if (this.havePrevRoot) turnAtMost(pose.rootRot, this.prevRootRot, L.rootStep);
+    // the way each knee points: where its foot points, unless the free-leg limit left it pointing elsewhere (it then turns
+    // back at most `poleStep` a step)
+    for (let f = 0; f < 2; f++) {
+      if (this.poleHeld[f]) {
+        const d = wrapPi(this.footYaw[f]! - this.poleYaw[f]!);
+        if (Math.abs(d) <= L.poleStep) this.poleHeld[f] = 0;
+        else this.poleYaw[f] = this.poleYaw[f]! + Math.sign(d) * L.poleStep;
+      }
+      if (!this.poleHeld[f]) this.poleYaw[f] = this.footYaw[f]!;
+    }
+    if (this.legReady) this.limitPelvis();
+    // (Milestone 3: last, the pelvis is never so high that a planted leg cannot reach its foot: the soft limit of the leg
+    // would pull the foot off its spot. With the pelvis as it now is, turned and placed, it comes down as far as needed.)
+    this.reachPlanted();
+    quatCopy(this.prevRootRot, 0, pose.rootRot, 0);
+    this.havePrevRoot = true;
 
     // ---- legs: two-bone IK to each ankle, the knee pointing where the foot points
     const local = pose.local;
     quatConjugate(this.qc, 0, pose.rootRot, 0); // inverse of the pelvis
     for (let f = 0; f < 2; f++) {
       if (this.kickMode !== 0 && f === this.kickFoot && this.kState[f] === K_STRIKE) {
+        // (the kicking leg: as fast as `freeLegStep` allows, like any leg off the ground; where the kick asks for more, the
+        // leg goes that share of the way, the foot is where that puts it, and the kick may then miss the ball's centre)
+        const j = FOOT_HIP[f]! * 4;
+        for (let c = 0; c < 12; c++) this.legQ[c] = local[j + c]!;
         this.kickLegIK(f);
+        this.kickLimited[f] = 0;
+        if (this.legReady) {
+          const turn = Math.max(quatAngleBetween(this.legQ, 0, local, j), quatAngleBetween(this.legQ, 4, local, j + 4), quatAngleBetween(this.legQ, 8, local, j + 8));
+          if (turn > L.freeLegStep) {
+            const t = L.freeLegStep / turn;
+            for (let c = 0; c < 12; c += 4) nlerpTurn(local, j + c, this.legQ, c, local, j + c, t);
+            this.kickLimited[f] = 1;
+            this.freeLegLimited++;
+          }
+        }
         continue;
       }
       rotateVec(this.v3, 0, pose.rootRot, 0, 0, sideOf(f) * this.hipHalf, 0);
       const hx = pose.rootPos[0]! + this.v3[0]!;
       const hy = pose.rootPos[1]! + this.v3[1]!;
       const hz = pose.rootPos[2]! + this.v3[2]!;
-      const yaw = this.footYaw[f]!;
-      solveTwoBone(
-        hx, hy, hz,
-        this.ankle[f * 3]!, this.ankle[f * 3 + 1]!, this.ankle[f * 3 + 2]!,
-        Math.cos(yaw), Math.sin(yaw), 0,
-        this.thigh, this.shank,
-        L.reachStance, L.reachMax,
-        this.qThigh, 0, this.qShank, 0, this.ik,
-      );
-      quatFromYawPitchRoll(this.qFoot, 0, yaw, this.footPitch[f]!, 0);
-      quatMul(local, FOOT_HIP[f]! * 4, this.qc, 0, this.qThigh, 0);
-      quatConjugate(this.qa, 0, this.qThigh, 0);
-      quatMul(local, FOOT_KNEE[f]! * 4, this.qa, 0, this.qShank, 0);
-      quatConjugate(this.qa, 0, this.qShank, 0);
-      quatMul(local, FOOT_ANKLE[f]! * 4, this.qa, 0, this.qFoot, 0);
+      if (!this.contact[f] && !this.standing && (this.kickMode === 0 || (this.kGaitP && f !== this.kickFoot))) this.swingReach(f, hx, hy, hz);
+      const o = f * 3;
+      if (!this.poleHeld[f]) this.poleYaw[f] = this.footYaw[f]!;
+      this.solveLegPole(f, hx, hy, hz, this.ankle[o]!, this.ankle[o + 1]!, this.ankle[o + 2]!, this.footYaw[f]!, this.footPitch[f]!);
+      // a leg whose foot is off the ground (or has just come down) turns no faster than a leg can: see `freeLegStep`
+      if (this.legReady && (!this.contact[f] || this.landedNow[f]) && this.legTurn(f) > L.freeLegStep) this.limitFreeLeg(f, hx, hy, hz);
+      for (let c = 0; c < 12; c++) local[FOOT_HIP[f]! * 4 + c] = this.legQ[c]!;
       quatSetIdentity(local, FOOT_TOE[f]! * 4);
     }
+    this.legReady = true;
 
     // ---- trunk: lean forward, the chest turning against the pelvis and staying level, breathing when standing
     const counter = lerp(L.counterWalk, L.counterRun, w);
@@ -1457,19 +1696,29 @@ export class Locomotion {
     this.lookPitch += clamp((wantPitch - this.lookPitch) * lEase, -maxStep, maxStep);
     // step 6: the chest turns a share of the look (and of the point), the celebration tilts the trunk; before the head is solved
     this.updatePoint(standingNow, aim, aimed);
-    const chestYaw = clamp((chestLook ? L.lookChestShare * this.lookYaw : 0) + this.pointChestYaw, -L.lookChestMax, L.lookChestMax);
+    // (Milestone 3: the chest's share of the look moves at most `chestStep` a step: at a kick's start the look hands over to
+    // the ball and the chest's share drops out, which would otherwise turn the chest, and the neck and head with it, at once)
+    const chestWant = clamp((chestLook ? L.lookChestShare * this.lookYaw : 0) + this.pointChestYaw, -L.lookChestMax, L.lookChestMax);
+    const chestYaw = this.haveChest ? this.chestYawNow + clamp(chestWant - this.chestYawNow, -L.chestStep, L.chestStep) : chestWant;
+    this.chestYawNow = chestYaw;
+    this.haveChest = true;
     this.trunkExtras(chestYaw);
     quatMul(this.qa, 0, pose.rootRot, 0, local, J.spine * 4);
     quatMul(this.qb, 0, this.qa, 0, local, J.chest * 4);
     quatConjugate(this.qa, 0, this.qb, 0);
     quatFromYawPitchRoll(this.qb, 0, heading + this.lookYaw, this.lookPitch, 0);
     quatMul(this.qa, 0, this.qa, 0, this.qb, 0);
+    // (Milestone 3: the head's turn from the chest changes at most `headStep` a step, shared by the neck and the head: in a
+    // kick the chest turns and tips under the head while the simulation turns him, and the head would whip round)
+    if (this.haveHead) turnAtMost(this.qa, this.headRel, 2 * L.headStep);
+    quatCopy(this.headRel, 0, this.qa, 0);
+    this.haveHead = true;
     quatSqrt(local, J.neck * 4, this.qa, 0);
     quatSqrt(local, J.head * 4, this.qa, 0);
     this.headExtras();
 
     // ---- arms: swing against the legs (left arm forward when the right leg is), elbows bend more as speed rises
-    const armAmp = fade * (v < 4.5 ? lerp(L.armWalk, L.armJog, clamp((v - 1.3) / 3.2, 0, 1)) : lerp(L.armJog, L.armSprint, sprintW));
+    const armAmp = fade * (vs < 4.5 ? lerp(L.armWalk, L.armJog, clamp((vs - 1.3) / 3.2, 0, 1)) : lerp(L.armJog, L.armSprint, sprintW));
     // the elbows follow the gait with a lag, so a hard brake does not snap the arms straight
     if (this.haveArm) this.armBlend += (w - this.armBlend) * (1 - Math.exp(-dt / L.armBlendTime));
     else this.armBlend = w;
@@ -1502,7 +1751,230 @@ export class Locomotion {
     if (this.pointWeight > 0) this.pointArms(smooth(this.pointWeight));
 
     forwardKinematics(this.skel, pose, this.fk);
+    for (let f = 0; f < 2; f++) {
+      if (!this.kickLimited[f]) continue;
+      // the limited kicking foot is where it is drawn
+      const a = FOOT_ANKLE[f]! * 3;
+      for (let c = 0; c < 3; c++) this.ankle[f * 3 + c] = this.fk.pos[a + c]!;
+      yprFromQuat(this.fk.rot, FOOT_ANKLE[f]! * 4, this.kv, 0);
+      this.footYaw[f] = this.kv[0]!;
+      this.footPitch[f] = this.kv[1]!;
+      this.kickLimited[f] = 0;
+    }
     this.saveHistory();
+  }
+
+  /**
+   * A foot in the air (the gait's swing) is drawn in towards its hip when it would be further than the leg reaches well
+   * (`swingReachSoft` .. `swingReachMax` of the leg; not just after lift-off and before the landing), so the free knee never locks
+   * straight and snaps back. The foot is where it is drawn.
+   */
+  private swingReach(f: number, hx: number, hy: number, hz: number): void {
+    const L = LOCO;
+    const o = f * 3;
+    const dx = this.ankle[o]! - hx;
+    const dy = this.ankle[o + 1]! - hy;
+    const dz = this.ankle[o + 2]! - hz;
+    const d = Math.hypot(dx, dy, dz);
+    const legLen = this.thigh + this.shank;
+    const top = L.swingReachMax * legLen;
+    const soft = L.swingReachSoft * legLen;
+    if (d <= soft) return;
+    // (eased in after the lift-off and out before the landing, where the foot is where the stance has it; not while the
+    // foot reaches for the ball)
+    const sw = this.swingS[f]!;
+    const wcap = smooth(sw / L.swingReachIn) * (1 - smooth((sw - (1 - L.swingReachOut)) / L.swingReachOut)) * (1 - this.touchBw[f]!);
+    if (wcap <= 0) return;
+    const r = lerp(d, soft + (top - soft) * (1 - Math.exp(-(d - soft) / (top - soft))), wcap);
+    const q = r / d;
+    this.ankle[o] = hx + dx * q;
+    this.ankle[o + 1] = hy + dy * q;
+    this.ankle[o + 2] = hz + dz * q;
+  }
+
+  /** Two-bone IK for leg f to an ankle at (ax, ay, az) turned by (yaw, pitch): the hip, knee and ankle locals into legQ. */
+  private solveLeg(f: number, hx: number, hy: number, hz: number, ax: number, ay: number, az: number, yaw: number, pitch: number): void {
+    quatFromYawPitchRoll(this.qFoot, 0, yaw, pitch, 0);
+    this.solveLegQ(hx, hy, hz, ax, ay, az, Math.cos(yaw), Math.sin(yaw), 0);
+  }
+
+  /** solveLeg with the knee pointing where `poleYaw` says. */
+  private solveLegPole(f: number, hx: number, hy: number, hz: number, ax: number, ay: number, az: number, yaw: number, pitch: number): void {
+    quatFromYawPitchRoll(this.qFoot, 0, yaw, pitch, 0);
+    const p = this.poleYaw[f]!;
+    this.solveLegQ(hx, hy, hz, ax, ay, az, Math.cos(p), Math.sin(p), 0);
+  }
+
+  /** The same, with the knee pointing towards (px, py, pz) and the foot turned as qFoot (world). */
+  private solveLegQ(hx: number, hy: number, hz: number, ax: number, ay: number, az: number, px: number, py: number, pz: number): void {
+    const L = LOCO;
+    solveTwoBone(hx, hy, hz, ax, ay, az, px, py, pz, this.thigh, this.shank, L.reachStance, L.reachMax, this.qThigh, 0, this.qShank, 0, this.ik);
+    const q = this.legQ;
+    quatMul(q, 0, this.qc, 0, this.qThigh, 0);
+    quatConjugate(this.qa, 0, this.qThigh, 0);
+    quatMul(q, 4, this.qa, 0, this.qShank, 0);
+    quatConjugate(this.qa, 0, this.qShank, 0);
+    quatMul(q, 8, this.qa, 0, this.qFoot, 0);
+  }
+
+  /** The largest turn (rad) of leg f's hip, knee or ankle in legQ against the pose last drawn (still in pose.local). */
+  private legTurn(f: number): number {
+    const local = this.pose.local;
+    const j = FOOT_HIP[f]! * 4;
+    return Math.max(quatAngleBetween(local, j, this.legQ, 0), quatAngleBetween(local, j + 4, this.legQ, 4), quatAngleBetween(local, j + 8, this.legQ, 8));
+  }
+
+  /**
+   * Milestone 3. A foot off the ground is free: where the simulation jolts its target (a collision, a turn reversed in one
+   * step, a kick's foot set down early), the leg still turns no faster than `freeLegStep` a step. The foot goes as far from
+   * where it was (carried with the pelvis) towards its target as that allows, and it is there: the solver keeps it as the
+   * foot's place (a foot coming down is locked where it is). Never needed on the Milestone 2 traces.
+   */
+  private limitFreeLeg(f: number, hx: number, hy: number, hz: number): void {
+    const L = LOCO;
+    const o = f * 3;
+    // where the foot was, carried with the pelvis's move and turn since the last step
+    quatConjugate(this.kq1, 0, this.lastRootRot, 0);
+    quatMul(this.kq1, 0, this.pose.rootRot, 0, this.kq1, 0);
+    rotateVec(this.kv, 0, this.kq1, 0, this.hAnkle[o]! - this.hRoot[0]!, this.hAnkle[o + 1]! - this.hRoot[1]!, this.hAnkle[o + 2]! - this.hRoot[2]!);
+    const px = this.pose.rootPos[0]! + this.kv[0]!;
+    const py = this.pose.rootPos[1]! + this.kv[1]!;
+    const pz = this.pose.rootPos[2]! + this.kv[2]!;
+    // ... with the knee pointing where it pointed (its side of the line from hip to ankle) and the foot turned as it was
+    const kj = FOOT_KNEE[f]! * 3;
+    const hj = FOOT_HIP[f]! * 3;
+    let ux = this.hAnkle[o]! - this.fk.pos[hj]!;
+    let uy = this.hAnkle[o + 1]! - this.fk.pos[hj + 1]!;
+    let uz = this.hAnkle[o + 2]! - this.fk.pos[hj + 2]!;
+    const un = Math.hypot(ux, uy, uz) || 1;
+    ux /= un;
+    uy /= un;
+    uz /= un;
+    let kx = this.fk.pos[kj]! - this.fk.pos[hj]!;
+    let ky = this.fk.pos[kj + 1]! - this.fk.pos[hj + 1]!;
+    let kz = this.fk.pos[kj + 2]! - this.fk.pos[hj + 2]!;
+    const ku = kx * ux + ky * uy + kz * uz;
+    rotateVec(this.lfP, 0, this.kq1, 0, kx - ku * ux, ky - ku * uy, kz - ku * uz);
+    const yaw1 = this.footYaw[f]!;
+    const p1x = Math.cos(this.poleYaw[f]!);
+    const p1y = Math.sin(this.poleYaw[f]!);
+    quatMul(this.lfQ0, 0, this.kq1, 0, this.hFootQ, f * 4);
+    quatFromYawPitchRoll(this.lfQ1, 0, yaw1, this.footPitch[f]!, 0);
+    const tx = this.ankle[o]!, ty = this.ankle[o + 1]!, tz = this.ankle[o + 2]!;
+    let lo = 0;
+    let hi = 1;
+    for (let it = 0; it < 11; it++) {
+      const t = it === 10 ? lo : (lo + hi) / 2;
+      nlerpTurn(this.qFoot, 0, this.lfQ0, 0, this.lfQ1, 0, t);
+      this.solveLegQ(hx, hy, hz, lerp(px, tx, t), lerp(py, ty, t), lerp(pz, tz, t), lerp(this.lfP[0]!, p1x, t), lerp(this.lfP[1]!, p1y, t), this.lfP[2]! * (1 - t));
+      if (it === 10) break;
+      if (this.legTurn(f) <= L.freeLegStep) lo = t;
+      else hi = t;
+    }
+    this.ankle[o] = lerp(px, tx, lo);
+    this.ankle[o + 1] = lerp(py, ty, lo);
+    this.ankle[o + 2] = lerp(pz, tz, lo);
+    // the knee keeps pointing where it now points, and turns back to its foot over the next steps
+    const plx = lerp(this.lfP[0]!, p1x, lo);
+    const ply = lerp(this.lfP[1]!, p1y, lo);
+    if (Math.hypot(plx, ply) > 1e-6) {
+      this.poleYaw[f] = Math.atan2(ply, plx);
+      this.poleHeld[f] = 1;
+    }
+    yprFromQuat(this.qFoot, 0, this.v3, 0);
+    this.footYaw[f] = this.footYaw[f]! + wrapPi(this.v3[0]! - this.footYaw[f]!);
+    this.footPitch[f] = this.v3[1]!;
+    // a foot coming down this step is locked where it is
+    if (this.contact[f] && this.ballLocked[f]) this.lockBall(f);
+    this.freeLegLimited++;
+  }
+
+  /**
+   * Milestone 3. The legs whose feet are planted follow the pelvis: where the pelvis would move or turn so far in one step
+   * that a planted leg's hip, knee or ankle turned more than `freeLegStep` (a collision stops him dead, a jolt to a
+   * nearly straight leg), the pelvis goes only as far as they allow from where it was drawn, and catches up on the next
+   * steps. The planted feet stay where they are. Never needed on the Milestone 2 traces.
+   */
+  private limitPelvis(): void {
+    const L = LOCO;
+    const pose = this.pose;
+    if (!this.plantedOver()) return;
+    for (let c = 0; c < 3; c++) this.lpPos[c] = pose.rootPos[c]!;
+    quatCopy(this.lpRot, 0, pose.rootRot, 0);
+    let lo = 0;
+    let hi = 1;
+    for (let it = 0; it < 11; it++) {
+      const t = it === 10 ? lo : (lo + hi) / 2;
+      for (let c = 0; c < 3; c++) pose.rootPos[c] = lerp(this.hRoot[c]!, this.lpPos[c]!, t);
+      nlerpTurn(pose.rootRot, 0, this.lastRootRot, 0, this.lpRot, 0, t);
+      if (it === 10) break;
+      if (this.plantedOver()) hi = t;
+      else lo = t;
+    }
+    this.pelvisZ = pose.rootPos[2]!;
+    this.pelvisLimited++;
+    // where the planted foot itself turned too far (its pitch, rolling round the ball of the foot as the walk-to-run blend
+    // changes at once), it rolls only as far as its leg allows
+    quatConjugate(this.qc, 0, pose.rootRot, 0);
+    for (let f = 0; f < 2; f++) {
+      if (!this.contact[f] || this.landedNow[f]) continue;
+      rotateVec(this.v3, 0, pose.rootRot, 0, 0, sideOf(f) * this.hipHalf, 0);
+      const hx = pose.rootPos[0]! + this.v3[0]!;
+      const hy = pose.rootPos[1]! + this.v3[1]!;
+      const hz = pose.rootPos[2]! + this.v3[2]!;
+      const o = f * 3;
+      this.solveLegPole(f, hx, hy, hz, this.ankle[o]!, this.ankle[o + 1]!, this.ankle[o + 2]!, this.footYaw[f]!, this.footPitch[f]!);
+      if (this.legTurn(f) <= L.freeLegStep) continue;
+      const p0 = this.lastPitch[f]!;
+      const p1 = this.footPitch[f]!;
+      let a = 0;
+      let b = 1;
+      for (let it = 0; it < 10; it++) {
+        const u = (a + b) / 2;
+        this.placePlanted(f, lerp(p0, p1, u));
+        this.solveLegPole(f, hx, hy, hz, this.ankle[o]!, this.ankle[o + 1]!, this.ankle[o + 2]!, this.footYaw[f]!, this.footPitch[f]!);
+        if (this.legTurn(f) <= L.freeLegStep) a = u;
+        else b = u;
+      }
+      this.placePlanted(f, lerp(p0, p1, a));
+    }
+  }
+
+  /** Lowers the pelvis (pose and `pelvisZ`) so every planted foot is within `reachStance` of its leg. */
+  private reachPlanted(): void {
+    const pose = this.pose;
+    const r = LOCO.reachStance * (this.thigh + this.shank);
+    let drop = 0;
+    for (let f = 0; f < 2; f++) {
+      if (!this.contact[f]) continue;
+      rotateVec(this.v3, 0, pose.rootRot, 0, 0, sideOf(f) * this.hipHalf, 0);
+      const o = f * 3;
+      const dx = pose.rootPos[0]! + this.v3[0]! - this.ankle[o]!;
+      const dy = pose.rootPos[1]! + this.v3[1]! - this.ankle[o + 1]!;
+      const dz = pose.rootPos[2]! + this.v3[2]! - this.ankle[o + 2]!;
+      const hd2 = dx * dx + dy * dy;
+      if (hd2 + dz * dz <= r * r || hd2 >= r * r) continue;
+      drop = Math.max(drop, dz - Math.sqrt(r * r - hd2));
+    }
+    if (drop > 0) {
+      pose.rootPos[2] = pose.rootPos[2]! - drop;
+      this.pelvisZ = pose.rootPos[2]!;
+      this.reachDrops++;
+    }
+  }
+
+  /** True if, with the pelvis as it is in the pose, a planted leg's hip, knee or ankle would turn more than `freeLegStep`. */
+  private plantedOver(): boolean {
+    const pose = this.pose;
+    quatConjugate(this.qc, 0, pose.rootRot, 0);
+    for (let f = 0; f < 2; f++) {
+      if (!this.contact[f] || this.landedNow[f]) continue;
+      rotateVec(this.v3, 0, pose.rootRot, 0, 0, sideOf(f) * this.hipHalf, 0);
+      const o = f * 3;
+      this.solveLegPole(f, pose.rootPos[0]! + this.v3[0]!, pose.rootPos[1]! + this.v3[1]!, pose.rootPos[2]! + this.v3[2]!, this.ankle[o]!, this.ankle[o + 1]!, this.ankle[o + 2]!, this.footYaw[f]!, this.footPitch[f]!);
+      if (this.legTurn(f) > LOCO.freeLegStep) return true;
+    }
+    return false;
   }
 
   // ------------------------------------------------------------------ celebrations and life between actions (step 6)
@@ -1981,6 +2453,9 @@ export class Locomotion {
       for (let c = 0; c < 4; c++) this.hFootQ[f * 4 + c] = this.fk.rot[a * 4 + c]!;
     }
     for (let c = 0; c < 3; c++) this.hRoot[c] = this.pose.rootPos[c]!;
+    quatCopy(this.lastRootRot, 0, this.pose.rootRot, 0);
+    this.lastPitch[0] = this.footPitch[0]!;
+    this.lastPitch[1] = this.footPitch[1]!;
     yprFromQuat(this.pose.rootRot, 0, this.hYpr, 0);
   }
 
@@ -2042,7 +2517,9 @@ export class Locomotion {
           this.kFv[f * 3 + c] = (this.hAnkle[f * 3 + c]! - this.hAnkle[6 + f * 3 + c]!) / dt;
         }
         this.kFfrom[f] = 0;
-        this.kFland[f] = 1 << 20;
+        // (Milestone 3: in a wind-up, nothing else gives it a landing: it comes down within a short step, or it would hang
+        // in the air, and the other foot stay planted, for as long as the button is held)
+        this.kFland[f] = mode === 1 ? KICK.plantStepSteps : 1 << 20;
         this.kFlift[f] = 0;
         this.kFyaw0[f] = this.footYaw[f]!;
         this.kFpitch0[f] = this.footPitch[f]!;
@@ -2137,6 +2614,9 @@ export class Locomotion {
     this.kPlantar = this.kv[1]!;
     this.kTwist = this.kv[0]!;
     this.kPole0 = this.footYaw[f]!;
+    yprFromQuat(this.pose.rootRot, 0, this.kv, 0);
+    this.kPoleRel = wrapPi(this.kPole0 - this.kv[0]!);
+    this.kPoleSide = this.kPoleRel >= 0 ? 1 : -1;
     this.kPoleFrom = this.kickStep;
     this.kSwingFrom = this.kickStep;
     this.kSwingLift = 0;
@@ -2172,6 +2652,9 @@ export class Locomotion {
     this.kTop = this.kickStep;
     this.kLand = this.kickStep + 12;
     if (this.kState[this.kickFoot] !== K_STRIKE) this.kLandedAt = this.kickStep;
+    // (Milestone 3: a foot in the air with no landing planned yet, as one caught in the air when the wind-up began, comes
+    // down within a short step: otherwise it would hang in the air, and the other foot stay planted, while he runs on)
+    for (let f = 0; f < 2; f++) if (this.kState[f] === K_FLY) this.kFland[f] = Math.min(this.kFland[f]!, this.kickStep + KICK.minStepSteps);
   }
 
   /**
@@ -2301,7 +2784,9 @@ export class Locomotion {
       const span = Math.max(1, this.kFland[f]! - this.kFfrom[f]!);
       const s = clamp((n - this.kFfrom[f]!) / span, 0, 1);
       const e = smooth(s);
-      const yaw = this.kFyaw0[f]! + wrapPi(yaw1 - this.kFyaw0[f]!) * e;
+      // (Milestone 3: turning at most `footYawStep` a step, as the gait's feet in the air)
+      const yawNow = this.footYaw[f]!;
+      const yaw = yawNow + clamp(wrapPi(this.kFyaw0[f]! + wrapPi(yaw1 - this.kFyaw0[f]!) * e - yawNow), -L.footYawStep, L.footYawStep);
       const pitch = lerp(this.kFpitch0[f]!, pitch1, e);
       this.footYaw[f] = yaw;
       this.footPitch[f] = pitch;
@@ -2309,13 +2794,14 @@ export class Locomotion {
         // down: locked where it landed
         this.kState[f] = K_DOWN;
         this.contact[f] = 1;
+        this.landedNow[f] = 1;
         this.heelUp[f] = 0;
         this.plantAnkleLock(f);
         this.ankle[o] = tx;
         this.ankle[o + 1] = ty;
         this.ankle[o + 2] = tz;
         this.footPitch[f] = pitch1;
-        this.footYaw[f] = yaw1;
+        this.footYaw[f] = yaw;
         if (f === pf) this.kPLandAt = n;
         continue;
       }
@@ -2390,12 +2876,22 @@ export class Locomotion {
         // the foot comes down where the gait (or the stance) wants it: running, when the gait clock says it lands
         this.kState[kf] = K_DOWN;
         this.contact[kf] = 1;
+        this.landedNow[kf] = 1;
         this.heelUp[kf] = 0;
         this.plantAnkleLock(kf);
         this.landSpot(kf, x, y, heading, v, w, fade, 0);
-        this.ankle[kf * 3] = this.kv[0]!;
-        this.ankle[kf * 3 + 1] = this.kv[1]!;
-        this.ankle[kf * 3 + 2] = this.groundAnkleZ(this.kLandPitch);
+        // (Milestone 3: a landing that comes before the foot has reached its spot, as the simulation stops him dead or
+        // the clock runs early, puts the foot down where it is, turned as far towards the landing as a step allows,
+        // instead of moving it across in one step)
+        const o = kf * 3;
+        if (Math.hypot(this.kv[0]! - this.ankle[o]!, this.kv[1]! - this.ankle[o + 1]!) > L.landSnap * k) {
+          this.kv[0] = this.ankle[o]!;
+          this.kv[1] = this.ankle[o + 1]!;
+          this.kLandYaw = this.footYaw[kf]! + clamp(wrapPi(this.kLandYaw - this.footYaw[kf]!), -L.footYawStep, L.footYawStep);
+        }
+        this.ankle[o] = this.kv[0]!;
+        this.ankle[o + 1] = this.kv[1]!;
+        this.ankle[o + 2] = this.groundAnkleZ(this.kLandPitch);
         this.footYaw[kf] = this.kLandYaw;
         this.footPitch[kf] = this.kLandPitch;
         this.kLandedAt = n;
@@ -2419,9 +2915,14 @@ export class Locomotion {
         const t = (this.kTop - n) * dt;
         const sKx = -sPx * this.hipHalf;
         const sKy = -sPy * this.hipHalf;
+        // (Milestone 3: along the kick, but never further than `followMaxOff` from where he now runs: the simulation can
+        // turn him away from the kick straight after it)
+        const fa = heading + clamp(wrapPi(dirA - heading), -L.followMaxOff, L.followMaxOff);
+        const fx = Math.cos(fa);
+        const fy = Math.sin(fa);
         hermiteStep3(
           this.kC, this.kCv, 0,
-          (st === INSTEP ? this.kP[0]! : x) + vx * t + ux * ahead + sKx, (st === INSTEP ? this.kP[1]! : y) + vy * t + uy * ahead + sKy, up,
+          (st === INSTEP ? this.kP[0]! : x) + vx * t + fx * ahead + sKx, (st === INSTEP ? this.kP[1]! : y) + vy * t + fy * ahead + sKy, up,
           vx, vy, 0,
           this.kTop - n + 1, dt,
         );
@@ -2533,7 +3034,9 @@ export class Locomotion {
         tz = base;
         if (!gaitP && v < 0.3 && st === INSTEP) {
           // standing: the follow-through carries his weight over onto the plant foot (where it lands, if it hops)
-          const hop = this.kState[pf] === K_FLY;
+          // (Milestone 3: only a hop has its landing in kFt; a plant foot still stepping to its spot, as when the kick is
+          // given up during the wind-up, counts where it is)
+          const hop = this.kState[pf] === K_FLY && this.kFkind[pf] === FLY_HOP;
           const fx = hop ? this.kFt[pf * 3]! : this.ankle[pf * 3]!;
           const fy = hop ? this.kFt[pf * 3 + 1]! : this.ankle[pf * 3 + 1]!;
           end = Math.max(n, Math.min(end, contactAt + K.followOverSteps));
@@ -2541,9 +3044,10 @@ export class Locomotion {
           ty = lerp(ty, fy - sPy * this.hipHalf, K.followOver);
         }
         if (!gaitP && this.kState[pf] === K_FLY) {
-          // the hop: low enough for the plant leg to land bent
+          // the hop: low enough for the plant leg to land bent (a plant foot still stepping counts where it is)
+          const hop = this.kFkind[pf] === FLY_HOP;
           quatFromYawPitchRoll(this.kq1, 0, this.gaitYaw, 0.03, 0);
-          tz = Math.min(tz, this.reachZ(pf, this.kFt[pf * 3]!, this.kFt[pf * 3 + 1]!, this.groundAnkleZ(0), tx, ty, this.kq1, K.landReach));
+          tz = Math.min(tz, this.reachZ(pf, hop ? this.kFt[pf * 3]! : this.ankle[pf * 3]!, hop ? this.kFt[pf * 3 + 1]! : this.ankle[pf * 3 + 1]!, this.groundAnkleZ(0), tx, ty, this.kq1, K.landReach));
         }
         wantYaw = this.gaitYaw;
         wantPitch = 0.03;
@@ -2786,6 +3290,19 @@ export class Locomotion {
     let poleA = dirA + sideOf(f) * (KICK.poleOut[this.kickStyle] ?? 0);
     poleA = this.kPole0 + wrapPi(poleA - this.kPole0) * smooth((n - this.kPoleFrom) / KICK.poleSteps);
     if (wl > 0) poleA += wrapPi(this.kLandYaw - poleA) * wl;
+    // (Milestone 3: measured from where the pelvis faces, the knee points at most `poleMaxOff` to either side, and turns at
+    // most `poleStep` a step. In a match the kick can start with his foot turned far from the kick after a sharp turn, and
+    // the simulation can turn him away from the kick in the follow-through: the knee then never points behind him, never
+    // flips from one side to the other, and never twists the thigh faster than a step allows. A direction behind him
+    // keeps the side it was on.)
+    yprFromQuat(pose.rootRot, 0, this.kv, 0);
+    let rel = wrapPi(poleA - this.kv[0]!);
+    if (Math.abs(rel) > Math.PI / 2 && (rel >= 0 ? 1 : -1) !== this.kPoleSide) rel = this.kPoleSide * Math.PI;
+    this.kPoleSide = rel >= 0 ? 1 : -1;
+    rel = clamp(rel, -LOCO.poleMaxOff, LOCO.poleMaxOff);
+    if (n > this.kPoleFrom) rel = this.kPoleRel + clamp(rel - this.kPoleRel, -LOCO.poleStep, LOCO.poleStep);
+    this.kPoleRel = rel;
+    poleA = this.kv[0]! + rel;
     const pcx = Math.cos(poleA);
     const pcy = Math.sin(poleA);
     const atContact = this.kickMode === 3 && n === this.kickContactStep;
@@ -2808,7 +3325,39 @@ export class Locomotion {
       // the knee points along the kick, and up as the leg swings up in front (a leg raised level ahead bends upwards)
       const dl = Math.hypot(ax - hx, ay - hy, az - hz) || 1;
       const fwd = ((ax - hx) * pcx + (ay - hy) * pcy) / dl;
-      solveTwoBone(hx, hy, hz, ax, ay, az, pcx, pcy, this.kickStyle === INSTEP ? Math.max(0, fwd) * 1.5 : 0, this.thigh, this.shank, L.reachStance, L.reachMax, this.qThigh, 0, this.qShank, 0, this.ik);
+      let px = pcx;
+      let py = pcy;
+      let pz = this.kickStyle === INSTEP ? Math.max(0, fwd) * 1.5 : 0;
+      // (Milestone 3: where the leg comes to point along that direction (a side-foot swung across him, a turn in the
+      // follow-through) the knee's side is not defined by it and would flip over in one step: there the knee keeps the side
+      // it had on the last step)
+      {
+        const ux = (ax - hx) / dl;
+        const uy = (ay - hy) / dl;
+        const uz = (az - hz) / dl;
+        const pn = Math.hypot(px, py, pz) || 1;
+        const pu = (px * ux + py * uy + pz * uz) / pn;
+        const perp = Math.sqrt(Math.max(0, 1 - pu * pu));
+        const keep = 1 - smooth((perp - 0.15) / 0.35);
+        if (keep > 0) {
+          const kj = FOOT_KNEE[f]! * 3;
+          const hj = FOOT_HIP[f]! * 3;
+          let kx = this.fk.pos[kj]! - this.fk.pos[hj]!;
+          let ky = this.fk.pos[kj + 1]! - this.fk.pos[hj + 1]!;
+          let kz = this.fk.pos[kj + 2]! - this.fk.pos[hj + 2]!;
+          const ku = kx * ux + ky * uy + kz * uz;
+          kx -= ku * ux;
+          ky -= ku * uy;
+          kz -= ku * uz;
+          const kn = Math.hypot(kx, ky, kz);
+          if (kn > 1e-6) {
+            px = (px / pn) * (1 - keep) + (kx / kn) * keep;
+            py = (py / pn) * (1 - keep) + (ky / kn) * keep;
+            pz = (pz / pn) * (1 - keep) + (kz / kn) * keep;
+          }
+        }
+      }
+      solveTwoBone(hx, hy, hz, ax, ay, az, px, py, pz, this.thigh, this.shank, L.reachStance, L.reachMax, this.qThigh, 0, this.qShank, 0, this.ik);
       quatCopy(this.kq1, 0, this.qShank, 0);
     }
     this.kickAnkleTurn(wl);
@@ -2843,7 +3392,10 @@ export class Locomotion {
     const local = this.pose.local;
     yprFromQuat(this.pose.rootRot, 0, this.kv, 0);
     const dirA = Math.atan2(this.kDirY, this.kDirX);
-    const turn = clamp(wrapPi(dirA - this.kv[0]!), -40 * DEG, 40 * DEG) * 0.5;
+    // (Milestone 3: a kick behind him, as the simulation turns him away after it, fades the turn out rather than flipping it
+    // from one side to the other)
+    const off = wrapPi(dirA - this.kv[0]!);
+    const turn = clamp(off, -40 * DEG, 40 * DEG) * 0.5 * (1 - smooth((Math.abs(off) - 90 * DEG) / (60 * DEG)));
     let pitch = K.trunkPitch[this.kickStyle] ?? 0;
     // a shot: over the ball at contact, then the trunk comes up as the leg swings up in front
     if (this.kickStyle === INSTEP && this.kickContactStep >= 0 && this.kickStep > this.kickContactStep) {

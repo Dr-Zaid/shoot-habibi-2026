@@ -1,0 +1,769 @@
+/**
+ * The computer player with and against the ball (Milestone 3, step 3).
+ *
+ *  - The carrier weighs his options (a pass to each teammate he considers, a lofted ball, a shot, a clearance, a dribble
+ *    in a few directions), each as a value: the chance it works times what the ball is worth where it ends up, plus the
+ *    chance it fails times what losing the ball there costs (`valueAt`, `lossAt`). He takes the best, with a little
+ *    noise. A kick is made through the world's own rules: the button is held for the hold time that gives the power
+ *    (kickmath.ts) and let go with the stick on the aim, turned by the random error of the error model.
+ *  - A defender contains first (the team brain's press and cover states do that) and tries the tackle only when the
+ *    chance is good: the carrier's touch has taken the ball away from his body, or he is facing away. The tackle itself
+ *    is the world's (the Tackle button within reach); there is no slide.
+ *  - A receiver runs to where the ball will be (`interceptPoint`).
+ * Everything here ends in a SimInput: a stick, a sprint amount and buttons held then let go.
+ */
+import { STARTERS } from '../../data/team';
+import { SIM } from '../config';
+import type { Rng } from '../rng';
+import { turnRate, wrapPi, type Player, type SimInput } from '../world';
+import {
+  aimFrom,
+  chanceWithin,
+  errorSigma,
+  launchSpeeds,
+  longLanding,
+  planLong,
+  planPass,
+  phi,
+  planShot,
+  powerOfSteps,
+  rollTime,
+  rotate,
+  sampleError,
+  weakShare,
+  type Body,
+  type KickPlan,
+} from './kickmath';
+import { setMove } from './steer';
+import type { AiMatch, KickAct, PlayerBrain, TeamBrain } from './team';
+import { AI, DIFFICULTY, type DifficultyValues } from './tuning';
+
+const L = SIM.pitch.length;
+const W = SIM.pitch.width;
+const B = AI.ball;
+const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
+const sigmoid = (x: number) => 1 / (1 + Math.exp(-x));
+
+export function difficultyOf(m: AiMatch): DifficultyValues {
+  return DIFFICULTY[m.difficulty ?? 'normal'];
+}
+
+// ------------------------------------------------------------------ what a place is worth
+
+/** What the ball is worth at a place for the team attacking in direction `dir`: 0 on its own goal line, about 0.88 from 13 m out from the other. */
+export function valueAt(x: number, dir: number): number {
+  const u = clamp((x * dir) / (L / 2), -1, 1);
+  return (Math.min(u, 0.75) + 1) / 2;
+}
+
+/** What losing the ball there costs: -1 on its own goal line, about -0.3 in the other half's far end. */
+export function lossAt(x: number, dir: number): number {
+  const v = valueAt(x, dir);
+  return -(0.3 + 0.7 * (1 - v) * (1 - v));
+}
+
+// ------------------------------------------------------------------ what he sees
+
+interface Opp {
+  index: number;
+  x: number;
+  y: number;
+  gk: boolean;
+}
+
+export interface Ctx {
+  m: AiMatch;
+  t: TeamBrain;
+  slot: number;
+  index: number;
+  me: Player;
+  body: Body;
+  dir: number;
+  opps: Opp[];
+  /** Distance to the nearest opponent (m). */
+  near: number;
+  diff: DifficultyValues;
+}
+
+export function buildCtx(m: AiMatch, t: TeamBrain, slot: number): Ctx {
+  const w = m.world;
+  const index = t.base + slot;
+  const me = w.players[index] as Player;
+  const oppBase = (1 - t.team) * STARTERS;
+  const opps: Opp[] = [];
+  let near = Infinity;
+  for (let s = 0; s < STARTERS; s++) {
+    const p = w.players[oppBase + s] as Player;
+    if (!p.active) continue;
+    opps.push({ index: oppBase + s, x: p.x, y: p.y, gk: s === 0 });
+    near = Math.min(near, Math.hypot(p.x - me.x, p.y - me.y));
+  }
+  return {
+    m,
+    t,
+    slot,
+    index,
+    me,
+    body: { x: me.x, y: me.y, heading: me.heading, speed: me.speed, strongFoot: me.strongFoot },
+    dir: m.attackDir[t.team] as number,
+    opps,
+    near,
+    diff: difficultyOf(m),
+  };
+}
+
+/**
+ * What the carrier will be like at the moment he lets go of the button, `steps` steps from now: he turns towards the aim at
+ * his turn rate while he charges (the stick is on the aim) and slows towards a walk. So a long charge cancels a bad body angle.
+ */
+function atRelease(p: Player, angle: number, steps: number): { bodyAngle: number; sprint: number } {
+  const t = steps * SIM.dt;
+  const bodyAngle = Math.max(0, Math.abs(angle) - turnRate(p.speed) * t);
+  const speed = Math.max(Math.min(p.speed, SIM.player.closeSpeed), p.speed - SIM.player.decel * t);
+  return { bodyAngle, sprint: clamp((speed - SIM.player.closeSpeed) / (SIM.player.sprintSpeed - SIM.player.closeSpeed), 0, 1) };
+}
+
+const ratingOf = (p: Player, key: string) => p.ratings[key] ?? AI.error.defaultRating;
+const sprintShare = (p: Player) => clamp((p.speed - SIM.player.closeSpeed) / (SIM.player.sprintSpeed - SIM.player.closeSpeed), 0, 1);
+
+function nearestOppTo(ctx: Ctx, x: number, y: number): number {
+  let d = Infinity;
+  for (const o of ctx.opps) d = Math.min(d, Math.hypot(o.x - x, o.y - y));
+  return d;
+}
+
+/** How free a receiver is at a spot: 0 with an opponent on him, 1 with none within `openRange`. */
+function openness(ctx: Ctx, x: number, y: number): number {
+  return clamp(nearestOppTo(ctx, x, y) / B.openRange, 0, 1);
+}
+
+/**
+ * The chance that no opponent gets to a ball travelling along the lane first. For each opponent: the ball's time to the
+ * place on the lane nearest him, against his time to it (his reaction, then running at `oppSpeed`, his foot reaching
+ * `oppReach`), through a soft step of width `riskScale`. Only the lane up to `until` metres counts: at the far end it is the
+ * receiver's own fight (see `openness`).
+ */
+function laneRisk(ctx: Ctx, ox: number, oy: number, ax: number, ay: number, ballTime: (s: number) => number, until: number): number {
+  const dx = ax - ox;
+  const dy = ay - oy;
+  const D = Math.hypot(dx, dy) || 1;
+  const ux = dx / D;
+  const uy = dy / D;
+  let keep = 1;
+  for (const o of ctx.opps) {
+    const rx = o.x - ox;
+    const ry = o.y - oy;
+    const s = rx * ux + ry * uy;
+    if (s < 1.5 || s > until) continue; // behind the kicker (he is not in the way), or at the far end
+    const perp = Math.hypot(rx - ux * s, ry - uy * s);
+    const tb = ballTime(s);
+    if (!Number.isFinite(tb)) continue;
+    const to = B.oppReact + Math.max(0, perp - B.oppReach) / B.oppSpeed;
+    keep *= 1 - sigmoid((tb - to) / B.riskScale);
+  }
+  return 1 - keep;
+}
+
+// ------------------------------------------------------------------ the options
+
+export type ActionType = 'pass' | 'long' | 'shoot' | 'clear' | 'dribble';
+
+export interface Action {
+  type: ActionType;
+  /** The value of the option (higher is better). */
+  score: number;
+  /** The receiver's world index, or -1. */
+  receiver: number;
+  plan: KickPlan | null;
+  /** A dribble: the direction (rad) and the speed (m/s). */
+  angle: number;
+  speed: number;
+  /** For a shot the point on the goal line, for a pass or a clearance where the ball should arrive. */
+  tx: number;
+  ty: number;
+  /** How the score came about, for tests and tuning: the chance it works, the lane's interception risk, the aim's accuracy, the receiver's freedom, the distance. */
+  info?: { pSucc: number; risk: number; acc: number; open: number; distance: number; sigmaDeg: number };
+}
+
+const NONE = -1;
+
+function evalPass(ctx: Ctx, mi: number, rng: Rng, loft: boolean): Action | null {
+  const w = ctx.m.world;
+  const mate = w.players[mi] as Player;
+  const moving = mate.speed > 1.2;
+  const vx = moving ? Math.cos(mate.heading) * mate.speed : 0;
+  const vy = moving ? Math.sin(mate.heading) * mate.speed : 0;
+  const plan = loft ? planLong(ctx.body, mate.x, mate.y, vx, vy) : planPass(ctx.body, mate.x, mate.y, vx, vy);
+  if (!plan.feasible) return null;
+  const D = plan.distance;
+  if (D < B.passMin || D > (loft ? B.longMax : B.passMax)) return null;
+
+  const rating = ratingOf(ctx.me, 'passing');
+  const rel = atRelease(ctx.me, wrapPi(Math.atan2(plan.dy, plan.dx) - ctx.me.heading), plan.steps);
+  const sigma = errorSigma({
+    kind: loft ? 'long' : 'pass',
+    rating,
+    bodyAngle: rel.bodyAngle,
+    power: plan.power,
+    pressure: ctx.near,
+    weak: weakShare(ctx.me, plan.dx, plan.dy),
+    sprint: rel.sprint,
+    stamina: ctx.me.stamina,
+    range: D,
+  });
+  const reach = SIM.possession.gainReach + 0.3; // the receiver steps to a ball a little off line
+  const pAcc = chanceWithin(Math.atan2(reach, D), sigma);
+
+  let risk: number;
+  if (loft) {
+    // in the air nobody cuts it out on the way; what counts is who is nearest where it comes down
+    risk = 0.08;
+    for (const o of ctx.opps) {
+      const to = B.oppReact + Math.max(0, Math.hypot(o.x - plan.ax, o.y - plan.ay) - B.oppReach) / B.oppSpeed;
+      risk = 1 - (1 - risk) * (1 - sigmoid((plan.eta - to) / B.riskScale) * 0.6);
+    }
+    // step 5: ... but an opponent at the kicker's feet takes the ball as it is struck, before it has risen (a fifth of the lofted balls were lost that way)
+    for (const o of ctx.opps) if (Math.hypot(o.x - plan.ox, o.y - plan.oy) < B.snatchReach) risk = 1 - (1 - risk) * B.snatchKeep;
+  } else {
+    risk = laneRisk(ctx, plan.ox, plan.oy, plan.ax, plan.ay, (s) => rollTime(plan.speed, s), D - 2);
+  }
+  const open = openness(ctx, plan.ax, plan.ay);
+  const control = loft ? B.longControl : 1;
+  const pSucc = (1 - risk) * pAcc * control * (1 - 0.4 * (1 - open));
+  const dir = ctx.dir;
+  const target = valueAt(plan.ax, dir) - B.openPenalty * (1 - open);
+  const lost = lossAt((plan.ox + plan.ax) / 2, dir);
+  const score = pSucc * target + (1 - pSucc) * lost + rng.range(-ctx.diff.noise, ctx.diff.noise);
+  return { type: loft ? 'long' : 'pass', score, receiver: mi, plan, angle: 0, speed: 0, tx: plan.ax, ty: plan.ay, info: { pSucc, risk, acc: pAcc, open, distance: D, sigmaDeg: (sigma * 180) / Math.PI } };
+}
+
+function evalShot(ctx: Ctx, rng: Rng): Action | null {
+  const goalX = (SIM.pitch.length / 2) * ctx.dir;
+  const me = ctx.me;
+  const toGoal = Math.abs(goalX - me.x);
+  if (toGoal > B.shootRange || toGoal < 1) return null;
+  if (Math.abs(me.y) > SIM.pitch.width / 2) return null;
+  const gk = ctx.opps.find((o) => o.gk);
+  const half = SIM.goal.width / 2 - B.postMargin;
+  // the corner away from the keeper (the nearer corner if he is on the line)
+  const aimY = gk && Math.abs(gk.y - me.y * 0.5) > 0.2 ? (gk.y > me.y * 0.5 ? -half : half) : me.y >= 0 ? -half : half;
+  const pressed = ctx.near < 3;
+  const plan = planShot(ctx.body, goalX, aimY, pressed ? 20 : undefined);
+  if (!plan.feasible) return null;
+
+  const rel = atRelease(me, wrapPi(Math.atan2(plan.dy, plan.dx) - me.heading), plan.steps);
+  const sigma = errorSigma({
+    kind: 'shoot',
+    rating: ratingOf(me, 'shooting'),
+    bodyAngle: rel.bodyAngle,
+    power: plan.power,
+    pressure: ctx.near,
+    weak: weakShare(me, plan.dx, plan.dy),
+    sprint: rel.sprint,
+    stamina: me.stamina,
+    range: plan.distance,
+  });
+  // the chance the error leaves the ball between the posts: the angles to the two posts, from where the ball leaves
+  const post = SIM.goal.width / 2 - SIM.goal.post;
+  const aim = Math.atan2(aimY - plan.oy, goalX - plan.ox);
+  const left = Math.atan2(post - plan.oy, goalX - plan.ox);
+  const right = Math.atan2(-post - plan.oy, goalX - plan.ox);
+  const lo = Math.min(left, right) - aim;
+  const hi = Math.max(left, right) - aim;
+  const pOn = Math.max(0, phi(hi / sigma) - phi(lo / sigma));
+  // outfield opponents in the way
+  const block = laneRisk(ctx, plan.ox, plan.oy, goalX, aimY, (s) => s / plan.speed, plan.distance - 1);
+  // the keeper is a stand-in until step 4: the further the corner from where he stands, the less he saves
+  const save = gk ? clamp(0.62 - 0.1 * (Math.abs(aimY - gk.y) - 1.5), 0.15, 0.62) : 0;
+  const pScore = pOn * (1 - block) * (1 - save);
+  const score = pScore * B.goalValue + (1 - pScore) * B.missValue + rng.range(-ctx.diff.noise, ctx.diff.noise);
+  return { type: 'shoot', score, receiver: NONE, plan, angle: 0, speed: 0, tx: goalX, ty: aimY };
+}
+
+function evalClear(ctx: Ctx, rng: Rng): Action | null {
+  const me = ctx.me;
+  const dir = ctx.dir;
+  // step 5: towards the touchline he is nearer to, unless an opponent stands in the first few metres of that line and the other one is freer: a keeper
+  // clearing straight into the striker standing in front of him got the ball back in his hands, again and again (7 s on end in the balance run)
+  const tx0 = clamp(me.x + dir * 32, -L / 2 + 6, L / 2 - 6);
+  const free = (sd: number) => {
+    const ux = tx0 - me.x;
+    const uy = sd * (W / 2 - 9) - me.y;
+    const ul = Math.hypot(ux, uy) || 1;
+    let d = Infinity;
+    for (const o of ctx.opps) {
+      const rx = o.x - me.x;
+      const ry = o.y - me.y;
+      const s0 = (rx * ux + ry * uy) / ul;
+      if (s0 < -1 || s0 > B.clearLane) continue;
+      d = Math.min(d, Math.abs(rx * uy - ry * ux) / ul);
+    }
+    return d;
+  };
+  const near = me.y >= 0 ? 1 : -1;
+  const side = free(-near) > free(near) + 0.5 ? -near : near;
+  const tx = tx0;
+  const ty = side * (W / 2 - 9);
+  const plan = planLong(ctx.body, tx, ty, 0, 0);
+  if (!plan.feasible) return null;
+  const score = B.clearKeep * valueAt(plan.ax, dir) + (1 - B.clearKeep) * lossAt(plan.ax, dir) + rng.range(-ctx.diff.noise, ctx.diff.noise);
+  return { type: 'clear', score, receiver: NONE, plan, angle: 0, speed: 0, tx: plan.ax, ty: plan.ay };
+}
+
+/** The best way to keep the ball on foot: a direction among a few, and the speed to run it at. */
+function evalDribble(ctx: Ctx, pb: PlayerBrain, rng: Rng): Action {
+  const me = ctx.me;
+  const dir = ctx.dir;
+  const goalX = (L / 2) * dir;
+  const base = Math.atan2(-me.y * 0.5, goalX - me.x);
+  let best: Action | null = null;
+  for (const deg of B.dribbleAngles) {
+    const a = base + (deg * Math.PI) / 180;
+    const len = B.dribbleLength;
+    const dx = clamp(me.x + Math.cos(a) * len, -L / 2 + 1.5, L / 2 - 1.5);
+    const dy = clamp(me.y + Math.sin(a) * len, -W / 2 + 1.5, W / 2 - 1.5);
+    // the threat on the path: opponents near the line from him to the end of it
+    const sx = dx - me.x;
+    const sy = dy - me.y;
+    const sl = Math.hypot(sx, sy) || 1;
+    let keep = 1;
+    for (const o of ctx.opps) {
+      const s = clamp(((o.x - me.x) * sx + (o.y - me.y) * sy) / (sl * sl), 0, 1);
+      const d = Math.hypot(o.x - (me.x + sx * s), o.y - (me.y + sy * s));
+      keep *= 1 - 0.8 * clamp(1 - d / B.threatRange, 0, 1);
+    }
+    let score = keep * valueAt(dx, dir) + (1 - keep) * lossAt(me.x, dir);
+    score += rng.range(-ctx.diff.noise, ctx.diff.noise) * 0.3;
+    if (!Number.isNaN(pb.dribbleDir) && Math.abs(wrapPi(a - pb.dribbleDir)) < 0.35) score += B.stickiness;
+    if (!best || score > best.score) best = { type: 'dribble', score, receiver: NONE, plan: null, angle: a, speed: 0, tx: dx, ty: dy };
+  }
+  const b = best as Action;
+  b.speed = ctx.near > 6.5 ? B.dribbleOpen : B.dribbleTight;
+  return b;
+}
+
+/**
+ * Every option the carrier weighs, scored, in the order they are evaluated. `allowed` is false for a pass that the
+ * carrier does not take yet (nobody is pressing him and it is not clearly better than running).
+ */
+export function evaluateOptions(ctx: Ctx, pb: PlayerBrain, rng: Rng, thinking: boolean): Array<Action & { allowed: boolean }> {
+  const keeper = ctx.slot === 0;
+  const out: Array<Action & { allowed: boolean }> = [];
+  const dribble: Action | null = keeper ? null : evalDribble(ctx, pb, rng);
+  if (dribble) out.push({ ...dribble, allowed: true });
+  if (thinking && dribble) return out;
+
+  const pressed = ctx.near <= B.passRadius;
+  const w = ctx.m.world;
+  const mates: number[] = [];
+  for (let s = 0; s < STARTERS; s++) {
+    if (s === ctx.slot) continue;
+    const p = w.players[ctx.t.base + s] as Player;
+    if (p.active) mates.push(ctx.t.base + s);
+  }
+  const dist = (i: number) => Math.hypot((w.players[i] as Player).x - ctx.me.x, (w.players[i] as Player).y - ctx.me.y);
+  mates.sort((a, b) => dist(a) - dist(b) || a - b);
+  const seen = mates.filter((i) => dist(i) >= B.passMin).slice(0, ctx.diff.passOptions);
+
+  // the options, scored in the order they are evaluated (so the random numbers are drawn in a fixed order); whether each is allowed is settled below
+  const cands: Array<{ a: Action; gate: boolean }> = [];
+  const add = (a: Action | null, gate: boolean) => {
+    if (a) cands.push({ a, gate });
+  };
+  // step 5: a keeper with an opponent on top of him does not roll the ball out to a teammate (it went straight to the striker, who gave it
+  // back to the keeper's hands, again and again): he clears it (if a clearance can be made from where he stands)
+  const keeperClear = keeper && ctx.near < B.keeperClearNear ? evalClear(ctx, rng) : null;
+  if (keeperClear) add(keeperClear, false);
+  else {
+    for (const mi of seen) {
+      add(evalPass(ctx, mi, rng, false), true);
+      if (dist(mi) >= B.longFrom) add(evalPass(ctx, mi, rng, true), true);
+    }
+    // step 5: a lofted ball to a team-mate a long way off (a switch of play, a ball over the top) was only looked at for the few nearest team-mates, so
+    // it never was: the far ones are looked at too, as many as `passOptions - 3` (Easy 1, Normal 2, Hard 5, Legend 7), nearest first
+    if (B.longScan) {
+      let far = 0;
+      for (const mi of mates) {
+        if (far >= Math.max(1, ctx.diff.passOptions - 3)) break;
+        if (seen.includes(mi) || dist(mi) < B.longFrom) continue;
+        far++;
+        add(evalPass(ctx, mi, rng, true), true);
+      }
+    }
+    if (!keeper) add(evalShot(ctx, rng), false);
+    if ((ctx.near <= B.clearRadius && ctx.me.x * ctx.dir < -(L / 2) * B.clearThird) || keeper) add(evalClear(ctx, rng), false);
+  }
+
+  if (dribble) {
+    // step 5: impatience. While a safe pass is on (a ground pass of at most `safeRange` m that is likely to arrive: `safePass`), the longer he has run with the ball the less
+    // the dribble is worth against it, so the build-up goes pass by pass instead of one man running the length of the pitch. It fades out as he
+    // nears their goal (full from `impatienceFar` m from the goal line, none within `impatienceNear` m): the patience is for the build-up, in the box he decides.
+    // how far he looks for it grows with the difficulty, as the number of pass options does (Easy 0.6 x, Normal 1 x, Hard 1.6 x, Legend 2 x)
+    const safeRange = (B.safeRange * ctx.diff.passOptions) / 5;
+    const safe = cands.some((c) => c.a.type === 'pass' && (c.a.info?.pSucc ?? 0) >= B.safePass && (c.a.info?.distance ?? Infinity) <= safeRange);
+    if (safe) {
+      const toGoal = L / 2 - ctx.me.x * ctx.dir;
+      const fade = clamp((toGoal - B.impatienceNear) / (B.impatienceFar - B.impatienceNear), 0, 1);
+      dribble.score -= B.impatience * fade * Math.max(0, (ctx.m.steps - pb.heldSince) * SIM.dt);
+      (out[0] as Action).score = dribble.score;
+    }
+  }
+  const floor = dribble ? dribble.score + B.passMargin : -Infinity;
+  // step 5: a carrier with nowhere to run (the dribble's best end is within `corneredWithin` of him: the goal line, a corner) or who
+  // has held the ball longer than `holdSeconds` is not kept from passing by the gate; found by the balance run (a 20 s stand-still in a corner)
+  const cornered = dribble !== null && Math.hypot(dribble.tx - ctx.me.x, dribble.ty - ctx.me.y) < B.corneredWithin;
+  const held = (ctx.m.steps - pb.heldSince) * SIM.dt > B.holdSeconds;
+  // ... and then the dribble itself is not an option any more (it scored best because the ball is worth most near their goal, though it goes nowhere)
+  if (dribble && (cornered || held)) (out[0] as Action & { allowed: boolean }).allowed = false;
+  for (const c of cands) out.push({ ...c.a, allowed: !c.gate || pressed || keeper || cornered || held || c.a.score >= floor });
+  // step 5: in a scrum (the ball has not left one small place for `scrumSeconds`) the only thing to do is to get it away
+  if (ctx.t.scrumSteps * SIM.dt > B.scrumSeconds && !keeper) {
+    if (!out.some((o) => o.type === 'clear')) {
+      const c = evalClear(ctx, rng);
+      if (c) out.push({ ...c, allowed: true });
+    }
+    if (out.some((o) => o.type === 'clear')) for (const o of out) o.allowed = o.type === 'clear';
+  }
+  return out;
+}
+
+/**
+ * The carrier's choice: the best allowed option. While he is still looking up (`thinking`), only the dribble. A computer
+ * carrier is not tempted to pass until a defender is within `passRadius`, or a pass is clearly better than running
+ * (`passMargin`): he runs into space and passes when closed down.
+ */
+export function chooseAction(ctx: Ctx, pb: PlayerBrain, rng: Rng, thinking: boolean): Action {
+  const options = evaluateOptions(ctx, pb, rng, thinking);
+  let best: Action | null = null;
+  for (const a of options) if (a.allowed && (!best || a.score > best.score)) best = a;
+  if (best) return best;
+  const clear = evalClear(ctx, rng);
+  if (clear) return clear;
+  // nothing at all can be done (a clearance is not possible from here): stand still with the ball
+  return options[0] ?? { type: 'dribble', score: -1, receiver: NONE, plan: null, angle: ctx.me.heading, speed: 0, tx: ctx.me.x, ty: ctx.me.y };
+}
+
+// ------------------------------------------------------------------ doing it
+
+/** Starts what the carrier chose: a dribble sets his heading and speed, a kick starts the button hold. */
+export function startAction(ctx: Ctx, pb: PlayerBrain, a: Action): void {
+  const m = ctx.m;
+  ctx.t.chosen[a.type] = (ctx.t.chosen[a.type] ?? 0) + 1;
+  if (a.type === 'dribble') {
+    pb.dribbleDir = a.angle;
+    pb.tx = a.tx;
+    pb.ty = a.ty;
+    pb.speedCmd = a.speed;
+    return;
+  }
+  const plan = a.plan as KickPlan;
+  const act: KickAct = {
+    kind: plan.kind,
+    phase: 'charge',
+    start: m.steps,
+    steps: plan.steps,
+    released: -1,
+    receiver: a.receiver,
+    tx: a.tx,
+    ty: a.ty,
+    tvx: 0,
+    tvy: 0,
+    shot: a.type === 'shoot',
+  };
+  if (a.receiver >= 0) {
+    const mate = m.world.players[a.receiver] as Player;
+    if (mate.speed > 1.2) {
+      act.tvx = Math.cos(mate.heading) * mate.speed;
+      act.tvy = Math.sin(mate.heading) * mate.speed;
+    }
+    ctx.t.pass = { from: ctx.index, to: a.receiver, x: plan.ax, y: plan.ay, until: m.steps + plan.steps + Math.round((plan.eta + 3) / SIM.dt) };
+  }
+  pb.act = act;
+  pb.dribbleDir = Number.NaN;
+}
+
+/** Forces a pass to one teammate now (tests and the human's pass assist use the same planning): returns false if it cannot be made. */
+export function startPassTo(m: AiMatch, t: TeamBrain, slot: number, receiver: number, loft = false): boolean {
+  const ctx = buildCtx(m, t, slot);
+  const mate = m.world.players[receiver] as Player;
+  const moving = mate.speed > 1.2;
+  const vx = moving ? Math.cos(mate.heading) * mate.speed : 0;
+  const vy = moving ? Math.sin(mate.heading) * mate.speed : 0;
+  const plan = loft ? planLong(ctx.body, mate.x, mate.y, vx, vy) : planPass(ctx.body, mate.x, mate.y, vx, vy);
+  if (!plan.feasible) return false;
+  const pb = t.players[slot] as PlayerBrain;
+  startAction(ctx, pb, { type: loft ? 'long' : 'pass', score: 0, receiver, plan, angle: 0, speed: 0, tx: plan.ax, ty: plan.ay });
+  pb.state = 'carry';
+  return true;
+}
+
+/** Forces a shot now at the corner the carrier would choose, or at `aimY` on the goal line. */
+export function startShotAt(m: AiMatch, t: TeamBrain, slot: number, aimY?: number): boolean {
+  const ctx = buildCtx(m, t, slot);
+  const goalX = (SIM.pitch.length / 2) * ctx.dir;
+  const half = SIM.goal.width / 2 - B.postMargin;
+  const y = aimY ?? (ctx.me.y >= 0 ? -half : half);
+  const plan = planShot(ctx.body, goalX, y);
+  const pb = t.players[slot] as PlayerBrain;
+  startAction(ctx, pb, { type: 'shoot', score: 0, receiver: NONE, plan, angle: 0, speed: 0, tx: goalX, ty: y });
+  pb.state = 'carry';
+  return true;
+}
+
+/** The carrier's decision, at his decision tick: what he does with the ball. */
+export function carrierDecide(t: TeamBrain, pb: PlayerBrain, index: number, m: AiMatch, rng: Rng): void {
+  pb.state = 'carry';
+  if (pb.act) return;
+  const ctx = buildCtx(m, t, index - t.base);
+  if (!pb.hadBall) {
+    pb.hadBall = true;
+    pb.heldSince = m.steps;
+    pb.thinkUntil = m.steps + Math.round(ctx.diff.thinkSeconds / SIM.dt);
+    if (Number.isNaN(pb.dribbleDir)) pb.dribbleDir = Math.atan2(ctx.me.y * -0.5, (L / 2) * ctx.dir - ctx.me.x);
+  }
+  const a = chooseAction(ctx, pb, rng, m.steps < pb.thinkUntil);
+  startAction(ctx, pb, a);
+  if (a.type === 'dribble') return;
+  // the carrier does not keep walking away from the kick: the stick will be put on the aim
+}
+
+// ------------------------------------------------------------------ every step
+
+const BUTTON = { pass: 'pass', shoot: 'shoot', long: 'long', through: 'through' } as const;
+
+/** Where the ball should be sent now, with the receiver's current position, as a unit direction and where it leaves from. */
+function aimNow(m: AiMatch, me: Player, a: KickAct): { dx: number; dy: number } {
+  const body: Body = { x: me.x, y: me.y, heading: me.heading, speed: me.speed, strongFoot: me.strongFoot };
+  const w = m.world;
+  let tx = a.tx;
+  let ty = a.ty;
+  if (a.receiver >= 0) {
+    const mate = w.players[a.receiver] as Player;
+    const moving = mate.speed > 1.2;
+    const vx = moving ? Math.cos(mate.heading) * mate.speed : 0;
+    const vy = moving ? Math.sin(mate.heading) * mate.speed : 0;
+    let T = 0;
+    const v0 = launchSpeeds(a.kind, powerOfSteps(a.kind, a.steps)).h;
+    if (a.kind === 'long') T = longLanding(a.steps).t;
+    for (let i = 0; i < 3; i++) {
+      tx = clamp(mate.x + vx * T, -L / 2 - 1, L / 2 + 1);
+      ty = clamp(mate.y + vy * T, -W / 2 - 1, W / 2 + 1);
+      if (a.kind === 'long') break;
+      const o = aimFrom(body, a.kind, tx, ty);
+      const t2 = rollTime(v0, Math.hypot(tx - o.ox, ty - o.oy));
+      T = Number.isFinite(t2) ? t2 : v0 / SIM.ball.rollDecel;
+    }
+  }
+  const o = aimFrom(body, a.kind, tx, ty);
+  return { dx: o.dx, dy: o.dy };
+}
+
+/**
+ * Every step, after the steering: the carrier's kick (hold the button, then let go with the stick on the aim and the
+ * error), and a defender's tackle. Writes buttons into `out` (all up when it is called).
+ */
+export function applyBall(m: AiMatch, t: TeamBrain, slot: number, index: number, out: SimInput, rng: Rng): void {
+  const w = m.world;
+  const me = w.players[index] as Player;
+  const pb = t.players[slot] as PlayerBrain;
+  const ball = w.ball;
+
+  const act = pb.act;
+  if (act) {
+    if (ball.owner !== index && act.phase === 'charge') {
+      pb.act = null; // the ball went (tackled, or a heavy touch): nothing to kick
+      if (t.pass && t.pass.from === index && ball.owner >= 0) t.pass = null;
+    } else if (act.phase === 'charge') {
+      if (m.steps - act.start < act.steps) {
+        const aim = aimNow(m, me, act);
+        out[BUTTON[act.kind]] = true;
+        setMove(out, aim.dx, aim.dy, SIM.player.closeSpeed);
+      } else {
+        const aim = aimNow(m, me, act);
+        const sigma = errorSigma({
+          kind: act.kind,
+          rating: ratingOf(me, act.kind === 'shoot' ? 'shooting' : 'passing'),
+          bodyAngle: Math.abs(wrapPi(Math.atan2(aim.dy, aim.dx) - me.heading)),
+          power: powerOfSteps(act.kind, act.steps),
+          pressure: nearestOpponent(m, t, me),
+          weak: weakShare(me, aim.dx, aim.dy),
+          sprint: sprintShare(me),
+          stamina: me.stamina,
+          range: Math.hypot(act.tx - me.x, act.ty - me.y),
+        });
+        const dir = rotate(aim.dx, aim.dy, sampleError(rng, sigma));
+        out.x = dir.x * 0.15;
+        out.y = dir.y * 0.15;
+        out.sprint = 0;
+        act.phase = 'wait';
+        act.released = m.steps;
+        if (t.pass && t.pass.from === index) t.pass.until = Math.max(t.pass.until, m.steps + 240);
+      }
+    } else {
+      // the kick is on its way: stand still (the world turns him to the kick and counts the delay)
+      out.x = 0;
+      out.y = 0;
+      out.sprint = 0;
+      if ((!me.kick.active && m.steps > act.released) || m.steps > act.released + 30) pb.act = null;
+    }
+    return;
+  }
+
+  // ---- a defender's tackle
+  if (ball.owner < 0) {
+    pb.chanceSince = -1;
+    return;
+  }
+  const owner = w.players[ball.owner] as Player;
+  if (owner.team === me.team || slot === 0) {
+    pb.chanceSince = -1;
+    return;
+  }
+  // step 5: in a scrum (the ball has stayed in one small place for `scrumSeconds`) the defenders hold their tackles, so the carrier can get the ball away:
+  // two players taking it off each other every half second, 10 s on end, was the longest stuck state the balance run found
+  if (t.scrumSteps * SIM.dt > B.scrumSeconds) {
+    pb.chanceSince = -1;
+    return;
+  }
+  const dBall = Math.hypot(ball.x - me.x, ball.y - me.y);
+  if (dBall > AI.defend.reach) {
+    if (dBall > 3) pb.chanceSince = -1;
+    return;
+  }
+  if (!tackleChanceGood(m, me, owner)) {
+    pb.chanceSince = -1;
+    return;
+  }
+  if (pb.chanceSince < 0) pb.chanceSince = m.steps;
+  const react = Math.round(difficultyOf(m).reactSeconds / SIM.dt);
+  const fromOwner = Math.abs(wrapPi(Math.atan2(me.y - owner.y, me.x - owner.x) - owner.heading));
+  if (
+    pb.tackleGate &&
+    m.steps - pb.chanceSince >= react &&
+    m.steps >= pb.tackleAt &&
+    me.tackleLock <= 0 &&
+    ball.protect <= 0 &&
+    fromOwner <= SIM.possession.tackleArc - 0.1
+  ) {
+    out.shoot = true; // one step of the Tackle button
+    pb.tackleAt = m.steps + AI.defend.cooldownSteps;
+    pb.tackleGate = false;
+  }
+}
+
+function nearestOpponent(m: AiMatch, t: TeamBrain, me: Player): number {
+  const oppBase = (1 - t.team) * STARTERS;
+  let d = Infinity;
+  for (let s = 0; s < STARTERS; s++) {
+    const p = m.world.players[oppBase + s] as Player;
+    if (p.active) d = Math.min(d, Math.hypot(p.x - me.x, p.y - me.y));
+  }
+  return d;
+}
+
+/** The ball carrier's usual distance from his feet at his speed (the world's gap), and so whether his touch has taken it away from him. */
+function usualGap(o: Player): number {
+  const c = SIM.possession;
+  const pl = SIM.player;
+  const s = o.speed;
+  let gap: number;
+  if (s <= pl.closeSpeed) gap = c.gapWalk;
+  else if (s <= pl.jogSpeed) gap = c.gapWalk + (c.gapJog - c.gapWalk) * ((s - pl.closeSpeed) / (pl.jogSpeed - pl.closeSpeed));
+  else gap = c.gapJog + (c.gapSprint - c.gapJog) * clamp((s - pl.jogSpeed) / (pl.sprintSpeed - pl.jogSpeed), 0, 1);
+  return gap * Math.min(1, o.height / pl.height);
+}
+
+/**
+ * "Tackle only when the chance is good": the carrier's touch has taken the ball away from his body, or the defender has
+ * reached the ball (it is at his feet), or the carrier is facing away from the defender (the defender is more than
+ * `awayAngle` off his front), or he has stood still a long time.
+ */
+export function tackleChanceGood(m: AiMatch, me: Player, owner: Player): boolean {
+  const ball = m.world.ball;
+  const D = AI.defend;
+  const away = Math.hypot(ball.x - owner.x, ball.y - owner.y);
+  if (away > Math.max(D.exposedMin, usualGap(owner) + D.exposedExtra)) return true;
+  // he has reached the ball: it is at his feet, between the two of them
+  if (Math.hypot(ball.x - me.x, ball.y - me.y) <= D.reached) return true;
+  const off = Math.abs(wrapPi(Math.atan2(me.y - owner.y, me.x - owner.x) - owner.heading));
+  if (off > (D.awayAngle * Math.PI) / 180) return true;
+  return owner.stillTime > D.stillSeconds;
+}
+
+/** At a decision tick: does this defender go for the ball if the chance is good (his tackling rating and luck), and does the presser lunge now. */
+export function considerTackle(t: TeamBrain, pb: PlayerBrain, index: number, m: AiMatch, rng: Rng): void {
+  const w = m.world;
+  const ball = w.ball;
+  pb.lunge = false;
+  if (ball.owner < 0) {
+    pb.tackleGate = false;
+    return;
+  }
+  const owner = w.players[ball.owner] as Player;
+  const me = w.players[index] as Player;
+  if (owner.team === me.team || Math.hypot(ball.x - me.x, ball.y - me.y) > 4) {
+    pb.tackleGate = false;
+    return;
+  }
+  const rating = ratingOf(me, 'tackling');
+  const p = AI.defend.tackleChanceLo + ((AI.defend.tackleChanceHi - AI.defend.tackleChanceLo) * rating) / 99;
+  pb.tackleGate = rng.chance(p);
+  if (pb.tackleGate && tackleChanceGood(m, me, owner)) pb.lunge = true;
+}
+
+// ------------------------------------------------------------------ receiving
+
+/**
+ * Where a player should run to meet a loose ball: the first place along the ball's path (the world's rolling slowdown, a
+ * lofted ball's flight and first bounce) he can reach by the time the ball is there; if he can reach none, where the ball
+ * will come to rest, or the last place looked at.
+ */
+export function interceptPoint(m: AiMatch, me: Player): { x: number; y: number; t: number; ok: boolean } {
+  const b = m.world.ball;
+  const g = SIM.ball.gravity;
+  const r = SIM.ball.radius;
+  const v0 = Math.hypot(b.vx, b.vy);
+  const ux = v0 > 1e-6 ? b.vx / v0 : 0;
+  const uy = v0 > 1e-6 ? b.vy / v0 : 0;
+  const air = b.z > r + 0.05 || b.vz > 0.5;
+  const tLand = air ? (b.vz + Math.sqrt(Math.max(0, b.vz * b.vz + 2 * g * (b.z - r)))) / g : 0;
+  const a = SIM.ball.rollDecel;
+  const accel = SIM.player.accel;
+  const top = SIM.player.sprintSpeed;
+  const dAcc = (top * top) / (2 * accel);
+  const reachTime = (d: number) => (d <= 0 ? 0 : d < dAcc ? Math.sqrt((2 * d) / accel) : top / accel + (d - dAcc) / top);
+  let px = b.x;
+  let py = b.y;
+  let found = false;
+  let tFound = 4;
+  for (let k = 1; k <= 40; k++) {
+    const t = k * 0.1;
+    // step 5: a ball in the air cannot be taken in the air (the world gives it to a foot only below 0.6 m): the receiver runs to where it comes
+    // down, not to a point under its flight, where he used to stand while it went over his head (3 of 4 lofted balls were lost that way)
+    if (air && t < tLand - 0.05) continue;
+    let s: number;
+    if (air && t < tLand) s = v0 * t;
+    else {
+      const after = air ? t - tLand : t;
+      const vh = air ? v0 * SIM.ball.bounceGrip : v0;
+      const base = air ? v0 * tLand : 0;
+      const tt = Math.min(after, vh / a);
+      s = base + vh * tt - 0.5 * a * tt * tt;
+    }
+    px = b.x + ux * s;
+    py = b.y + uy * s;
+    if (reachTime(Math.max(0, Math.hypot(px - me.x, py - me.y) - 0.5)) <= t) {
+      found = true;
+      tFound = t;
+      break;
+    }
+  }
+  return { x: clamp(px, -L / 2 - 1, L / 2 + 1), y: clamp(py, -W / 2 - 1, W / 2 + 1), t: tFound, ok: found };
+}
+
+/** True while `p` has a pass coming to him from a teammate, or has just been told one is. */
+export function isReceiver(t: TeamBrain, index: number): boolean {
+  const pr = t.pass;
+  return pr !== null && pr.to === index && pr.from !== index;
+}
+

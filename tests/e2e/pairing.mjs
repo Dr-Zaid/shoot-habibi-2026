@@ -155,7 +155,8 @@ try {
   const hostCtx = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1280, height: 720 } });
   const host = await hostCtx.newPage();
   host.on('pageerror', (e) => console.log(`[host] pageerror: ${e.message}`));
-  await host.goto(`${BASE}/`);
+  // The host page opens in match mode by default; this walk-through is the practice game (the empty pitch, two controllers), so it asks for it.
+  await host.goto(`${BASE}/?mode=practice`);
   let code = '';
   try {
     code = await waitFor(() => host.evaluate(() => window.__game?.roomCode || ''), 25000, 'a room code from the broker');

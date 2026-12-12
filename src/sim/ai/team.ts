@@ -1,0 +1,343 @@
+/**
+ * The team brain. It runs a few times a second (not every step) and works out, for one team, where the block of ten
+ * outfield players should stand and who does what: the shape slides and squeezes with the ball, then the roles (carry,
+ * support, run, press, cover, mark, chase) are given out. The player brains (player.ts) turn that into steering.
+ *
+ * Coordinates: a team attacking towards +x has the pitch in "local" terms `u` (along, own goal line at -52.5, the
+ * attacking goal line at +52.5) and `v` (across, the player's left is +). A team attacking towards -x is the mirror
+ * image: world x and y are both multiplied by its direction (+1 or -1) to get u and v.
+ */
+import { SIM } from '../config';
+import { STARTERS, type FormationName } from '../../data/team';
+import { FORMATIONS } from '../formations';
+import type { Rng } from '../rng';
+import type { SimInput, World } from '../world';
+import { AI, type Difficulty } from './tuning';
+import type { KickKind } from '../world';
+import { keeperSpot } from './keeper';
+
+export type PlayerState = 'hold' | 'support' | 'run' | 'mark' | 'press' | 'cover' | 'carry' | 'chase' | 'keeper';
+
+/** What the brains need to know about a match. `Match` fits it. */
+export interface AiMatch {
+  readonly world: World;
+  /** Steps played so far in the whole match. */
+  readonly steps: number;
+  /** The direction each team attacks along x: +1 towards the right-hand goal. */
+  readonly attackDir: readonly [number, number];
+  readonly teams: readonly [{ readonly formation: FormationName }, { readonly formation: FormationName }];
+  readonly kickoffTeam: 0 | 1;
+  /** How well the computer players play (default 'normal'). It changes their judgement and reactions, never their speed or stamina. */
+  readonly difficulty?: Difficulty;
+  /** Step 3's ball play (passing, shooting, tackling, receiving) is on (the default of `Match` since step 5). Off: the carrier runs the step-2 stand-in dribble and nobody tackles. */
+  readonly ballPlay?: boolean;
+}
+
+export type HumanInputs = ReadonlyArray<SimInput | null | undefined>;
+
+const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
+
+/** A kick the carrier is making: the button is held for `steps` steps, then let go with the stick on the aim (with its error). */
+export interface KickAct {
+  kind: KickKind;
+  /** 'charge': the button is down. 'wait': it was let go and the kick is on its way (the stick is still). */
+  phase: 'charge' | 'wait';
+  /** The match step the button went down, how many steps it is held, and the step it was let go (once it was). */
+  start: number;
+  steps: number;
+  released: number;
+  /** The aim: the receiver (world index, -1 for none), where the ball should arrive and how that point moves (for a lead). */
+  receiver: number;
+  tx: number;
+  ty: number;
+  tvx: number;
+  tvy: number;
+  /** A shot is aimed at a point of the goal line instead. */
+  shot: boolean;
+}
+
+/** A pass on its way (or about to be): who is meant to get it, and where. Read by the receiver and by the team's chaser choice. */
+export interface PassRecord {
+  from: number;
+  to: number;
+  x: number;
+  y: number;
+  /** The step after which it no longer counts. */
+  until: number;
+}
+
+/** What the goalkeeper remembers between steps (step 4): whether a shot is on its way, when he reacts to it, and what he decided. */
+export interface KeeperMemory {
+  /** A shot on target is on its way (cached: found once when it appears, then only checked cheaply). */
+  threat: boolean;
+  /** The match step his dive (or step) starts: the moment the shot was seen plus his reaction time. */
+  actAt: number;
+  /** He has decided what to do about this shot. */
+  decided: boolean;
+  /** Without a dive he steps to this y to meet the ball (NaN: none). */
+  setY: number;
+  /** A dive decided but not yet started (it starts so he arrives as the ball does): the step, and where and how high, and the seconds he will lie after it. */
+  pending: boolean;
+  diveAt: number;
+  diveY: number;
+  diveZ: number;
+  diveDown: number;
+}
+
+/** One computer player's own memory: what he is doing, where he is heading, and the little he needs to remember. */
+export class PlayerBrain {
+  state: PlayerState = 'hold';
+  /** Where he is heading (world coordinates). */
+  tx = 0;
+  ty = 0;
+  /** He is on the move (so the stop and start distances act as a hysteresis, not a jitter). */
+  moving = false;
+  tired = false;
+  /** The step until which he is making a run (a striker). */
+  runUntil = -1;
+  /** His fixed offset from the shape (local u and v, metres). */
+  jitterU = 0;
+  jitterV = 0;
+  /** Where his place in the shape is this update (world). */
+  spotX = 0;
+  spotY = 0;
+
+  // ---- on the ball (step 3)
+  /** He held the ball at his last decision (so the thinking time starts when he gets it). */
+  hadBall = false;
+  /** The step he got the ball (set at his first decision with it): how long he has held it. */
+  heldSince = 0;
+  /** He does not pass, shoot or clear before this step: the time he takes to look up after getting the ball. */
+  thinkUntil = 0;
+  /** The speed (m/s) he dribbles at, and the direction (rad) he chose. */
+  speedCmd = 3.2;
+  dribbleDir = Number.NaN;
+  /** The kick he is making, if any. */
+  act: KickAct | null = null;
+  // ---- defending
+  /** At his last decision he decided to try a tackle when the chance is good, and (a presser only) to go for the ball. */
+  tackleGate = false;
+  lunge = false;
+  /** The step the chance to tackle first appeared (-1: none now), and the step before which he does not press the button again. */
+  chanceSince = -1;
+  tackleAt = 0;
+  /** The goalkeeper's own memory (only slot 0 uses it). */
+  readonly kp: KeeperMemory = { threat: false, actAt: -1, decided: false, setY: Number.NaN, pending: false, diveAt: -1, diveY: 0, diveZ: 0, diveDown: 1.5 };
+}
+
+export class TeamBrain {
+  readonly team: 0 | 1;
+  /** The index of this team's goalkeeper in the world's players (team * 11). */
+  readonly base: number;
+  readonly formation: FormationName;
+  readonly players: PlayerBrain[] = [];
+
+  /** The team has the ball (or had it last, while it is loose): it is in its attacking phase. */
+  attack = false;
+  /** The block, smoothed: where its deepest line is (u), its length, half its width and its sideways shift (v). */
+  b = 0;
+  len: number = AI.shape.lengthOut;
+  half: number = AI.shape.widthOut / 2;
+  shift = 0;
+  private placed = false;
+
+  /** The ball's owner (world index, -1 loose), and the roles of this update. Slots are 0 to 10 within the team, -1 for nobody. */
+  owner = -1;
+  presser = -1;
+  cover = -1;
+  chaser = -1;
+  readonly supports: boolean[] = [];
+  /** For each slot, the opponent (world index) he marks, or -1. */
+  readonly marks: number[] = [];
+
+  /** The stand-in dribble (step 2, used without `ballPlay`): where the carrier is heading (world), until when (step) and who it was chosen for. */
+  wpX = 0;
+  wpY = 0;
+  wpUntil = -1;
+  wpFor = -1;
+  /** A pass on its way from this team's carrier, if any (null: none). */
+  pass: PassRecord | null = null;
+  /** For how many steps the ball has stayed within `AI.scrum.radius` of one place in live play (the same number for both teams; `Brains` sets it). */
+  scrumSteps = 0;
+  /** How many times the carrier chose each kind of action so far (for tests and balance reports). */
+  readonly chosen: Record<string, number> = { pass: 0, long: 0, shoot: 0, clear: 0, dribble: 0 };
+
+  constructor(team: 0 | 1, formation: FormationName, rng: Rng) {
+    this.team = team;
+    this.base = team * STARTERS;
+    this.formation = formation;
+    for (let s = 0; s < STARTERS; s++) {
+      const pb = new PlayerBrain();
+      pb.jitterU = rng.range(-AI.shape.jitter, AI.shape.jitter);
+      pb.jitterV = rng.range(-AI.shape.jitter, AI.shape.jitter);
+      this.players.push(pb);
+      this.supports.push(false);
+      this.marks.push(-1);
+    }
+  }
+
+  /** The deepest and most advanced line of the block (u), and its sideways limit (v from the middle, plus the shift). */
+  get backLine(): number {
+    return this.b;
+  }
+  get frontLine(): number {
+    return this.b + this.len;
+  }
+
+  /** A player can be given a role: he is an outfield player, on the pitch, and no human has him. */
+  private eligible(slot: number, human: HumanInputs): boolean {
+    if (slot < 1) return false;
+    const i = this.base + slot;
+    return human[i] == null;
+  }
+
+  /** The shape and the roles for this moment. `possTeam` is the team in its attacking phase. */
+  plan(m: AiMatch, possTeam: number, human: HumanInputs): void {
+    const w = m.world;
+    const ball = w.ball;
+    const dir = m.attackDir[this.team] as number;
+    const T = AI.shape;
+    this.attack = possTeam === this.team;
+
+    // ---- the block: where the ball is decides where it stands
+    const L = this.attack ? T.lengthIn : T.lengthOut;
+    const H = (this.attack ? T.widthIn : T.widthOut) / 2;
+    const bu = ball.x * dir;
+    const bv = ball.y * dir;
+    const bTarget = clamp(this.attack ? bu - T.attackBallShare * L : T.defendFollow * bu + T.defendFrontAhead - L, T.backLimit, T.frontLimit - L);
+    const shiftTarget = clamp(T.sideShift * bv, -T.sideShiftMax, T.sideShiftMax);
+    if (!this.placed) {
+      this.b = bTarget;
+      this.len = L;
+      this.half = H;
+      this.shift = shiftTarget;
+      this.placed = true;
+    } else {
+      const a = T.smoothing;
+      this.b += (bTarget - this.b) * a;
+      this.len += (L - this.len) * a;
+      this.half += (H - this.half) * a;
+      this.shift += (shiftTarget - this.shift) * a;
+    }
+
+    // ---- everybody's place in it
+    const shape = FORMATIONS[this.formation].play;
+    const vLimit = SIM.pitch.width / 2 - T.sideInset;
+    for (let s = 0; s < STARTERS; s++) {
+      const pb = this.players[s] as PlayerBrain;
+      if (s === 0 && m.ballPlay === true) {
+        // the step-4 goalkeeper: on the line from the middle of his goal to the ball, out by how close and how central it is
+        const spot = keeperSpot(ball.x, ball.y, -(SIM.pitch.length / 2) * dir);
+        pb.spotX = spot.x;
+        pb.spotY = spot.y;
+        continue;
+      }
+      if (s === 0) {
+        // the goalkeeper: on the line from the middle of his goal to the ball, a short way out
+        const gx = -(SIM.pitch.length / 2) * dir;
+        const dx = ball.x - gx;
+        const dy = ball.y;
+        const d = Math.hypot(dx, dy);
+        const k = d < 1e-6 ? 0 : AI.keeper.depth / d;
+        pb.spotX = gx + dx * k;
+        pb.spotY = dy * k;
+        continue;
+      }
+      const slot = shape[s] as { depth: number; wide: number };
+      const u = this.b + slot.depth * this.len + pb.jitterU;
+      const v = clamp(slot.wide * this.half + this.shift + pb.jitterV, -vLimit, vLimit);
+      pb.spotX = u * dir;
+      pb.spotY = v * dir;
+    }
+
+    // ---- the roles
+    const prevPresser = this.presser;
+    const prevCover = this.cover;
+    const prevChaser = this.chaser;
+    this.owner = ball.owner;
+    this.presser = -1;
+    this.cover = -1;
+    this.chaser = -1;
+    this.supports.fill(false);
+    this.marks.fill(-1);
+
+    // a pass that has been received, lost or has taken too long no longer counts
+    if (this.pass && (m.steps > this.pass.until || (ball.owner >= 0 && ball.owner !== this.pass.from))) this.pass = null;
+
+    if (ball.owner < 0) {
+      // a loose ball: the nearest player of each team goes for it, everybody else keeps his place; the receiver of a pass in flight goes for it first
+      const to = this.pass ? this.pass.to - this.base : -1;
+      if (to >= 1 && to < STARTERS && this.eligible(to, human)) this.chaser = to;
+      else this.chaser = this.nearest(w, ball.x, ball.y, -1, prevChaser, human);
+      return;
+    }
+    const owner = w.players[ball.owner]!;
+    if (owner.team === this.team) {
+      // we have it: the three places nearest the carrier offer themselves, at a distance
+      const carrierSlot = ball.owner - this.base;
+      for (let k = 0; k < AI.support.count; k++) {
+        let best = -1;
+        let bestD = Infinity;
+        for (let s = 1; s < STARTERS; s++) {
+          if (this.supports[s] || s === carrierSlot || !this.eligible(s, human) || (this.players[s] as PlayerBrain).runUntil > m.steps) continue;
+          const pb = this.players[s] as PlayerBrain;
+          const d = Math.hypot(pb.spotX - owner.x, pb.spotY - owner.y);
+          if (d < bestD) {
+            bestD = d;
+            best = s;
+          }
+        }
+        if (best < 0) break;
+        this.supports[best] = true;
+      }
+      return;
+    }
+
+    // they have it: the nearest presses, the next covers him, the others mark whoever is dangerous near their place
+    // the strikers stay up as outlets while the ball is behind them: they count as further from it, so the midfield and defence close it down
+    const penalty = ball.x * dir < this.frontLine - 3 ? AI.press.strikerPenalty : 0;
+    this.presser = this.nearest(w, owner.x, owner.y, -1, prevPresser, human, penalty);
+    this.cover = this.nearest(w, owner.x, owner.y, this.presser, prevCover, human, penalty);
+    const oppBase = (1 - this.team) * STARTERS;
+    for (let s = 1; s < STARTERS; s++) {
+      if (s === this.presser || s === this.cover || !this.eligible(s, human)) continue;
+      const pb = this.players[s] as PlayerBrain;
+      let best = -1;
+      let bestD: number = AI.mark.reach;
+      for (let o = 1; o < STARTERS; o++) {
+        const oi = oppBase + o;
+        if (oi === ball.owner || this.marks.includes(oi)) continue;
+        const op = w.players[oi] as (typeof w.players)[number];
+        if (!op.active) continue;
+        const d = Math.hypot(op.x - pb.spotX, op.y - pb.spotY);
+        if (d < bestD) {
+          bestD = d;
+          best = oi;
+        }
+      }
+      this.marks[s] = best;
+    }
+  }
+
+  /**
+   * The eligible slot (not `except`) nearest the point, by where the players really are. The slot that held the job last
+   * time keeps it unless another is `switchMargin` metres nearer, so the job does not flick between two players.
+   */
+  private nearest(w: World, x: number, y: number, except: number, previous: number, human: HumanInputs, strikerPenalty = 0): number {
+    let best = -1;
+    let bestD = Infinity;
+    let prevD = Infinity;
+    for (let s = 1; s < STARTERS; s++) {
+      if (s === except || !this.eligible(s, human)) continue;
+      const p = w.players[this.base + s]!;
+      const d = Math.hypot(p.x - x, p.y - y) + (s >= STARTERS - 2 ? strikerPenalty : 0);
+      if (s === previous) prevD = d;
+      if (d < bestD) {
+        bestD = d;
+        best = s;
+      }
+    }
+    if (previous >= 0 && best !== previous && prevD <= bestD + AI.press.switchMargin) return previous;
+    return best;
+  }
+}

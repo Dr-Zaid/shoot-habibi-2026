@@ -1,0 +1,385 @@
+{
+  "id": "away-test",
+  "name": "Away test XI",
+  "shortName": "AWY",
+  "type": "club",
+  "placeholder": true,
+  "kits": {
+    "home": {
+      "main": "#ef4444",
+      "second": "#15171c",
+      "numberColour": "#ffffff",
+      "pattern": "plain"
+    },
+    "away": {
+      "main": "#15171c",
+      "second": "#ef4444",
+      "numberColour": "#ffffff",
+      "pattern": "plain"
+    }
+  },
+  "formation": "4-4-2",
+  "traits": [],
+  "players": [
+    {
+      "name": "Away 1",
+      "number": 1,
+      "position": "GK",
+      "strongFoot": "right",
+      "height": 1.88,
+      "ratings": {
+        "pace": 48,
+        "acceleration": 46,
+        "stamina": 47,
+        "passing": 46,
+        "shooting": 25,
+        "shotPower": 49,
+        "dribbling": 27,
+        "tackling": 24,
+        "heading": 38,
+        "strength": 62,
+        "goalkeeping": 72
+      }
+    },
+    {
+      "name": "Away 2",
+      "number": 2,
+      "position": "LB",
+      "strongFoot": "left",
+      "height": 1.75,
+      "ratings": {
+        "pace": 59,
+        "acceleration": 59,
+        "stamina": 63,
+        "passing": 59,
+        "shooting": 37,
+        "shotPower": 45,
+        "dribbling": 52,
+        "tackling": 66,
+        "heading": 49,
+        "strength": 57,
+        "goalkeeping": 14
+      }
+    },
+    {
+      "name": "Away 3",
+      "number": 3,
+      "position": "CB",
+      "strongFoot": "right",
+      "height": 1.91,
+      "ratings": {
+        "pace": 46,
+        "acceleration": 53,
+        "stamina": 63,
+        "passing": 55,
+        "shooting": 34,
+        "shotPower": 47,
+        "dribbling": 40,
+        "tackling": 72,
+        "heading": 69,
+        "strength": 71,
+        "goalkeeping": 12
+      }
+    },
+    {
+      "name": "Away 4",
+      "number": 4,
+      "position": "CB",
+      "strongFoot": "right",
+      "height": 1.87,
+      "ratings": {
+        "pace": 49,
+        "acceleration": 49,
+        "stamina": 63,
+        "passing": 55,
+        "shooting": 27,
+        "shotPower": 52,
+        "dribbling": 42,
+        "tackling": 73,
+        "heading": 72,
+        "strength": 71,
+        "goalkeeping": 11
+      }
+    },
+    {
+      "name": "Away 5",
+      "number": 5,
+      "position": "RB",
+      "strongFoot": "right",
+      "height": 1.77,
+      "ratings": {
+        "pace": 65,
+        "acceleration": 62,
+        "stamina": 68,
+        "passing": 52,
+        "shooting": 37,
+        "shotPower": 50,
+        "dribbling": 50,
+        "tackling": 67,
+        "heading": 51,
+        "strength": 54,
+        "goalkeeping": 11
+      }
+    },
+    {
+      "name": "Away 6",
+      "number": 6,
+      "position": "LM",
+      "strongFoot": "left",
+      "height": 1.71,
+      "ratings": {
+        "pace": 69,
+        "acceleration": 65,
+        "stamina": 58,
+        "passing": 58,
+        "shooting": 53,
+        "shotPower": 52,
+        "dribbling": 64,
+        "tackling": 44,
+        "heading": 42,
+        "strength": 44,
+        "goalkeeping": 10
+      }
+    },
+    {
+      "name": "Away 7",
+      "number": 7,
+      "position": "CM",
+      "strongFoot": "right",
+      "height": 1.79,
+      "ratings": {
+        "pace": 54,
+        "acceleration": 61,
+        "stamina": 66,
+        "passing": 69,
+        "shooting": 55,
+        "shotPower": 52,
+        "dribbling": 58,
+        "tackling": 58,
+        "heading": 53,
+        "strength": 54,
+        "goalkeeping": 8
+      }
+    },
+    {
+      "name": "Away 8",
+      "number": 8,
+      "position": "CM",
+      "strongFoot": "right",
+      "height": 1.77,
+      "ratings": {
+        "pace": 59,
+        "acceleration": 57,
+        "stamina": 73,
+        "passing": 64,
+        "shooting": 52,
+        "shotPower": 58,
+        "dribbling": 59,
+        "tackling": 58,
+        "heading": 50,
+        "strength": 53,
+        "goalkeeping": 14
+      }
+    },
+    {
+      "name": "Away 9",
+      "number": 9,
+      "position": "RM",
+      "strongFoot": "right",
+      "height": 1.7,
+      "ratings": {
+        "pace": 64,
+        "acceleration": 68,
+        "stamina": 60,
+        "passing": 63,
+        "shooting": 56,
+        "shotPower": 56,
+        "dribbling": 63,
+        "tackling": 44,
+        "heading": 38,
+        "strength": 50,
+        "goalkeeping": 10
+      }
+    },
+    {
+      "name": "Away 10",
+      "number": 10,
+      "position": "ST",
+      "strongFoot": "right",
+      "height": 1.84,
+      "ratings": {
+        "pace": 63,
+        "acceleration": 64,
+        "stamina": 57,
+        "passing": 47,
+        "shooting": 70,
+        "shotPower": 69,
+        "dribbling": 58,
+        "tackling": 27,
+        "heading": 64,
+        "strength": 66,
+        "goalkeeping": 12
+      }
+    },
+    {
+      "name": "Away 11",
+      "number": 11,
+      "position": "ST",
+      "strongFoot": "right",
+      "height": 1.85,
+      "ratings": {
+        "pace": 61,
+        "acceleration": 65,
+        "stamina": 54,
+        "passing": 52,
+        "shooting": 66,
+        "shotPower": 68,
+        "dribbling": 60,
+        "tackling": 33,
+        "heading": 65,
+        "strength": 59,
+        "goalkeeping": 5
+      }
+    },
+    {
+      "name": "Away 12",
+      "number": 12,
+      "position": "GK",
+      "strongFoot": "right",
+      "height": 1.89,
+      "ratings": {
+        "pace": 44,
+        "acceleration": 43,
+        "stamina": 52,
+        "passing": 47,
+        "shooting": 21,
+        "shotPower": 47,
+        "dribbling": 23,
+        "tackling": 25,
+        "heading": 39,
+        "strength": 60,
+        "goalkeeping": 75
+      }
+    },
+    {
+      "name": "Away 13",
+      "number": 13,
+      "position": "CB",
+      "strongFoot": "right",
+      "height": 1.91,
+      "ratings": {
+        "pace": 50,
+        "acceleration": 52,
+        "stamina": 62,
+        "passing": 52,
+        "shooting": 31,
+        "shotPower": 49,
+        "dribbling": 40,
+        "tackling": 72,
+        "heading": 65,
+        "strength": 73,
+        "goalkeeping": 8
+      }
+    },
+    {
+      "name": "Away 14",
+      "number": 14,
+      "position": "RB",
+      "strongFoot": "right",
+      "height": 1.74,
+      "ratings": {
+        "pace": 62,
+        "acceleration": 62,
+        "stamina": 65,
+        "passing": 53,
+        "shooting": 36,
+        "shotPower": 52,
+        "dribbling": 50,
+        "tackling": 62,
+        "heading": 52,
+        "strength": 55,
+        "goalkeeping": 14
+      }
+    },
+    {
+      "name": "Away 15",
+      "number": 15,
+      "position": "CM",
+      "strongFoot": "right",
+      "height": 1.77,
+      "ratings": {
+        "pace": 57,
+        "acceleration": 57,
+        "stamina": 73,
+        "passing": 70,
+        "shooting": 52,
+        "shotPower": 59,
+        "dribbling": 59,
+        "tackling": 56,
+        "heading": 48,
+        "strength": 56,
+        "goalkeeping": 13
+      }
+    },
+    {
+      "name": "Away 16",
+      "number": 16,
+      "position": "LM",
+      "strongFoot": "left",
+      "height": 1.71,
+      "ratings": {
+        "pace": 69,
+        "acceleration": 68,
+        "stamina": 60,
+        "passing": 57,
+        "shooting": 50,
+        "shotPower": 49,
+        "dribbling": 67,
+        "tackling": 43,
+        "heading": 37,
+        "strength": 48,
+        "goalkeeping": 8
+      }
+    },
+    {
+      "name": "Away 17",
+      "number": 17,
+      "position": "ST",
+      "strongFoot": "right",
+      "height": 1.86,
+      "ratings": {
+        "pace": 65,
+        "acceleration": 65,
+        "stamina": 61,
+        "passing": 51,
+        "shooting": 65,
+        "shotPower": 65,
+        "dribbling": 59,
+        "tackling": 30,
+        "heading": 59,
+        "strength": 59,
+        "goalkeeping": 4
+      }
+    },
+    {
+      "name": "Away 18",
+      "number": 18,
+      "position": "ST",
+      "strongFoot": "right",
+      "height": 1.85,
+      "ratings": {
+        "pace": 64,
+        "acceleration": 61,
+        "stamina": 57,
+        "passing": 45,
+        "shooting": 66,
+        "shotPower": 63,
+        "dribbling": 59,
+        "tackling": 26,
+        "heading": 62,
+        "strength": 65,
+        "goalkeeping": 7
+      }
+    }
+  ]
+}

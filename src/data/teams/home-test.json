@@ -1,0 +1,385 @@
+{
+  "id": "home-test",
+  "name": "Home test XI",
+  "shortName": "HOM",
+  "type": "club",
+  "placeholder": true,
+  "kits": {
+    "home": {
+      "main": "#3b82f6",
+      "second": "#ffffff",
+      "numberColour": "#ffffff",
+      "pattern": "plain"
+    },
+    "away": {
+      "main": "#ffffff",
+      "second": "#3b82f6",
+      "numberColour": "#3b82f6",
+      "pattern": "plain"
+    }
+  },
+  "formation": "4-4-2",
+  "traits": [],
+  "players": [
+    {
+      "name": "Home 1",
+      "number": 1,
+      "position": "GK",
+      "strongFoot": "right",
+      "height": 1.89,
+      "ratings": {
+        "pace": 46,
+        "acceleration": 44,
+        "stamina": 53,
+        "passing": 49,
+        "shooting": 24,
+        "shotPower": 46,
+        "dribbling": 27,
+        "tackling": 27,
+        "heading": 37,
+        "strength": 61,
+        "goalkeeping": 74
+      }
+    },
+    {
+      "name": "Home 2",
+      "number": 2,
+      "position": "LB",
+      "strongFoot": "left",
+      "height": 1.74,
+      "ratings": {
+        "pace": 65,
+        "acceleration": 59,
+        "stamina": 68,
+        "passing": 57,
+        "shooting": 34,
+        "shotPower": 52,
+        "dribbling": 52,
+        "tackling": 67,
+        "heading": 52,
+        "strength": 59,
+        "goalkeeping": 10
+      }
+    },
+    {
+      "name": "Home 3",
+      "number": 3,
+      "position": "CB",
+      "strongFoot": "right",
+      "height": 1.91,
+      "ratings": {
+        "pace": 51,
+        "acceleration": 50,
+        "stamina": 62,
+        "passing": 50,
+        "shooting": 28,
+        "shotPower": 52,
+        "dribbling": 38,
+        "tackling": 67,
+        "heading": 64,
+        "strength": 67,
+        "goalkeeping": 13
+      }
+    },
+    {
+      "name": "Home 4",
+      "number": 4,
+      "position": "CB",
+      "strongFoot": "right",
+      "height": 1.87,
+      "ratings": {
+        "pace": 48,
+        "acceleration": 47,
+        "stamina": 58,
+        "passing": 54,
+        "shooting": 30,
+        "shotPower": 48,
+        "dribbling": 36,
+        "tackling": 66,
+        "heading": 67,
+        "strength": 68,
+        "goalkeeping": 7
+      }
+    },
+    {
+      "name": "Home 5",
+      "number": 5,
+      "position": "RB",
+      "strongFoot": "right",
+      "height": 1.72,
+      "ratings": {
+        "pace": 63,
+        "acceleration": 61,
+        "stamina": 69,
+        "passing": 58,
+        "shooting": 41,
+        "shotPower": 51,
+        "dribbling": 52,
+        "tackling": 60,
+        "heading": 48,
+        "strength": 55,
+        "goalkeeping": 9
+      }
+    },
+    {
+      "name": "Home 6",
+      "number": 6,
+      "position": "LM",
+      "strongFoot": "left",
+      "height": 1.71,
+      "ratings": {
+        "pace": 65,
+        "acceleration": 63,
+        "stamina": 65,
+        "passing": 59,
+        "shooting": 52,
+        "shotPower": 53,
+        "dribbling": 63,
+        "tackling": 38,
+        "heading": 36,
+        "strength": 48,
+        "goalkeeping": 7
+      }
+    },
+    {
+      "name": "Home 7",
+      "number": 7,
+      "position": "CM",
+      "strongFoot": "right",
+      "height": 1.77,
+      "ratings": {
+        "pace": 54,
+        "acceleration": 61,
+        "stamina": 69,
+        "passing": 67,
+        "shooting": 53,
+        "shotPower": 59,
+        "dribbling": 58,
+        "tackling": 59,
+        "heading": 54,
+        "strength": 58,
+        "goalkeeping": 14
+      }
+    },
+    {
+      "name": "Home 8",
+      "number": 8,
+      "position": "CM",
+      "strongFoot": "right",
+      "height": 1.76,
+      "ratings": {
+        "pace": 59,
+        "acceleration": 55,
+        "stamina": 74,
+        "passing": 69,
+        "shooting": 54,
+        "shotPower": 54,
+        "dribbling": 61,
+        "tackling": 58,
+        "heading": 50,
+        "strength": 57,
+        "goalkeeping": 11
+      }
+    },
+    {
+      "name": "Home 9",
+      "number": 9,
+      "position": "RM",
+      "strongFoot": "right",
+      "height": 1.71,
+      "ratings": {
+        "pace": 69,
+        "acceleration": 70,
+        "stamina": 65,
+        "passing": 56,
+        "shooting": 51,
+        "shotPower": 51,
+        "dribbling": 67,
+        "tackling": 40,
+        "heading": 40,
+        "strength": 49,
+        "goalkeeping": 10
+      }
+    },
+    {
+      "name": "Home 10",
+      "number": 10,
+      "position": "ST",
+      "strongFoot": "right",
+      "height": 1.84,
+      "ratings": {
+        "pace": 65,
+        "acceleration": 67,
+        "stamina": 55,
+        "passing": 50,
+        "shooting": 69,
+        "shotPower": 66,
+        "dribbling": 56,
+        "tackling": 33,
+        "heading": 58,
+        "strength": 65,
+        "goalkeeping": 5
+      }
+    },
+    {
+      "name": "Home 11",
+      "number": 11,
+      "position": "ST",
+      "strongFoot": "right",
+      "height": 1.84,
+      "ratings": {
+        "pace": 61,
+        "acceleration": 64,
+        "stamina": 56,
+        "passing": 45,
+        "shooting": 68,
+        "shotPower": 66,
+        "dribbling": 57,
+        "tackling": 30,
+        "heading": 63,
+        "strength": 62,
+        "goalkeeping": 6
+      }
+    },
+    {
+      "name": "Home 12",
+      "number": 12,
+      "position": "GK",
+      "strongFoot": "right",
+      "height": 1.88,
+      "ratings": {
+        "pace": 48,
+        "acceleration": 42,
+        "stamina": 53,
+        "passing": 50,
+        "shooting": 25,
+        "shotPower": 47,
+        "dribbling": 24,
+        "tackling": 28,
+        "heading": 40,
+        "strength": 62,
+        "goalkeeping": 69
+      }
+    },
+    {
+      "name": "Home 13",
+      "number": 13,
+      "position": "CB",
+      "strongFoot": "right",
+      "height": 1.88,
+      "ratings": {
+        "pace": 49,
+        "acceleration": 53,
+        "stamina": 60,
+        "passing": 53,
+        "shooting": 31,
+        "shotPower": 53,
+        "dribbling": 34,
+        "tackling": 68,
+        "heading": 72,
+        "strength": 67,
+        "goalkeeping": 9
+      }
+    },
+    {
+      "name": "Home 14",
+      "number": 14,
+      "position": "RB",
+      "strongFoot": "right",
+      "height": 1.73,
+      "ratings": {
+        "pace": 60,
+        "acceleration": 62,
+        "stamina": 69,
+        "passing": 57,
+        "shooting": 39,
+        "shotPower": 51,
+        "dribbling": 54,
+        "tackling": 64,
+        "heading": 53,
+        "strength": 55,
+        "goalkeeping": 11
+      }
+    },
+    {
+      "name": "Home 15",
+      "number": 15,
+      "position": "CM",
+      "strongFoot": "right",
+      "height": 1.76,
+      "ratings": {
+        "pace": 58,
+        "acceleration": 58,
+        "stamina": 70,
+        "passing": 66,
+        "shooting": 52,
+        "shotPower": 57,
+        "dribbling": 58,
+        "tackling": 57,
+        "heading": 52,
+        "strength": 53,
+        "goalkeeping": 8
+      }
+    },
+    {
+      "name": "Home 16",
+      "number": 16,
+      "position": "LM",
+      "strongFoot": "left",
+      "height": 1.72,
+      "ratings": {
+        "pace": 64,
+        "acceleration": 65,
+        "stamina": 64,
+        "passing": 61,
+        "shooting": 49,
+        "shotPower": 55,
+        "dribbling": 63,
+        "tackling": 46,
+        "heading": 42,
+        "strength": 47,
+        "goalkeeping": 10
+      }
+    },
+    {
+      "name": "Home 17",
+      "number": 17,
+      "position": "ST",
+      "strongFoot": "right",
+      "height": 1.85,
+      "ratings": {
+        "pace": 67,
+        "acceleration": 65,
+        "stamina": 55,
+        "passing": 45,
+        "shooting": 69,
+        "shotPower": 68,
+        "dribbling": 59,
+        "tackling": 27,
+        "heading": 61,
+        "strength": 66,
+        "goalkeeping": 6
+      }
+    },
+    {
+      "name": "Home 18",
+      "number": 18,
+      "position": "ST",
+      "strongFoot": "right",
+      "height": 1.83,
+      "ratings": {
+        "pace": 61,
+        "acceleration": 62,
+        "stamina": 58,
+        "passing": 46,
+        "shooting": 65,
+        "shotPower": 66,
+        "dribbling": 59,
+        "tackling": 28,
+        "heading": 59,
+        "strength": 64,
+        "goalkeeping": 12
+      }
+    }
+  ]
+}

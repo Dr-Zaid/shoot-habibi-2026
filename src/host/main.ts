@@ -2,17 +2,22 @@
  * The computer page: lobby with QR, the room, the simulation loop, the scene, the debug overlay.
  */
 import qrcode from 'qrcode-generator';
+import { AWAY_TEST, HOME_TEST } from '../data/teams';
 import { KeyboardController } from '../input/keyboard';
 import { BTN, padUrl } from '../net/protocol';
 import type { PadState } from '../net/protocol';
 import { Room } from '../net/room';
 import type { ControllerInfo } from '../net/room';
 import { PeerHostTransport } from '../net/transport';
+import { PLAYER_LOOKS, matchLooks } from '../render/kits';
 import { Stage } from '../render/stage';
+import { DIFFICULTIES, type Difficulty } from '../sim/ai';
 import { SIM } from '../sim/config';
 import { inputFromPad } from '../sim/input';
+import { HALF_MINUTES_OPTIONS, Match, type HalfMinutes } from '../sim/match';
 import type { SimInput } from '../sim/world';
-import { World } from '../sim/world';
+import { NO_INPUT, World } from '../sim/world';
+import { MatchHud } from './hud';
 
 const $ = <T extends HTMLElement>(id: string): T => {
   const el = document.getElementById(id);
@@ -22,9 +27,37 @@ const $ = <T extends HTMLElement>(id: string): T => {
 
 // ------------------------------------------------------------------ state
 
-const world = new World();
+/**
+ * Two modes. "match" (the default): 11 against 11 on a `Match`; the first phone (or the keyboard, with no phone) plays the home
+ * team (blue), a second phone the away team (red), and the computer plays the side nobody plays. "practice": the empty pitch with
+ * the two controllers, exactly as before. Chosen in the lobby or by the address: ?mode=practice or ?mode=match. For the tests the
+ * address also takes ?seed=N (the match's seed), ?kickoff=0|1 (the team that kicks off), ?half=3|5|8 and ?difficulty=easy|normal|hard|legend.
+ */
+type Mode = 'match' | 'practice';
+const params = new URLSearchParams(location.search);
+const intParam = (name: string): number | null => {
+  const v = params.get(name);
+  if (v === null || v.trim() === '') return null;
+  const n = Number(v);
+  return Number.isInteger(n) ? n : null;
+};
+let mode: Mode = params.get('mode') === 'practice' ? 'practice' : 'match';
+let halfMinutes: HalfMinutes = (HALF_MINUTES_OPTIONS as readonly number[]).includes(intParam('half') ?? -1) ? (intParam('half') as HalfMinutes) : 5;
+let difficulty: Difficulty = (DIFFICULTIES as readonly string[]).includes(params.get('difficulty') ?? '') ? (params.get('difficulty') as Difficulty) : 'normal';
+const urlSeed = intParam('seed');
+const urlKickoff = intParam('kickoff') === 0 ? 0 : intParam('kickoff') === 1 ? 1 : null;
+const TEAMS = [HOME_TEST, AWAY_TEST] as const;
+
 const keyboard = new KeyboardController();
 keyboard.attach();
+let world = new World();
+let match: Match | null = null;
+/** A match has been kicked off (the lobby is closed). The match does not run before that: the clock counts every step. */
+let started = false;
+/** Test hook: the page stops running and drawing by itself and moves only when `__game.advance` says so. */
+let manual = false;
+/** The match is held (half-time) until this time (ms). */
+let holdUntil = 0;
 let paused = false;
 let lobbyHidden = false;
 let roomCode = '';
@@ -33,6 +66,10 @@ let stage: Stage | null = null;
 let stageError = '';
 let fps = 0;
 const dropped = [false, false];
+let hud: MatchHud;
+/** Full time was reached at this time (ms), for the pause before a kick button on the phone counts as "play again". */
+let fullTimeAt = 0;
+const prevKick = [false, false];
 
 const room = new Room(
   {
@@ -41,14 +78,29 @@ const room = new Room(
       if (reconnect && paused) {
         paused = false;
         room.broadcastPause(false);
+        hud.say('', 0, performance.now());
       }
+      if (mode === 'match' && !started) rebuildMatchIfSeatsChanged();
+      else if (mode === 'match' && player === 1 && match && match.control && match.control.seats.length < 2) hud.say('Player 2 joins at the next match', 4000, performance.now());
       renderPills();
     },
     onDrop: (player) => {
       dropped[player] = true;
+      // a match waits for a phone that has a team: paused until it comes back
+      if (mode === 'match' && started && match && !match.finished && match.control && player < match.control.seats.length && !paused) {
+        paused = true;
+        room.broadcastPause(true);
+        hud.say(`Player ${player + 1} dropped. Paused until the phone is back`, 60000, performance.now());
+      }
+      if (mode === 'match' && !started) rebuildMatchIfSeatsChanged();
       renderPills();
     },
-    onFeint: (player, dir) => world.feint(player, dir),
+    onFeint: (player, dir) => {
+      if (mode === 'match') {
+        const idx = match?.controlled(player) ?? -1;
+        if (idx >= 0) world.feint(idx, dir);
+      } else world.feint(player, dir);
+    },
     onPause: () => {
       paused = !paused;
       room.broadcastPause(paused);
@@ -84,21 +136,32 @@ function renderQr(url: string): void {
   $('qr').innerHTML = qr.createSvgTag({ cellSize: 6, margin: 0, scalable: true });
 }
 
+function pillText(i: number, info: ControllerInfo): { text: string; cls: 'on' | 'drop' | '' } {
+  const team = mode === 'match' ? ` (${TEAMS[i]?.shortName})` : '';
+  if (info.connected) return { text: `Player ${i + 1}${team} connected`, cls: 'on' };
+  if (dropped[i]) return { text: `Player ${i + 1}${team} dropped, waiting to reconnect`, cls: 'drop' };
+  return { text: `Player ${i + 1}${team}: waiting`, cls: '' };
+}
+
 function renderPills(): void {
   for (let i = 0; i < 2; i++) {
     const el = $(`pill${i}`);
-    const info = room.info(i);
+    const { text, cls } = pillText(i, room.info(i));
     el.classList.remove('on', 'drop');
-    if (info.connected) {
-      el.textContent = `Player ${i + 1} connected`;
-      el.classList.add('on');
-    } else if (dropped[i]) {
-      el.textContent = `Player ${i + 1} dropped, waiting to reconnect`;
-      el.classList.add('drop');
-    } else {
-      el.textContent = `Player ${i + 1}: waiting`;
-    }
+    el.textContent = text;
+    if (cls) el.classList.add(cls);
   }
+}
+
+/** The lobby's buttons show the current mode and match options. */
+function renderLobbyChoices(): void {
+  for (const b of document.querySelectorAll<HTMLButtonElement>('#modeSeg button')) b.classList.toggle('on', b.dataset.mode === mode);
+  for (const b of document.querySelectorAll<HTMLButtonElement>('#halfSeg button')) b.classList.toggle('on', Number(b.dataset.half) === halfMinutes);
+  for (const b of document.querySelectorAll<HTMLButtonElement>('#diffSeg button')) b.classList.toggle('on', b.dataset.diff === difficulty);
+  $('matchOpts').classList.toggle('hidden', mode !== 'match');
+  $('kickoff').classList.toggle('hidden', mode !== 'match');
+  $('kickoffHint').classList.toggle('hidden', mode !== 'match');
+  $('lobby').classList.toggle('hidden', lobbyHidden);
 }
 
 async function startRoom(): Promise<void> {
@@ -118,6 +181,99 @@ async function startRoom(): Promise<void> {
   }
 }
 
+// ------------------------------------------------------------------ the match
+
+/** The humans of a match: the home team always; the away team too when a second phone has joined. */
+function seatsNow(): { team: 0 | 1 }[] {
+  return room.isReserved(1) ? [{ team: 0 }, { team: 1 }] : [{ team: 0 }];
+}
+
+/** A fresh match from the lobby's choices. The seed is the address's, or a new one each time (the host page may use a clock; the simulation never does). */
+function rebuildMatch(seedOverride?: number): void {
+  const seed = seedOverride ?? urlSeed ?? 1 + Math.floor(Math.random() * 0x7ffffffe);
+  match = new Match(HOME_TEST, AWAY_TEST, {
+    seed,
+    halfMinutes,
+    difficulty,
+    humans: seatsNow(),
+    ...(urlKickoff !== null ? { kickoffTeam: urlKickoff } : {}),
+  });
+  world = match.world;
+  started = false;
+  holdUntil = 0;
+  fullTimeAt = 0;
+  prevKick[0] = prevKick[1] = false;
+  hud.hideResult();
+  hud.say('', 0, 0);
+  stage?.afterStep(world, true); // the 22 bodies stand at the kick-off before the first step
+}
+
+function rebuildMatchIfSeatsChanged(): void {
+  if (mode !== 'match' || started) return;
+  const had = match?.control?.seats.length ?? 0;
+  if (had !== seatsNow().length) rebuildMatch();
+}
+
+/** Switch between the two modes (the lobby buttons; the address picks the first one). */
+function setMode(next: Mode): void {
+  if (next === mode && (next === 'practice' || match)) return;
+  mode = next;
+  const url = new URL(location.href);
+  url.searchParams.set('mode', mode);
+  history.replaceState(null, '', url);
+  paused = false;
+  acc = 0;
+  if (mode === 'match') {
+    stage?.setPlayers(matchLooks(HOME_TEST, AWAY_TEST));
+    lobbyHidden = false;
+    $('overlay').classList.add('hidden');
+    hud.setTeams(HOME_TEST, AWAY_TEST);
+    hud.show(true);
+    rebuildMatch();
+  } else {
+    stage?.setPlayers(PLAYER_LOOKS);
+    match = null;
+    world = new World();
+    started = false;
+    lobbyHidden = false;
+    hud.show(false);
+  }
+  renderLobbyChoices();
+  renderPills();
+}
+
+function kickOff(): void {
+  if (mode !== 'match' || started || !match) return;
+  started = true;
+  lobbyHidden = true;
+  acc = 0;
+  $('lobby').classList.add('hidden');
+}
+
+function playAgain(): void {
+  if (mode !== 'match' || !match?.finished) return;
+  rebuildMatch();
+  kickOff();
+}
+
+/** One simulation step of the match, and what the page does about what happened on it. */
+function stepMatchOnce(inputs: (SimInput | null)[], feed: boolean, now: number): void {
+  const m = match;
+  if (!m || m.finished) return;
+  m.step([], inputs);
+  const ev = m.lastEvents;
+  if (feed) stage?.afterStep(m.world, ev.restart === 'kickoff');
+  if (ev.goal >= 0) hud.say(`Goal ${TEAMS[ev.goal === 1 ? 1 : 0].shortName}`, 3500, now);
+  if (ev.halfTime) {
+    hud.say('Half time. The sides change ends', 3500, now);
+    holdUntil = now + 2500;
+  }
+  if (ev.fullTime) {
+    hud.say('Full time', 0, now);
+    fullTimeAt = now;
+  }
+}
+
 // ------------------------------------------------------------------ inputs
 
 function keyboardSlot(): number {
@@ -129,6 +285,7 @@ function padToSim(s: PadState | null): SimInput | null {
   return s ? inputFromPad(s) : null;
 }
 
+/** Practice mode: each controller drives its own player. */
 function readInputs(now: number): (SimInput | null)[] {
   const kbSlot = keyboard.used ? keyboardSlot() : -1;
   const out: (SimInput | null)[] = [];
@@ -142,6 +299,28 @@ function readInputs(now: number): (SimInput | null)[] {
       lobbyHidden = true;
       $('lobby').classList.add('hidden');
     }
+  }
+  return out;
+}
+
+/**
+ * Match mode: the inputs of the humans. Human 1 (home) is the first phone, or the keyboard when no phone is connected for it;
+ * human 2 (away) is the second phone. A human with no controller does nothing (his player stands). Moving a stick closes the
+ * lobby and kicks off, as in practice; at full time a kick button on a phone plays again.
+ */
+function readHumanInputs(now: number): SimInput[] {
+  const seats = match?.control?.seats.length ?? 1;
+  const out: SimInput[] = [];
+  for (let h = 0; h < seats; h++) {
+    let state: PadState | null = null;
+    if (room.isConnected(h)) state = room.getInput(h);
+    else if (h === 0) state = keyboard.read(now);
+    const input = state ? inputFromPad(state) : { ...NO_INPUT };
+    out.push(input);
+    if (!started && state && (Math.abs(state.stickX) > 25 || Math.abs(state.stickY) > 25)) kickOff();
+    const kick = !!state && (state.buttons & (BTN.pass | BTN.shoot | BTN.through | BTN.long)) !== 0;
+    if (match?.finished && kick && !prevKick[h] && now - fullTimeAt > 1500 && room.isConnected(h)) playAgain();
+    prevKick[h] = kick;
   }
   return out;
 }
@@ -180,9 +359,14 @@ function renderOverlay(): void {
   let text = `<span class="h">FPS</span> ${fps.toFixed(0)}   <span class="h">room</span> ${roomCode || '----'}${paused ? '   <span class="warn">PAUSED</span>' : ''}${stageError ? '   <span class="bad">3D off</span>' : ''}\n`;
   if (stage) {
     const m = stage.motionStats();
-    text += `<span class="h">motion</span> ${m.avg.toFixed(2)} ms/frame  <span class="h">last</span> ${m.last.toFixed(2)}  <span class="h">highest (3 s)</span> ${m.max.toFixed(2)}  <span class="h">(movement solvers + pose copies, both players)</span>\n`;
+    const n = world.players.filter((p) => p.active).length;
+    text += `<span class="h">motion</span> ${m.avg.toFixed(2)} ms/frame  <span class="h">last</span> ${m.last.toFixed(2)}  <span class="h">highest (3 s)</span> ${m.max.toFixed(2)}  <span class="h">(movement solvers + pose copies, ${n} players)</span>\n`;
   }
-  for (let i = 0; i < 2; i++) text += controllerLines(i, room.info(i), kbSlot);
+  if (mode === 'match' && match) {
+    const c = match.clock;
+    text += `<span class="h">match</span> ${match.state}  half ${match.half}  ${String(c.minute).padStart(2, '0')}:${String(c.second).padStart(2, '0')}  score ${match.score[0]}-${match.score[1]}  <span class="h">halves ${match.halfMinutes} min, ${match.difficulty}, seed</span> ${match.rng.state}  <span class="h">humans</span> ${(match.control?.snapshot() ?? []).join(', ')}\n`;
+  }
+  for (let i = 0; i < 2; i++) text += controllerLines(i, room.info(i), mode === 'match' ? (room.isConnected(0) ? -1 : 0) : kbSlot);
   el.innerHTML = text;
 }
 
@@ -193,26 +377,62 @@ let acc = 0;
 let frames = 0;
 let fpsT = last;
 
+function drawFrame(frameDt: number): void {
+  if (mode === 'match' && match) {
+    stage?.draw(world, frameDt, { controlled: (match.control?.snapshot() ?? []) as readonly number[] });
+    hud.update(match, performance.now(), [HOME_TEST, AWAY_TEST]);
+  } else {
+    stage?.draw(world, frameDt);
+  }
+}
+
 function frame(nowMs: number): void {
   const frameDt = Math.min(0.1, (nowMs - last) / 1000);
   last = nowMs;
   room.update();
-  if (!paused) {
-    acc += frameDt;
-    const inputs = readInputs(nowMs);
-    while (acc >= SIM.dt) {
-      world.step(inputs);
-      stage?.afterStep(world);
-      acc -= SIM.dt;
+  if (manual) {
+    // a test drives the page (`__game.advance`), so the page neither steps nor draws by itself
+    requestAnimationFrame(frame);
+    return;
+  }
+  if (mode === 'match') {
+    // the keyboard or a phone's stick closes the lobby and kicks off; nothing runs before that, and not while paused or held
+    const humanIn = readHumanInputs(nowMs);
+    if (started && !paused && nowMs >= holdUntil) {
+      acc += frameDt;
+      while (acc >= SIM.dt) {
+        stepMatchOnce(humanIn, true, nowMs);
+        acc -= SIM.dt;
+      }
+    } else {
+      acc = 0;
+    }
+    if (match) {
+      for (let h = 0; h < 2; h++) {
+        if (!room.isConnected(h)) continue;
+        const owner = match.world.ball.owner;
+        const theirs = owner >= 0 && match.teamOf(owner) !== h;
+        room.setPossession(h, theirs ? 'defence' : 'attack');
+      }
     }
   } else {
-    acc = 0;
+    if (!paused) {
+      acc += frameDt;
+      const inputs = readInputs(nowMs);
+      while (acc >= SIM.dt) {
+        world.step(inputs);
+        stage?.afterStep(world);
+        acc -= SIM.dt;
+      }
+    } else {
+      acc = 0;
+    }
+    for (let i = 0; i < 2; i++) {
+      if (!room.isConnected(i)) continue;
+      room.setPossession(i, world.ball.owner >= 0 && world.ball.owner !== i ? 'defence' : 'attack');
+    }
   }
-  for (let i = 0; i < 2; i++) {
-    if (!room.isConnected(i)) continue;
-    room.setPossession(i, world.ball.owner >= 0 && world.ball.owner !== i ? 'defence' : 'attack');
-  }
-  stage?.draw(world, frameDt);
+  drawFrame(frameDt);
 
   frames++;
   if (nowMs - fpsT >= 500) {
@@ -225,20 +445,66 @@ function frame(nowMs: number): void {
 
 // ------------------------------------------------------------------ boot
 
+/** A small plain summary of a match, for the tests. */
+function matchSummary() {
+  const m = match;
+  if (!m) return null;
+  const b = m.world.ball;
+  return {
+    steps: m.steps,
+    state: m.state,
+    half: m.half,
+    score: [m.score[0], m.score[1]] as [number, number],
+    clock: m.clock,
+    controlled: m.control?.snapshot() ?? [],
+    ball: { x: b.x, y: b.y, z: b.z, owner: b.owner },
+    started,
+    finished: m.finished,
+  };
+}
+
 function boot(): void {
+  hud = new MatchHud();
+  hud.setTeams(HOME_TEST, AWAY_TEST);
   try {
-    stage = new Stage($<HTMLCanvasElement>('scene'));
+    stage = new Stage($<HTMLCanvasElement>('scene'), mode === 'match' ? matchLooks(HOME_TEST, AWAY_TEST) : PLAYER_LOOKS);
   } catch (err) {
     stageError = err instanceof Error ? err.message : String(err);
     console.warn('3D scene could not start, the simulation and the link still run:', stageError);
     showBanner(`3D drawing is not available here (${stageError}). The link and simulation still run.`);
   }
+  if (mode === 'match') {
+    hud.show(true);
+    rebuildMatch();
+    // the debug panel sits over the near side of the pitch: in a match it starts hidden (the ` key shows it)
+    $('overlay').classList.add('hidden');
+  }
 
   window.addEventListener('keydown', (e) => {
     // The plan says "D", but D is also "move right" on the keyboard controller, so the toggle is the ` key.
     if (e.code === 'Backquote' && !e.repeat) $('overlay').classList.toggle('hidden');
+    if ((e.code === 'Enter' || e.code === 'NumpadEnter') && !e.repeat && mode === 'match') {
+      if (match?.finished) playAgain();
+      else kickOff();
+    }
   });
-  // Keyboard play hides the lobby too, through readInputs.
+  for (const b of document.querySelectorAll<HTMLButtonElement>('#modeSeg button')) b.addEventListener('click', () => setMode(b.dataset.mode === 'practice' ? 'practice' : 'match'));
+  for (const b of document.querySelectorAll<HTMLButtonElement>('#halfSeg button'))
+    b.addEventListener('click', () => {
+      halfMinutes = Number(b.dataset.half) as HalfMinutes;
+      renderLobbyChoices();
+      if (mode === 'match' && !started) rebuildMatch();
+    });
+  for (const b of document.querySelectorAll<HTMLButtonElement>('#diffSeg button'))
+    b.addEventListener('click', () => {
+      difficulty = (b.dataset.diff ?? 'normal') as Difficulty;
+      renderLobbyChoices();
+      if (mode === 'match' && !started) rebuildMatch();
+    });
+  $('kickoff').addEventListener('click', kickOff);
+  $('playAgain').addEventListener('click', playAgain);
+  // Keyboard play hides the lobby too, through readInputs (practice) and readHumanInputs (match).
+  renderLobbyChoices();
   renderPills();
   setInterval(renderOverlay, 200);
   // The frame loop stops in a hidden tab; the link keepalive must not.
@@ -272,9 +538,62 @@ function boot(): void {
     get lobbyHidden() {
       return lobbyHidden;
     },
-    world,
+    get world() {
+      return world;
+    },
     /** Where the ball and each active player are on the screen, in pixels (null while the 3D scene is off). For the headless test. */
     screen: () => (stage ? stage.screenPositions(world) : null),
+
+    // ---- match mode (headless tests and the screenshot tool)
+    get mode() {
+      return mode;
+    },
+    get match() {
+      return match;
+    },
+    get started() {
+      return started;
+    },
+    summary: matchSummary,
+    kickOff,
+    playAgain,
+    /** A fresh match with this seed and the lobby's other choices (a test plays several matches without reloading the page and opening more pairing rooms). */
+    restart: (seed: number) => {
+      manual = true;
+      if (mode === 'match') rebuildMatch(seed);
+      return matchSummary();
+    },
+    /** The text of the match display, as shown. */
+    hudText: () => document.getElementById('hud')?.textContent ?? '',
+    get manual() {
+      return manual;
+    },
+    set manual(v: boolean) {
+      manual = v;
+      acc = 0;
+    },
+    /**
+     * Moves a match by `n` simulation steps with the inputs the page reads now (the keyboard, a phone), read once, as a frame does.
+     * Used with `manual = true` so a headless browser, slower than real time, plays a match step for step. `feed: false` skips the
+     * movement solvers (to run far ahead quickly); `draw` draws that many frames afterwards (a big frame time, so the camera settles).
+     */
+    advance: (n: number, opts: { feed?: boolean; draw?: number } = {}) => {
+      const now = performance.now();
+      if (mode === 'match' && match) {
+        if (!started && n > 0) kickOff();
+        const inputs = readHumanInputs(now);
+        for (let i = 0; i < n && !match.finished; i++) stepMatchOnce(inputs, opts.feed !== false, now);
+        hud.update(match, now, [HOME_TEST, AWAY_TEST]);
+      } else {
+        const inputs = readInputs(now);
+        for (let i = 0; i < n; i++) {
+          world.step(inputs);
+          if (opts.feed !== false) stage?.afterStep(world);
+        }
+      }
+      for (let i = 0; i < (opts.draw ?? 0); i++) drawFrame(0.25);
+      return matchSummary();
+    },
   };
 }
 

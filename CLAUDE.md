@@ -23,7 +23,9 @@ Open source: [github.com/Dr-Zaid/shoot-habibi-2026](https://github.com/Dr-Zaid/s
 
 Public test link (real certificate, no warning): https://dr-zaid.github.io/shoot-habibi-2026/ . Update it with `bash tools/publish-test-link.sh` after a finished queue item.
 
-What comes next is whatever [docs/plans/QUEUE.md](docs/plans/QUEUE.md) says: the match as a pure simulation (Milestone 3), which does not wait for his verdict on the player.
+2026-12-12: Milestone 3 (the core match) is built from [docs/plans/m3-core-match.md](docs/plans/m3-core-match.md): 11 against 11 with computer brains acting only through the same inputs as a human, a goalkeeper, a clock and a score, balanced over 200 computer matches inside the PRD targets ([docs/plans/balance-m3.md](docs/plans/balance-m3.md), `npm run balance`). Match is the default mode on the host page, Practice keeps the empty pitch. **Milestone 3 is done when Zaid has played a match and said how it feels.**
+
+What comes next is whatever [docs/plans/QUEUE.md](docs/plans/QUEUE.md) says: the rules of Milestone 4 (throw-ins, corners, fouls, offside, cards, substitutions).
 
 Update this section at the end of each milestone.
 
@@ -61,6 +63,7 @@ This is a new game in the genre of mid-2000s football simulations. It is not a r
 ## Working rules for this project
 
 - **Simulation stays separate from drawing.** `src/sim/` has no three.js and no browser APIs, so it runs in tests without a browser.
+- **Computer players act only through `SimInput`**, the same stick and buttons a human sends. No shortcuts, so the balance is measured on the game humans play. `src/sim/` never uses `Math.random`, `Date` or `performance.now` (a test checks); one seeded generator owned by the match.
 - **Movement stays separate from drawing too.** `src/motion/` (how the players move) has no three.js and no browser APIs, so every movement bar is a Vitest test. `src/render/character.ts` only copies its poses onto the body. Players are 1.65 to 1.95 m tall: outside that range the movement bars are not proven.
 - **Teams are data.** One JSON file per team in `src/data/teams/`. No team facts in code.
 - **All phone-link code sits behind the `transport` interface** in `src/net/`. A room holds up to two controllers.
@@ -84,9 +87,10 @@ Run from the project folder (quote the path: it has spaces). All were run in Mil
 - `npm run test:e2e`: headless pairing test. Starts its own dev server on port 5183, drives headless Chromium from `~/Library/Caches/ms-playwright/`, and needs internet for the public PeerJS broker. Exit code 2 means the broker was unreachable. Set `E2E_SHOTS=<folder>` to save two screenshots.
 - `npm run build`: typecheck, then `vite build` into `dist/` (two pages: host and pad).
 - `npm run verify:fast`: type check and unit tests. Seconds, offline.
-- `npm run verify`: type check, unit tests, build, size budgets and the headless pairing test, in that order. Minutes, needs internet. This is the check that closes a queue item.
+- `npm run verify`: type check, unit tests (the movement budget timing test in its own pass), build, size budgets, the headless pairing test (practice mode) and the headless match keyboard test, in that order. Minutes, needs internet. This is the check that closes a queue item.
 - `node tools/shots.mjs <folder>`: headless screenshots of every screen into a folder (uses port 5193).
 - `node tools/motion-sheets.mjs <folder> [prefix] [actions] [cameras]`: headless frame sheets of the player's movements from the review page (uses port 5193; never run it at the same time as shots.mjs).
+- `npm run balance`: 200 computer-against-computer matches (about 20 s), writes `docs/plans/balance-m3.md`. Not part of `verify`. Run it after any change to `src/sim/`.
 - `node tools/check-budgets.mjs`: after a build, fails if the movement code is over 100 kB or the body code over 60 kB. Part of `npm run verify`.
 - `node tools/check-preview.mjs`: confirms the preview server is up and the QR code points at this Mac.
 - `node tools/check-test-link.mjs`: pairs a simulated phone through the public test link with certificate checking on.

@@ -1,0 +1,237 @@
+/**
+ * The player brain. Two parts:
+ *  - `decide`: at his decision tick (10 a second, staggered by his index) a player picks ONE state from what the team
+ *    brain gave him and the situation, and the point he heads for.
+ *  - `steer`: every step he turns that point into a SimInput (stick and sprint), exactly what a human's phone would send.
+ * A computer player acts through nothing else: no teleporting, no speed of his own. Passing, shooting and tackling are
+ * `ball.ts` (step 3); the goalkeeper's saves are step 4.
+ */
+import { STARTERS } from '../../data/team';
+import { SIM } from '../config';
+import type { Rng } from '../rng';
+import { wrapPi, type Player, type SimInput } from '../world';
+import { carrierDecide, considerTackle, interceptPoint, isReceiver } from './ball';
+import { keeperDecide } from './keeper';
+import { setMove } from './steer';
+import type { PlayerBrain, AiMatch, TeamBrain } from './team';
+import { AI } from './tuning';
+
+const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
+
+/** Picks the state and the target of player `slot` of the team. */
+export function decide(t: TeamBrain, slot: number, m: AiMatch, rng: Rng): void {
+  const w = m.world;
+  const dir = m.attackDir[t.team] as number;
+  const pb = t.players[slot] as PlayerBrain;
+  const index = t.base + slot;
+  const ball = w.ball;
+
+  // Step 3's ball play (passing, shooting, tackling, receiving) is switched on by `ballPlay`; without it the carrier runs the
+  // step-2 stand-in dribble and nobody tackles, which the step-2 tests (a carrier held for minutes, hand-overs by script) rely on.
+  const play = m.ballPlay === true;
+  const carry = play ? carrierDecide : standInCarry;
+  if (ball.owner !== index) {
+    pb.hadBall = false;
+    if (pb.act && pb.act.phase === 'wait') pb.act = null;
+  }
+
+  if (slot === 0 && play) return keeperDecide(t, pb, index, m, rng);
+  if (slot === 0) {
+    // without ball play the keeper is the step-2 stand-in: he holds a place on the line between the ball and the middle of his goal
+    pb.state = ball.owner === index ? 'carry' : 'keeper';
+    if (pb.state === 'carry') return carry(t, pb, index, m, rng);
+    pb.tx = pb.spotX;
+    pb.ty = pb.spotY;
+    return;
+  }
+
+  if (ball.owner === index) return carry(t, pb, index, m, rng);
+
+  // the receiver of a pass: to where the ball is going to be
+  if (play && isReceiver(t, index) && ball.owner !== index) {
+    pb.state = 'chase';
+    if (ball.owner < 0) {
+      const at = interceptPoint(m, w.players[index]!);
+      pb.tx = at.x;
+      pb.ty = at.y;
+    } else {
+      pb.tx = (t.pass as { x: number }).x;
+      pb.ty = (t.pass as { y: number }).y;
+    }
+    return;
+  }
+
+  if (ball.owner < 0) {
+    if (t.chaser === slot) {
+      pb.state = 'chase';
+      if (play) {
+        // a loose ball: run to where he can meet it
+        const at = interceptPoint(m, w.players[index]!);
+        pb.tx = at.x;
+        pb.ty = at.y;
+      } else {
+        // run to where it will be a moment from now
+        const ahead = Math.min(0.5, Math.hypot(ball.x - w.players[index]!.x, ball.y - w.players[index]!.y) / SIM.player.sprintSpeed);
+        pb.tx = clamp(ball.x + ball.vx * ahead, -SIM.pitch.length / 2 - 1, SIM.pitch.length / 2 + 1);
+        pb.ty = clamp(ball.y + ball.vy * ahead, -SIM.pitch.width / 2 - 1, SIM.pitch.width / 2 + 1);
+      }
+      return;
+    }
+    return hold(pb);
+  }
+
+  const owner = w.players[ball.owner]!;
+  if (owner.team === t.team) {
+    if (slot >= STARTERS - 2 && makeRun(t, pb, m, rng, dir)) return;
+    if (t.supports[slot]) return support(t, pb, owner, dir);
+    return hold(pb);
+  }
+
+  // they have the ball
+  const ownGoalX = -(SIM.pitch.length / 2) * dir;
+  const gx = ownGoalX - owner.x;
+  const gy = -owner.y;
+  const gd = Math.hypot(gx, gy) || 1;
+  const ux = gx / gd; // from the carrier towards our goal
+  const uy = gy / gd;
+  if (play) considerTackle(t, pb, index, m, rng);
+  if (t.presser === slot) {
+    // close him down: stand a short way off him, on the goal side, a little ahead of where he is going
+    pb.state = 'press';
+    pb.tx = owner.x + Math.cos(owner.heading) * owner.speed * AI.press.lookAhead + ux * AI.press.standOff;
+    pb.ty = owner.y + Math.sin(owner.heading) * owner.speed * AI.press.lookAhead + uy * AI.press.standOff;
+    if (pb.lunge) {
+      // the chance is good (his touch took the ball away, or he is facing away): go for the ball itself
+      pb.tx = w.ball.x + w.ball.vx * 0.1;
+      pb.ty = w.ball.y + w.ball.vy * 0.1;
+    }
+    return;
+  }
+  if (t.cover === slot) {
+    // stand behind the presser, goal side, off to the side the cover is already on, so the carrier cannot go round
+    const me = w.players[index]!;
+    const side = (me.x - owner.x) * -uy + (me.y - owner.y) * ux >= 0 ? 1 : -1;
+    pb.state = 'cover';
+    pb.tx = owner.x + ux * AI.cover.behind + -uy * AI.cover.aside * side;
+    pb.ty = owner.y + uy * AI.cover.behind + ux * AI.cover.aside * side;
+    return;
+  }
+  const marked = t.marks[slot] as number;
+  if (marked >= 0) {
+    // between his man and our goal, but only part of the way from his place, so the block stays together
+    const op = w.players[marked]!;
+    const mx = ownGoalX - op.x;
+    const my = -op.y;
+    const md = Math.hypot(mx, my) || 1;
+    const px = op.x + (mx / md) * AI.mark.goalSide;
+    const py = op.y + (my / md) * AI.mark.goalSide;
+    pb.state = 'mark';
+    pb.tx = pb.spotX + (px - pb.spotX) * AI.mark.blend;
+    pb.ty = pb.spotY + (py - pb.spotY) * AI.mark.blend;
+    return;
+  }
+  hold(pb);
+}
+
+function hold(pb: PlayerBrain): void {
+  pb.state = 'hold';
+  pb.tx = pb.spotX;
+  pb.ty = pb.spotY;
+}
+
+/** Offer a pass: stand at least `minDistance` from the carrier, but never outside the block (so support cannot stretch the team). */
+function support(t: TeamBrain, pb: PlayerBrain, carrier: Player, dir: number): void {
+  let dx = pb.spotX - carrier.x;
+  let dy = pb.spotY - carrier.y;
+  const d = Math.hypot(dx, dy);
+  let x = pb.spotX;
+  let y = pb.spotY;
+  if (d < AI.support.minDistance) {
+    if (d < 0.5) {
+      dx = dir;
+      dy = pb.jitterV >= 0 ? 1 : -1;
+    }
+    const k = AI.support.minDistance / (d < 0.5 ? Math.hypot(dx, dy) : d);
+    x = carrier.x + dx * k;
+    y = carrier.y + dy * k;
+  }
+  const u = clamp(x * dir, t.backLine, t.frontLine);
+  const reach = t.half + AI.shape.jitter;
+  const v = clamp(y * dir, t.shift - reach, t.shift + reach);
+  pb.state = 'support';
+  pb.tx = u * dir;
+  pb.ty = v * dir;
+}
+
+/**
+ * A striker now and then makes a run: on past the front line, towards the middle, for a few seconds. Returns true while
+ * he is running. (The team brain does not ask a running striker to offer himself as support.)
+ */
+function makeRun(t: TeamBrain, pb: PlayerBrain, m: AiMatch, rng: Rng, dir: number): boolean {
+  const R = AI.run;
+  if (pb.runUntil <= m.steps && m.world.ball.x * dir > R.ballDepth && rng.chance(R.chance)) {
+    pb.runUntil = m.steps + Math.round(rng.range(R.minSeconds, R.maxSeconds) / SIM.dt);
+  }
+  if (pb.runUntil <= m.steps) return false;
+  pb.state = 'run';
+  const u = pb.spotX * dir + R.advance * t.len;
+  const v = pb.spotY * dir * (1 - R.centring);
+  pb.tx = u * dir;
+  pb.ty = v * dir;
+  return true;
+}
+
+/**
+ * The stand-in dribble of the ball carrier (a human-free placeholder until step 3): jog towards a point in the
+ * attacking part of the pitch, take a new point on arrival or after a few seconds.
+ */
+function standInCarry(t: TeamBrain, pb: PlayerBrain, index: number, m: AiMatch, rng: Rng): void {
+  const dir = m.attackDir[t.team] as number;
+  const me = m.world.players[index]!;
+  const C = AI.carry;
+  const arrived = Math.hypot(t.wpX - me.x, t.wpY - me.y) < C.reached;
+  if (t.wpFor !== index || arrived || m.steps >= t.wpUntil) {
+    const fromU = me.x * dir;
+    const u = fromU > C.frontLimit - 8 ? rng.range(5, C.frontLimit - 8) : clamp(fromU + rng.range(6, 16), C.backLimit, C.frontLimit);
+    const v = rng.range(-C.sideLimit, C.sideLimit);
+    t.wpX = u * dir;
+    t.wpY = v * dir;
+    t.wpFor = index;
+    t.wpUntil = m.steps + Math.round(C.maxSeconds / SIM.dt);
+  }
+  pb.state = 'carry';
+  pb.tx = t.wpX;
+  pb.ty = t.wpY;
+  pb.speedCmd = C.speed;
+}
+
+/** Every step: turn the state and target into stick and sprint. */
+export function steer(pb: PlayerBrain, me: Player, out: SimInput): void {
+  const S = AI.steer;
+  const dx = pb.tx - me.x;
+  const dy = pb.ty - me.y;
+  const d = Math.hypot(dx, dy);
+  if (pb.moving ? d < S.stop : d < S.start) pb.moving = false;
+  else pb.moving = true;
+  if (!pb.moving) {
+    setMove(out, 0, 0, 0);
+    return;
+  }
+
+  if (me.stamina < S.tired) pb.tired = true;
+  else if (me.stamina > S.rested) pb.tired = false;
+
+  const eager = pb.state === 'press' || pb.state === 'chase';
+  let speed: number;
+  if (pb.state === 'carry') {
+    // dribbling: at the speed he chose, but a tired player jogs, and a sharp turn is taken at a jog (at full sprint it would knock the ball loose)
+    speed = pb.tired ? Math.min(pb.speedCmd, SIM.player.jogSpeed) : pb.speedCmd;
+    if (speed > SIM.player.jogSpeed && Math.abs(wrapPi(Math.atan2(dy, dx) - me.heading)) > 1) speed = SIM.player.jogSpeed;
+  }
+  else if (eager) speed = pb.tired ? SIM.player.jogSpeed : SIM.player.sprintSpeed;
+  else if (pb.tired) speed = SIM.player.jogSpeed;
+  else speed = d >= S.sprintFrom ? SIM.player.sprintSpeed : d >= S.fastFrom ? S.fastSpeed : SIM.player.jogSpeed;
+  // arrive: slow down so he can stop on the spot
+  speed = Math.min(speed, Math.sqrt(2 * S.arriveDecel * Math.max(0, d - S.stop)));
+  setMove(out, dx / d, dy / d, speed);
+}

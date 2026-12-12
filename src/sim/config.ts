@@ -41,6 +41,11 @@ export const SIM = {
      * (`heightScale` in world.ts). The kick spot is not scaled: every contact stays within 1 cm of the ball at 1.65 to 1.95 m.
      */
     height: 1.8,
+    /** Body collision (a match turns it on): a player is a circle of this radius (m); two bodies touch at 0.7 m. */
+    bodyRadius: 0.35,
+    /** Held up by other bodies for this long (s) while trying to move, he slips to his right at `jamSidestep` (m/s) until he is free. */
+    jamSeconds: 2,
+    jamSidestep: 1.2,
     jogSpeed: 4.5,
     sprintSpeed: 8.5,
     closeSpeed: 2.5,
@@ -168,4 +173,72 @@ export const SIM = {
   },
 
   feint: { distance: 1.0, steps: 9 },
+
+  /**
+   * The goalkeeper's body and hands (Milestone 3, step 4). Only a player marked as a keeper (`World.setKeeper`) has hands,
+   * and only inside his own penalty area. The hands are an ellipsoid round his body centre: a ball inside it is his.
+   * Numbers: the dive is sized to research section 10.5 (a side dive about 0.6 s over about 3 m, a stretch to the top
+   * corner about 1 s, dive range 2.8 to 3.1 m with the arms); everything else is a starting value for Zaid's hands.
+   */
+  keeper: {
+    /** The penalty area: 16.5 m deep from the goal line, 40.32 m wide, centred on the goal. */
+    areaDepth: 16.5,
+    areaHalfWidth: 20.16,
+    /**
+     * The reach of his hands is a capsule: every point within `radius` of a short vertical line through the middle of his body
+     * (the line runs `half` above and below the middle's height). Standing, the middle is 0.9 m up: hands reach 0.9 m to either side
+     * from the ground up to the arms' length overhead (2.2 m), tapering at the top and the bottom. Diving, the middle goes where the
+     * dive takes it and the reach is a little longer.
+     */
+    standZ: 0.9,
+    standHalf: 0.35,
+    standRadius: 0.9,
+    diveHalf: 0.25,
+    diveRadius: 0.95,
+    /** How far the body travels in a dive (m): with the hands that is about 3 m from where he stood. */
+    diveRange: 2.3,
+    /** Dive time = base + sideways distance / sideways speed + (height above `diveFlatZ`) / up speed. A 2.3 m dive to a low ball: 0.55 s; up to the top corner: about 0.95 s. */
+    diveBase: 0.2,
+    diveSideSpeed: 6.5,
+    diveUpSpeed: 3.5,
+    diveFlatZ: 0.8,
+    /** The body centre's height at the end of a dive is the target height minus 0.5 m, between these. */
+    diveMinCz: 0.45,
+    diveMaxCz: 1.4,
+    /** Where a caught ball is held (height, m). */
+    holdZ: 1.15,
+    /** The fastest ball he holds on to, by goalkeeping rating 1 to 99 (m/s); a diving catch is this much less. A faster ball is parried. */
+    catchSpeedLo: 12,
+    catchSpeedHi: 24,
+    diveCatchPenalty: 3,
+    /** How far from the middle of the reach (0 centre, 1 the edge) a ball can still be caught: standing, and diving (at full stretch it is parried). */
+    catchStretch: 0.8,
+    diveCatchStretch: 0.6,
+    /**
+     * A parry beats the hands (the ball goes on, slowed) with this chance: beatSpeed x (how far over the catch speed, in
+     * units of beatSpan) + beatStretch x (how far past beatStretchFrom of the reach), times 1.25 for a rating of 1 down to
+     * 0.75 for a rating of 99, never above beatMax.
+     */
+    beatSpan: 14,
+    beatSpeed: 0.45,
+    beatStretch: 0.6,
+    beatStretchFrom: 0.5,
+    beatMax: 0.9,
+    /** A parried ball leaves away from his goal, turned by up to this much either way (rad), at this share of its speed (between these limits, m/s), with this much lift (m/s). */
+    parrySpread: (65 * Math.PI) / 180,
+    parrySpeedKeep: 0.4,
+    parrySpeedMin: 5,
+    parrySpeedMax: 13,
+    parryLiftMin: 1,
+    parryLiftMax: 4,
+    /** A ball that beat his hands keeps this share of its speed and is turned by up to this much (rad). */
+    beatenSpeedKeep: 0.6,
+    beatenSpread: (12 * Math.PI) / 180,
+    /** After touching the ball his hands cannot take it again for this long (s). */
+    handLock: 0.35,
+    /** After he kicks or throws the ball himself, his hands cannot take it for this long (s). */
+    kickHandLock: 0.6,
+    /** A rating a player's file does not give counts as this. */
+    defaultRating: 60,
+  },
 } as const;

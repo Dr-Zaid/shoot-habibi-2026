@@ -1,9 +1,11 @@
 /**
- * The spike simulation: two players and one ball, fixed 60 steps per second.
- * Pure and deterministic: no three.js, no browser APIs, no clock, no Math.random.
+ * The simulation of the players and the ball, fixed 60 steps per second. Built with two players by default (the
+ * practice pitch); a match builds it with 22, each on a team. It knows nothing of a match: no score, no clock, no halves.
+ * Pure and deterministic: no three.js, no browser APIs, no wall clock, no unseeded random numbers.
  */
 import { SIM } from './config';
 import { GaitClock } from '../motion/gait';
+import { Rng } from './rng';
 import { stickSpeed, stickValue } from './stick';
 
 export interface SimInput {
@@ -76,7 +78,85 @@ export interface KickRelease {
   z: number;
 }
 
+/** What a marked goalkeeper is doing: standing ('ready'), in the air or sliding ('diving'), or on the ground after a dive ('down'). */
+export type KeeperMode = 'ready' | 'diving' | 'down';
+
+/**
+ * The goalkeeper's own state (Milestone 3, step 4). Everything here is inert for a player who is not marked as a keeper
+ * (`side` 0): the default world, the practice pitch and every outfield player are untouched. A keeper is marked with
+ * `World.setKeeper`, which also seeds his own random numbers (for the parry's direction and the chance a hard shot beats
+ * his hands), so the world never draws from anybody else's generator.
+ */
+export interface KeeperState {
+  /** The goal he defends: -1 the left-hand goal, 1 the right-hand goal, 0 he is not a keeper. */
+  side: -1 | 0 | 1;
+  mode: KeeperMode;
+  /** The ball is in his hands (it follows him at chest height). Only inside his own penalty area. */
+  holding: boolean;
+  /** Seconds before his hands can take a ball again (after a touch). */
+  handLock: number;
+  /** The height (m) of the middle of his body: standing, or where the dive has taken it. */
+  cz: number;
+  /** The dive: steps done and in all, where it starts and ends (x, y, height of the body's middle). */
+  diveStep: number;
+  diveSteps: number;
+  fromX: number;
+  fromY: number;
+  toX: number;
+  toY: number;
+  czFrom: number;
+  czTo: number;
+  /** On the ground: steps still to go, and in all. */
+  downLeft: number;
+  downSteps: number;
+  rng: Rng;
+}
+
+function newKeeper(): KeeperState {
+  return {
+    side: 0,
+    mode: 'ready',
+    holding: false,
+    handLock: 0,
+    cz: SIM.keeper.standZ,
+    diveStep: 0,
+    diveSteps: 1,
+    fromX: 0,
+    fromY: 0,
+    toX: 0,
+    toY: 0,
+    czFrom: SIM.keeper.standZ,
+    czTo: SIM.keeper.standZ,
+    downLeft: 0,
+    downSteps: 0,
+    rng: new Rng(0),
+  };
+}
+
+/** The last time a keeper's hands met the ball: the step, which keeper, what came of it, and the ball's place and speed then (step -1: never). */
+export interface SaveRecord {
+  step: number;
+  player: number;
+  /** 'catch': he holds it. 'parry': he turned it away. 'beaten': he got a hand to it and it went on, slowed. */
+  kind: 'catch' | 'parry' | 'beaten';
+  x: number;
+  y: number;
+  z: number;
+  speed: number;
+  /** How near the middle of his reach the ball was heading (0 the centre, 1 the edge). */
+  stretch: number;
+  /** He was diving when it happened. */
+  diving: boolean;
+}
+
+/** A player's skill ratings, 1 to 99, by name (pace, passing, ...). Empty until a team file fills them; the physics does not read them yet. */
+export type PlayerRatings = Readonly<Record<string, number>>;
+
 export interface Player {
+  /** Which team: 0 or 1. Teammates never tackle or bump each other. */
+  team: number;
+  /** His ratings, 1 to 99. A hook for the computer players and the goalkeeper (later steps); nothing in this file reads them. */
+  ratings: PlayerRatings;
   /** Standing height (m), 1.80 by default. Below 1.80 the touch rhythm (the ball's distance and its swing) scales with it (see `heightScale`). */
   height: number;
   active: boolean;
@@ -109,10 +189,14 @@ export interface Player {
   feintDy: number;
   /** The foot he kicks with. Right unless his data says left (team files, later). */
   strongFoot: Foot;
+  /** Goalkeeper abilities: inert unless he is marked with `World.setKeeper`. */
+  readonly keeper: KeeperState;
   /** The kick waiting for contact, if any. */
   readonly kick: PendingKick;
   /** The speed the stick asks for on this step (m/s). */
   targetSpeed: number;
+  /** Seconds he has been held up by other bodies while trying to move (body collision only); a long jam makes him sidestep (see `movePlayer`). */
+  jam: number;
   /**
    * His gait clock (M2 step 5), stepped every step he is active, by the same rules as the movement solver's clock
    * (src/motion/gait.ts). One full turn of its phase is one stride; the left foot lands at 0, the right at 0.5.
@@ -160,7 +244,7 @@ export interface SimEvents {
   kicks: number;
 }
 
-const wrapPi = (a: number) => {
+export const wrapPi = (a: number) => {
   let x = a;
   while (x > Math.PI) x -= 2 * Math.PI;
   while (x < -Math.PI) x += 2 * Math.PI;
@@ -188,12 +272,14 @@ export function heightScale(p: { height: number }): number {
   return Math.min(1, p.height / SIM.player.height);
 }
 
-function newPlayer(x: number, heading: number): Player {
+function newPlayer(team: number, x: number, y: number, heading: number): Player {
   return {
+    team,
+    ratings: {},
     height: SIM.player.height,
     active: false,
     x,
-    y: 0,
+    y,
     heading,
     speed: 0,
     stamina: 1,
@@ -213,6 +299,7 @@ function newPlayer(x: number, heading: number): Player {
     feintDx: 0,
     feintDy: 0,
     strongFoot: 'right',
+    keeper: newKeeper(),
     kick: {
       active: false,
       kind: 'pass',
@@ -231,6 +318,7 @@ function newPlayer(x: number, heading: number): Player {
       easeSteps: 0,
     },
     targetSpeed: 0,
+    jam: 0,
     gait: new GaitClock(),
     holdSteps: 0,
     touchSteps: 0,
@@ -244,17 +332,41 @@ export function contactSteps(kind: KickKind): number {
 }
 
 /** Turn rate (rad/s) and speed lost per radian turned, at this speed: tight at a jog, limited at full sprint. */
-function turnRate(speed: number): number {
+export function turnRate(speed: number): number {
   const c = SIM.player;
   return lerp(c.turnRateJog, c.turnRateSprint, clamp((speed - c.jogSpeed) / (c.sprintSpeed - c.jogSpeed), 0, 1));
 }
-function turnLoss(speed: number): number {
+export function turnLoss(speed: number): number {
   const c = SIM.player;
   return lerp(c.turnLossJog, c.turnLossSprint, clamp((speed - c.jogSpeed) / (c.sprintSpeed - c.jogSpeed), 0, 1));
 }
 
+/** One player's team and where he starts. */
+export interface PlayerSpec {
+  team: number;
+  x: number;
+  y: number;
+  heading: number;
+}
+
+/** The default: the two players of the practice pitch, team 0 on the left facing right, team 1 on the right facing left. */
+const DEFAULT_PLAYERS: readonly PlayerSpec[] = [
+  { team: 0, x: START_X[0], y: 0, heading: 0 },
+  { team: 1, x: START_X[1], y: 0, heading: Math.PI },
+];
+
 export class World {
-  readonly players: Player[] = [newPlayer(START_X[0], 0), newPlayer(START_X[1], Math.PI)];
+  readonly players: Player[];
+  /**
+   * True (the default): the world puts the ball back by itself, one second after it left the pitch, and kicks off again
+   * two seconds after a goal. A match sets it to false and does both itself.
+   */
+  autoRestart = true;
+  /**
+   * False (the default): players pass through each other, as in the practice pitch with its two players. A match turns it
+   * on: every player is then a circle of `SIM.player.bodyRadius` and overlapping players are pushed apart each step.
+   */
+  collision = false;
   readonly ball: Ball = {
     x: 0,
     y: 0,
@@ -275,10 +387,75 @@ export class World {
   steps = 0;
   goals = 0;
   readonly lastEvents: SimEvents = { goal: 0, touches: 0, kicks: 0 };
+  /**
+   * A human's pass assist (set by a match before a step, cleared by the step): the player who lets go of a kick button on
+   * that step kicks with `assistPower` (0..1) instead of the power his hold gave. -1: none. Direction is never touched here:
+   * the match turns the stick it gives the world.
+   */
+  assistPlayer = -1;
+  assistPower = 0;
+  /** Scratch for `separatePlayers`: how far each player was pushed this step (m). */
+  private pushX: number[] = [];
+  private pushY: number[] = [];
   /** The last time the ball left a foot (step -1: never). */
   readonly lastKick: KickRelease = { step: -1, player: -1, kind: 'pass', foot: 'right', x: 0, y: 0, z: 0 };
   /** The last push of a held ball on the gait clock (step -1: never). */
   readonly lastPush: PushEvent = { step: -1, player: -1, foot: 'right' };
+  /** The last time a keeper's hands met the ball (step -1: never), and how many of each there have been. */
+  readonly lastSave: SaveRecord = { step: -1, player: -1, kind: 'catch', x: 0, y: 0, z: 0, speed: 0, stretch: 0, diving: false };
+  readonly saves = { catch: 0, parry: 0, beaten: 0 };
+  /** The players marked as goalkeepers (at most one per goal). */
+  private readonly keeperIdx: number[] = [];
+
+  /** Without an argument: the two players of the practice pitch. With one: these players, in this order (index = place in the list). */
+  constructor(specs: readonly PlayerSpec[] = DEFAULT_PLAYERS) {
+    this.players = specs.map((s) => newPlayer(s.team, s.x, s.y, s.heading));
+  }
+
+  /**
+   * Puts a player at a spot facing a direction, standing still, with nothing pending (no kick, no held button, no feint).
+   * His stamina is kept. For a match's kick-offs and restarts.
+   */
+  placePlayer(index: number, x: number, y: number, heading: number): void {
+    const p = this.players[index];
+    if (!p) return;
+    p.x = x;
+    p.y = y;
+    p.heading = heading;
+    p.speed = 0;
+    p.sprintAmount = 0;
+    p.closeAmount = 0;
+    p.power = 0;
+    for (const k of KINDS) {
+      p.hold[k] = 0;
+      p.prev[k] = false;
+      p.swallow[k] = false;
+    }
+    p.lockout = 0;
+    p.tackleLock = 0;
+    p.stillTime = 0;
+    p.jam = 0;
+    p.stickHist.fill(NaN);
+    p.feintSteps = 0;
+    p.kick.active = false;
+    p.gait.started = false;
+  }
+
+  /** Puts the ball at rest on the pitch, loose, nobody holding it and no kick pending. Its last toucher is forgotten (-1). */
+  placeBall(x: number, y: number): void {
+    const b = this.ball;
+    b.x = x;
+    b.y = y;
+    b.z = SIM.ball.radius;
+    b.vx = b.vy = b.vz = 0;
+    b.owner = -1;
+    b.protect = 0;
+    b.inNet = 0;
+    b.outTimer = 0;
+    b.netTimer = 0;
+    b.lastTouch = -1;
+    for (const p of this.players) p.kick.active = false;
+  }
 
   setActive(index: number, active: boolean): void {
     const p = this.players[index];
@@ -289,6 +466,70 @@ export class World {
         p.gait.started = false;
       }
     }
+  }
+
+  /**
+   * Marks a player as the goalkeeper of the goal on `side` (-1 left, 1 right), ready and standing, and seeds his own random
+   * numbers. A match calls this at every kick-off (the sides change at half-time), which also ends any dive or hold.
+   */
+  setKeeper(index: number, side: -1 | 1, seed: number): void {
+    const p = this.players[index];
+    if (!p) return;
+    const k = p.keeper;
+    k.side = side;
+    k.mode = 'ready';
+    k.holding = false;
+    k.handLock = 0;
+    k.cz = SIM.keeper.standZ;
+    k.rng.state = seed;
+    if (!this.keeperIdx.includes(index)) this.keeperIdx.push(index);
+  }
+
+  /** True when (x, y) is inside the penalty area of the goal on `side`. */
+  inArea(side: number, x: number, y: number): boolean {
+    return side * x >= SIM.pitch.length / 2 - SIM.keeper.areaDepth && Math.abs(y) <= SIM.keeper.areaHalfWidth;
+  }
+
+  /**
+   * A dive towards (tx, ty) at height tz (where the ball will pass), by the keeper `index`: a fast move sideways (up to
+   * `diveRange`) with the body going low or up, then `downSeconds` on the ground. Only a standing keeper who is not holding the
+   * ball can dive. Returns false if he could not.
+   */
+  keeperDive(index: number, tx: number, ty: number, tz: number, downSeconds: number): boolean {
+    const p = this.players[index];
+    const K = SIM.keeper;
+    if (!p || !p.active || p.keeper.side === 0 || p.keeper.mode !== 'ready' || p.keeper.holding) return false;
+    const k = p.keeper;
+    let dx = tx - p.x;
+    let dy = ty - p.y;
+    const d = Math.hypot(dx, dy);
+    if (d > K.diveRange) {
+      dx *= K.diveRange / d;
+      dy *= K.diveRange / d;
+    }
+    const dist = Math.min(d, K.diveRange);
+    const height = clamp(tz, 0.1, SIM.goal.height);
+    const seconds = this.diveSeconds(dist, height);
+    k.mode = 'diving';
+    k.diveStep = 0;
+    k.diveSteps = Math.max(1, Math.round(seconds / SIM.dt));
+    k.fromX = p.x;
+    k.fromY = p.y;
+    k.toX = p.x + dx;
+    k.toY = p.y + dy;
+    k.czFrom = K.standZ;
+    k.czTo = clamp(height - 0.5, K.diveMinCz, K.diveMaxCz);
+    k.cz = K.standZ;
+    k.downSteps = Math.max(1, Math.round(downSeconds / SIM.dt));
+    k.downLeft = 0;
+    p.kick.active = false;
+    return true;
+  }
+
+  /** How long a dive takes (s): a push-off, the way across, and the climb for a high ball. A 2.3 m dive to a low ball: 0.55 s; across and up to the top corner: about 0.95 s. */
+  diveSeconds(distance: number, height: number): number {
+    const K = SIM.keeper;
+    return K.diveBase + Math.min(distance, K.diveRange) / K.diveSideSpeed + Math.max(0, clamp(height, 0.1, SIM.goal.height) - K.diveFlatZ) / K.diveUpSpeed;
   }
 
   /** A quick sidestep to the right (+1) or left (-1) of where the player faces. */
@@ -310,18 +551,34 @@ export class World {
     ev.kicks = 0;
     const prevX = this.ball.x;
 
-    this.players.forEach((p, i) => {
-      if (!p.active) return;
-      const inp = inputs[i] ?? NO_INPUT;
-      if (!p.gait.started) p.gait.reset(p.x, p.y, p.heading);
-      this.movePlayer(p, inp, dt);
-      this.chargeAndKick(i, p, inp, dt, ev);
-      p.gait.step(p.x, p.y, p.heading, p.speed, p.strongFoot === 'left' ? 0 : 1);
-    });
+    if (this.collision) {
+      // everybody moves first, then the bodies are pushed apart, then each player kicks and steps his gait from where he now stands
+      this.players.forEach((p, i) => {
+        if (!p.active) return;
+        if (!p.gait.started) p.gait.reset(p.x, p.y, p.heading);
+        this.movePlayer(p, inputs[i] ?? NO_INPUT, dt);
+      });
+      this.separatePlayers();
+      this.players.forEach((p, i) => {
+        if (!p.active) return;
+        this.chargeAndKick(i, p, inputs[i] ?? NO_INPUT, dt, ev);
+        p.gait.step(p.x, p.y, p.heading, p.speed, p.strongFoot === 'left' ? 0 : 1);
+      });
+    } else {
+      this.players.forEach((p, i) => {
+        if (!p.active) return;
+        const inp = inputs[i] ?? NO_INPUT;
+        if (!p.gait.started) p.gait.reset(p.x, p.y, p.heading);
+        this.movePlayer(p, inp, dt);
+        this.chargeAndKick(i, p, inp, dt, ev);
+        p.gait.step(p.x, p.y, p.heading, p.speed, p.strongFoot === 'left' ? 0 : 1);
+      });
+    }
     this.updatePossession(inputs, dt, ev);
     if (this.ball.owner >= 0) this.heldBallChecks(prevX, dt, ev);
     else this.stepBall(dt, ev);
 
+    this.assistPlayer = -1;
     this.time += dt;
     this.steps++;
   }
@@ -330,6 +587,13 @@ export class World {
 
   private movePlayer(p: Player, inp: SimInput, dt: number): void {
     const c = SIM.player;
+    if (p.keeper.side !== 0) {
+      p.keeper.handLock = Math.max(0, p.keeper.handLock - dt);
+      if (p.keeper.mode !== 'ready') {
+        this.keeperAirStep(p, dt);
+        return;
+      }
+    }
     const mag = Math.min(1, Math.hypot(inp.x, inp.y));
     const active = mag > c.stickDeadzone;
     // One curve, applied once: dead zone, smooth rise, full above 92 percent.
@@ -378,6 +642,12 @@ export class World {
     p.x += Math.cos(p.heading) * p.speed * dt;
     p.y += Math.sin(p.heading) * p.speed * dt;
 
+    if (p.jam >= SIM.player.jamSeconds) {
+      // held up by other bodies for a long time: he slips round to his right (as two people meeting in a corridor do), so no jam lasts for ever
+      p.x += Math.cos(p.heading - Math.PI / 2) * SIM.player.jamSidestep * dt;
+      p.y += Math.sin(p.heading - Math.PI / 2) * SIM.player.jamSidestep * dt;
+    }
+
     if (p.feintSteps > 0) {
       p.x += p.feintDx;
       p.y += p.feintDy;
@@ -394,7 +664,121 @@ export class World {
     p.tackleLock = Math.max(0, p.tackleLock - dt);
   }
 
+  /** A keeper in a dive or on the ground: the stick does nothing. The dive is a fast move along its path; then he lies for `downSteps`. */
+  private keeperAirStep(p: Player, dt: number): void {
+    const k = p.keeper;
+    const K = SIM.keeper;
+    p.speed = 0;
+    p.targetSpeed = 0;
+    p.sprintAmount = 0;
+    p.closeAmount = 0;
+    p.stamina = Math.min(1, p.stamina + SIM.player.staminaRefill * dt);
+    p.lockout = Math.max(0, p.lockout - dt);
+    p.tackleLock = Math.max(0, p.tackleLock - dt);
+    p.stillTime += dt;
+    if (k.mode === 'diving') {
+      k.diveStep++;
+      const u = Math.min(1, k.diveStep / k.diveSteps);
+      const e = u * u * (3 - 2 * u);
+      p.x = lerp(k.fromX, k.toX, e);
+      p.y = lerp(k.fromY, k.toY, e);
+      k.cz = lerp(k.czFrom, k.czTo, e);
+      if (u >= 1) {
+        k.mode = 'down';
+        k.downLeft = k.downSteps;
+      }
+    } else {
+      k.downLeft--;
+      if (k.downLeft <= 0) {
+        k.mode = 'ready';
+        k.cz = K.standZ;
+      }
+    }
+  }
+
+  /**
+   * Body collision: players are circles of `SIM.player.bodyRadius`. Every overlapping pair is moved apart along the line
+   * between the two centres, half each (symmetric), until no pair overlaps; pairs are visited in index order, so the result
+   * is deterministic. The push is the whole overlap at once (no spring), so nothing jitters: a pair is either touching or
+   * apart. Nobody is pushed past the margin outside the lines. Only the position changes: speed and heading are his own.
+   */
+  private separatePlayers(): void {
+    const ps = this.players;
+    const n = ps.length;
+    const minD = 2 * SIM.player.bodyRadius;
+    const limX = SIM.pitch.length / 2 + SIM.playerMargin;
+    const limY = SIM.pitch.width / 2 + SIM.playerMargin;
+    const px = this.pushX;
+    const py = this.pushY;
+    px.length = n;
+    py.length = n;
+    px.fill(0);
+    py.fill(0);
+    for (let pass = 0; pass < 10; pass++) {
+      let moved = false;
+      for (let i = 0; i < n - 1; i++) {
+        const a = ps[i] as Player;
+        if (!a.active) continue;
+        for (let j = i + 1; j < n; j++) {
+          const b = ps[j] as Player;
+          if (!b.active) continue;
+          let dx = b.x - a.x;
+          if (dx >= minD || dx <= -minD) continue;
+          let dy = b.y - a.y;
+          if (dy >= minD || dy <= -minD) continue;
+          const d2 = dx * dx + dy * dy;
+          if (d2 >= minD * minD) continue;
+          let d = Math.sqrt(d2);
+          if (d < 1e-9) {
+            dx = 1; // exactly on top of each other: the lower index goes to the left
+            dy = 0;
+            d = 0;
+          } else {
+            dx /= d;
+            dy /= d;
+          }
+          const push = (minD - d) / 2 + 1e-6;
+          const ax = a.x;
+          const ay = a.y;
+          const bx = b.x;
+          const by = b.y;
+          a.x = clamp(a.x - dx * push, -limX, limX);
+          a.y = clamp(a.y - dy * push, -limY, limY);
+          b.x = clamp(b.x + dx * push, -limX, limX);
+          b.y = clamp(b.y + dy * push, -limY, limY);
+          px[i] = (px[i] as number) + a.x - ax;
+          py[i] = (py[i] as number) + a.y - ay;
+          px[j] = (px[j] as number) + b.x - bx;
+          py[j] = (py[j] as number) + b.y - by;
+          moved = true;
+        }
+      }
+      if (!moved) break;
+    }
+    // Blocking costs speed: the part of the push that works against his own motion is taken off his speed, so a player
+    // who is held up does not keep running on the spot (his legs, drawn from his speed, stop with him).
+    for (let i = 0; i < n; i++) {
+      const p = ps[i] as Player;
+      if (!p.active) continue;
+      const against = -((px[i] as number) * Math.cos(p.heading) + (py[i] as number) * Math.sin(p.heading));
+      if (against > 1e-9) {
+        p.speed = Math.max(0, p.speed - against / SIM.dt);
+        if (p.targetSpeed > SIM.player.closeSpeed) p.jam += SIM.dt;
+      } else p.jam = Math.max(0, p.jam - 4 * SIM.dt);
+    }
+  }
+
   private chargeAndKick(index: number, p: Player, inp: SimInput, dt: number, ev: SimEvents): void {
+    if (p.keeper.side !== 0 && p.keeper.mode !== 'ready') {
+      // a keeper in the air or on the ground cannot kick: nothing charges, nothing is waiting
+      for (const kind of KINDS) {
+        p.hold[kind] = 0;
+        p.prev[kind] = false;
+      }
+      p.power = 0;
+      p.kick.active = false;
+      return;
+    }
     // a kick already waiting: count down, and at contact the ball leaves (or the kick is cancelled)
     const fired = p.kick.active && this.advanceKick(index, p, ev);
     const owner = this.ball.owner;
@@ -425,14 +809,35 @@ export class World {
     p.power = power;
   }
 
+  /** The holder can always kick the ball; anybody else only a loose ball within reach. */
+  private ballKickable(index: number, p: Player): boolean {
+    const b = this.ball;
+    const dist = Math.hypot(b.x - p.x, b.y - p.y);
+    return (b.owner === index || (b.owner < 0 && dist <= SIM.kick.kickReach)) && (b.z <= 0.8 || (b.owner === index && p.keeper.holding)) && b.inNet === 0;
+  }
+
+  /**
+   * True when this player letting go of this kick button on the coming step would start a kick: he is on the pitch, can
+   * use his feet (a keeper in the air or on the ground cannot), the button was not used up by a tackle, no kick is
+   * waiting, and the ball is his to kick. A match reads it to decide whether the human's pass assist applies.
+   */
+  canKick(index: number, kind: KickKind): boolean {
+    const p = this.players[index];
+    if (!p || !p.active) return false;
+    if (p.keeper.side !== 0 && p.keeper.mode !== 'ready') return false;
+    if (p.swallow[kind] || p.kick.active) return false;
+    return this.ballKickable(index, p);
+  }
+
   /** The button is let go: if he can kick the ball, the kick waits `contactSteps` steps, its power and direction fixed now. */
   private scheduleKick(index: number, p: Player, kind: KickKind, inp: SimInput, power: number, hold: number): void {
     const b = this.ball;
-    const k = SIM.kick;
-    const dist = Math.hypot(b.x - p.x, b.y - p.y);
-    // The holder can always kick it; anybody else only a loose ball within reach.
-    const canKick = (b.owner === index || (b.owner < 0 && dist <= k.kickReach)) && b.z <= 0.8 && b.inNet === 0;
-    if (!canKick) return;
+    if (!this.ballKickable(index, p)) return;
+    if (this.assistPlayer === index) {
+      // a human's pass assist (set by the match for this one step): the power the assist chose replaces the one the hold gave
+      power = this.assistPower;
+      hold = power * HOLD_MAX[kind];
+    }
 
     const stickMag = Math.hypot(inp.x, inp.y);
     let dx = Math.cos(p.heading);
@@ -590,6 +995,8 @@ export class World {
     b.owner = -1;
     b.lastTouch = index;
     p.lockout = SIM.possession.kickLockout;
+    // a keeper's own kick or throw is not caught again by his own hands on its way out
+    if (p.keeper.side !== 0) p.keeper.handLock = Math.max(p.keeper.handLock, SIM.keeper.kickHandLock);
     pk.active = false;
     const r = this.lastKick;
     r.step = this.steps;
@@ -608,6 +1015,11 @@ export class World {
   private updatePossession(inputs: ReadonlyArray<SimInput | null | undefined>, dt: number, ev: SimEvents): void {
     const b = this.ball;
     const c = SIM.possession;
+    // a keeper's hands hold the ball only while it is still his and he and the ball are inside his own area; outside, it drops to his feet
+    for (const i of this.keeperIdx) {
+      const kp = (this.players[i] as Player).keeper;
+      if (kp.holding && (b.owner !== i || !this.inArea(kp.side, b.x, b.y) || !this.inArea(kp.side, (this.players[i] as Player).x, (this.players[i] as Player).y))) kp.holding = false;
+    }
     if (b.inNet !== 0) {
       b.owner = -1;
       return;
@@ -632,16 +1044,17 @@ export class World {
         o.lockout = Math.max(o.lockout, c.heavyLockout);
         o.kick.active = false;
         ev.touches++;
-      } else if (b.protect <= 0) {
+      } else if (b.protect <= 0 && !o.keeper.holding) {
+        // (a keeper with the ball in his hands cannot be tackled or bumped)
         // Ways 2 and 3: a tackle, or somebody walking into the ball from the front while the owner stands still.
         for (let j = 0; j < this.players.length; j++) {
           if (j === b.owner) continue;
           const t = this.players[j] as Player;
-          if (!t.active) continue;
+          if (!t.active || t.team === o.team) continue; // teammates never tackle or bump each other
           const inp = inputs[j] ?? NO_INPUT;
           const distBall = Math.hypot(b.x - t.x, b.y - t.y);
           const fromOwner = wrapPi(Math.atan2(t.y - o.y, t.x - o.x) - o.heading);
-          if (inp.shoot && t.tackleLock <= 0 && distBall <= c.tackleReach && Math.abs(fromOwner) <= c.tackleArc) {
+          if (inp.shoot && t.tackleLock <= 0 && (t.keeper.side === 0 || t.keeper.mode === 'ready') && distBall <= c.tackleReach && Math.abs(fromOwner) <= c.tackleArc) {
             this.transfer(j, true, ev);
             break;
           }
@@ -724,6 +1137,9 @@ export class World {
     b.carryDist = Math.min(Math.hypot(b.x - p.x, b.y - p.y), SIM.possession.gainReach * 1.5) - this.touchSwing(p);
     b.vz = 0;
     b.z = SIM.ball.radius;
+    // a keeper who takes the ball inside his own area takes it in his hands
+    const kp = p.keeper;
+    kp.holding = kp.side !== 0 && this.inArea(kp.side, p.x, p.y) && this.inArea(kp.side, b.x, b.y);
   }
 
   /** Way 1 to get a ball: it is loose, close, low and slow enough relative to the player. A faster ball bounces off. */
@@ -734,6 +1150,8 @@ export class World {
     let bestD = Infinity;
     this.players.forEach((p, i) => {
       if (!p.active || p.lockout > 0 || b.z > c.gainMaxHeight) return;
+      // a keeper in the air or on the ground takes nothing; one standing in his own area takes a ball there with his hands (keeperHands), not his feet
+      if (p.keeper.side !== 0 && (p.keeper.mode !== 'ready' || (this.inArea(p.keeper.side, b.x, b.y) && this.inArea(p.keeper.side, p.x, p.y)))) return;
       const dx = b.x - p.x;
       const dy = b.y - p.y;
       const dist = Math.hypot(dx, dy);
@@ -815,7 +1233,7 @@ export class World {
     gap *= heightScale(o);
 
     // stride: the ball is pushed once per stride, on a step of his strong foot, on the gait clock (not at all while he stands)
-    const swing = this.touchSwing(o);
+    const swing = o.keeper.holding ? 0 : this.touchSwing(o);
     const u = this.pushPhaseOf(o);
     const holding = o.kick.active || KINDS.some((k) => o.hold[k] > 0);
     o.holdSteps = holding ? 0 : o.holdSteps + 1;
@@ -852,6 +1270,11 @@ export class World {
         b.y = o.y + lerp(k.fromY, this.oy, e);
       }
     }
+    if (o.keeper.holding) {
+      // in his hands: at chest height (where the dive has taken him, if he is diving); a kick lowers it to the foot over the swing
+      const hz = o.keeper.mode === 'ready' ? SIM.keeper.holdZ : o.keeper.cz;
+      b.z = k.active && k.held && k.easeSteps > 0 ? lerp(hz, SIM.ball.radius, ((u) => u * u * (3 - 2 * u))(clamp(1 - k.stepsLeft / k.easeSteps, 0, 1))) : hz;
+    }
     b.vx = (b.x - prevX) / dt;
     b.vy = (b.y - prevY) / dt;
     b.vz = 0;
@@ -860,12 +1283,13 @@ export class World {
   /** A held ball is not simulated as a free body, but the goal line, the posts and the touchlines still apply to it. */
   private heldBallChecks(prevX: number, dt: number, ev: SimEvents): void {
     const b = this.ball;
-    this.collideGoal(prevX, ev);
+    // a ball in a keeper's hands is not a shot: it cannot be carried over the line, and the posts do not touch it
+    if (!(this.players[b.owner] as Player).keeper.holding) this.collideGoal(prevX, ev);
     if (b.inNet !== 0) return;
     const outside = Math.abs(b.x) > SIM.pitch.length / 2 + SIM.ball.radius || Math.abs(b.y) > SIM.pitch.width / 2 + SIM.ball.radius;
     if (outside) {
       b.outTimer += dt;
-      if (b.outTimer >= SIM.ball.outOfPlaySeconds) this.placeBack();
+      if (b.outTimer >= SIM.ball.outOfPlaySeconds && this.autoRestart) this.placeBack();
     } else {
       b.outTimer = 0;
     }
@@ -876,7 +1300,10 @@ export class World {
   /** Fast shots move up to half a metre per step, so the ball is moved in small sub-steps and cannot tunnel through a post. */
   private stepBall(dt: number, ev: SimEvents): void {
     const sub = SIM.ball.substeps;
-    for (let i = 0; i < sub; i++) this.ballSubstep(dt / sub, ev);
+    for (let i = 0; i < sub; i++) {
+      if (this.ball.owner >= 0) break; // a keeper's hands took it
+      this.ballSubstep(dt / sub, ev);
+    }
   }
 
   private ballSubstep(dt: number, ev: SimEvents): void {
@@ -923,6 +1350,8 @@ export class World {
       }
     }
 
+    if (this.keeperIdx.length > 0 && this.keeperHands()) return;
+
     this.collideGoal(prevX, ev);
 
     // out of play
@@ -930,14 +1359,129 @@ export class World {
       const outside = Math.abs(b.x) > SIM.pitch.length / 2 + r || Math.abs(b.y) > SIM.pitch.width / 2 + r;
       if (outside) {
         b.outTimer += dt;
-        if (b.outTimer >= cfg.outOfPlaySeconds) this.placeBack();
+        if (b.outTimer >= cfg.outOfPlaySeconds && this.autoRestart) this.placeBack();
       } else {
         b.outTimer = 0;
       }
     } else {
       b.netTimer += dt;
-      if (b.netTimer >= cfg.goalResetSeconds) this.resetKickoff();
+      if (b.netTimer >= cfg.goalResetSeconds && this.autoRestart) this.resetKickoff();
     }
+  }
+
+  /**
+   * A keeper's hands, tested every ball sub-step before the goal line (so a 30 m/s shot cannot skip past them): a loose ball
+   * inside the reach of a marked keeper who is standing or diving, with the ball and the keeper both inside his own area.
+   * Returns true when the ball ended up held (the rest of the step's flight is not played).
+   */
+  private keeperHands(): boolean {
+    const b = this.ball;
+    if (b.owner >= 0 || b.inNet !== 0) return false;
+    const K = SIM.keeper;
+    const r = SIM.ball.radius;
+    for (const i of this.keeperIdx) {
+      const p = this.players[i] as Player;
+      const k = p.keeper;
+      if (!p.active || k.holding || k.handLock > 0 || k.mode === 'down') continue;
+      if (!this.inArea(k.side, b.x, b.y) || !this.inArea(k.side, p.x, p.y)) continue;
+      const diving = k.mode === 'diving';
+      const cz = diving ? k.cz : K.standZ;
+      const half = diving ? K.diveHalf : K.standHalf;
+      const reach = (diving ? K.diveRadius : K.standRadius) + r;
+      if (this.handsDistance(p, cz, half, b.x, b.y, b.z) > reach) continue;
+      this.resolveHands(i, p, diving, cz, half, reach);
+      return b.owner >= 0;
+    }
+    return false;
+  }
+
+  /** How far a point is from the line through the middle of a keeper's body that his hands' reach is measured from. */
+  private handsDistance(p: Player, cz: number, half: number, x: number, y: number, z: number): number {
+    return Math.hypot(x - p.x, y - p.y, z - clamp(z, cz - half, cz + half));
+  }
+
+  /**
+   * The ball is in a keeper's reach for the first time. Slow enough and near enough the middle of the reach, he catches it. Otherwise
+   * he parries it away from his goal (a random turn, from his own generator), unless the shot is too hard or too far out for
+   * his hands and beats them: it goes on, slowed. The speed he can hold on to rises with his goalkeeping rating.
+   */
+  private resolveHands(index: number, p: Player, diving: boolean, cz: number, half: number, reach: number): void {
+    const b = this.ball;
+    const K = SIM.keeper;
+    const k = p.keeper;
+    const speed = Math.hypot(b.vx, b.vy, b.vz);
+    // how near the middle of his reach the ball is heading: the closest it comes to the line through his body over the next 0.15 s, in units of the reach (0 the line, 1 the edge)
+    let stretch = 1;
+    for (let i = 0; i <= 15; i++) {
+      const t = i * 0.01;
+      stretch = Math.min(stretch, this.handsDistance(p, cz, half, b.x + b.vx * t, b.y + b.vy * t, b.z + b.vz * t) / reach);
+    }
+    stretch = Math.min(1, stretch);
+    const skill = clamp((p.ratings.goalkeeping ?? K.defaultRating) / 99, 0, 1);
+    const holdSpeed = lerp(K.catchSpeedLo, K.catchSpeedHi, skill) - (diving ? K.diveCatchPenalty : 0);
+    // the same three numbers are drawn every time, so the sequence does not depend on what happened
+    const u0 = k.rng.next();
+    const u1 = k.rng.next();
+    const u2 = k.rng.next();
+    const rec = this.lastSave;
+    rec.step = this.steps;
+    rec.player = index;
+    rec.x = b.x;
+    rec.y = b.y;
+    rec.z = b.z;
+    rec.speed = speed;
+    rec.stretch = stretch;
+    rec.diving = diving;
+
+    if (speed <= holdSpeed && stretch <= (diving ? K.diveCatchStretch : K.catchStretch)) {
+      b.vx = b.vy = b.vz = 0;
+      this.take(index);
+      b.protect = SIM.possession.protectTime;
+      k.holding = true;
+      rec.kind = 'catch';
+      this.saves.catch++;
+      return;
+    }
+    b.lastTouch = index;
+    k.handLock = K.handLock;
+    // push the ball out to the edge of the reach, so it is not inside it on the next sub-step
+    const zc = clamp(b.z, cz - half, cz + half);
+    let nx = b.x - p.x;
+    let ny = b.y - p.y;
+    let nz = b.z - zc;
+    const nl = Math.hypot(nx, ny, nz);
+    if (nl > 1e-6) {
+      const k2 = (reach * 1.02) / nl;
+      b.x = p.x + nx * k2;
+      b.y = p.y + ny * k2;
+      b.z = Math.max(SIM.ball.radius, zc + nz * k2);
+    }
+    const over = clamp((speed - holdSpeed) / K.beatSpan, 0, 1.5);
+    const factor = lerp(1.25, 0.75, skill);
+    const pBeat = clamp((K.beatSpeed * over + K.beatStretch * Math.max(0, stretch - K.beatStretchFrom)) * factor, 0, K.beatMax);
+    if (u0 < pBeat) {
+      // beaten: his hand is on it but it goes on
+      const a = (u1 * 2 - 1) * K.beatenSpread;
+      const ca = Math.cos(a);
+      const sa = Math.sin(a);
+      const nvx = (b.vx * ca - b.vy * sa) * K.beatenSpeedKeep;
+      const nvy = (b.vx * sa + b.vy * ca) * K.beatenSpeedKeep;
+      b.vx = nvx;
+      b.vy = nvy;
+      b.vz = (b.vz + (u2 * 2 - 1) * 2) * K.beatenSpeedKeep;
+      rec.kind = 'beaten';
+      this.saves.beaten++;
+      return;
+    }
+    // parried: away from his goal (towards the pitch), turned by up to `parrySpread` either way
+    const a = (u1 * 2 - 1) * K.parrySpread;
+    const away = -k.side;
+    const hs = clamp(speed * K.parrySpeedKeep, K.parrySpeedMin, K.parrySpeedMax);
+    b.vx = away * Math.cos(a) * hs;
+    b.vy = Math.sin(a) * hs;
+    b.vz = lerp(K.parryLiftMin, K.parryLiftMax, u2);
+    rec.kind = 'parry';
+    this.saves.parry++;
   }
 
   private placeBack(): void {
@@ -968,10 +1512,10 @@ export class World {
   /** After a goal has been shown: the ball on the centre spot, every player back at his start facing the centre, sprint, stamina and power reset. */
   resetKickoff(): void {
     this.resetBall();
-    this.players.forEach((p, i) => {
-      p.x = START_X[i] ?? 0;
+    this.players.forEach((p) => {
+      p.x = START_X[p.team] ?? 0;
       p.y = 0;
-      p.heading = i === 0 ? 0 : Math.PI;
+      p.heading = p.team === 0 ? 0 : Math.PI;
       p.speed = 0;
       p.stamina = 1;
       p.exhausted = false;
@@ -986,6 +1530,7 @@ export class World {
       p.lockout = 0;
       p.tackleLock = 0;
       p.stillTime = 0;
+      p.jam = 0;
       p.stickHist.fill(NaN);
       p.feintSteps = 0;
       p.kick.active = false;
@@ -1088,6 +1633,7 @@ export class World {
       steps: this.steps,
       goals: this.goals,
       players: this.players.map((p) => ({
+        team: p.team,
         active: p.active,
         x: p.x,
         y: p.y,
@@ -1099,9 +1645,11 @@ export class World {
         closeAmount: p.closeAmount,
         power: p.power,
         kick: { ...p.kick },
+        keeper: p.keeper.side === 0 ? null : { side: p.keeper.side, mode: p.keeper.mode, holding: p.keeper.holding, cz: p.keeper.cz, diving: p.keeper.mode === 'diving', down: p.keeper.mode === 'down' },
       })),
       ball: { ...this.ball },
       lastKick: { ...this.lastKick },
+      lastSave: { ...this.lastSave },
     };
   }
 }

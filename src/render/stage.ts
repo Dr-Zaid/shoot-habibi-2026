@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { SIM } from '../sim/config';
 import type { World } from '../sim/world';
+import type { CharacterLook } from './character';
 import { PLAYER_LOOKS } from './kits';
 import { PlayerBodies, type MotionStats } from './players';
 
@@ -34,6 +35,20 @@ const SAFE_MARGIN = 0.1;
 const HARD_MARGIN = 0.02;
 /** Weight of the ball against the players' centre in the camera target (two to one). */
 const BALL_WEIGHT = 2;
+
+/**
+ * What the page tells the stage about a match: the player each human controls now (-1: none), in the order of the humans
+ * (the first is blue, the second red), and whether a match is being drawn at all. Without it the stage draws practice mode:
+ * the players are the controllers, and the camera keeps every active player on screen.
+ */
+export interface StageView {
+  controlled: readonly number[];
+}
+
+/** The closest the match camera gets (1 = the practice view, the one the wide match view starts from). */
+const MATCH_MIN_ZOOM = 1;
+/** The match camera follows the ball a little slower than practice's, so a long pass or a shot does not whip it round. */
+const MATCH_PAN_RATE = 3;
 
 function pitchTexture(): THREE.CanvasTexture {
   const L = SIM.pitch.length;
@@ -133,7 +148,9 @@ export class Stage {
   private readonly scene = new THREE.Scene();
   private readonly camera: THREE.PerspectiveCamera;
   private readonly figures: Figure[] = [];
-  private readonly bodies: PlayerBodies;
+  private bodies: PlayerBodies;
+  private readonly arrows: THREE.Mesh[] = [];
+  private matchView = false;
   private readonly key: THREE.DirectionalLight;
   private readonly fill: THREE.DirectionalLight;
   private readonly rim: THREE.DirectionalLight;
@@ -149,7 +166,10 @@ export class Stage {
   private readonly tmp = new THREE.Vector3();
   private readonly edgeMarkers: HTMLDivElement[] = [];
 
-  constructor(private readonly canvas: HTMLCanvasElement) {
+  constructor(
+    private readonly canvas: HTMLCanvasElement,
+    looks: readonly CharacterLook[] = PLAYER_LOOKS,
+  ) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setClearColor(0x080b10);
@@ -196,7 +216,8 @@ export class Stage {
     this.scene.add(buildGoal(-1), buildGoal(1));
 
     for (let i = 0; i < 2; i++) this.figures.push(this.buildFigure());
-    this.bodies = new PlayerBodies(this.scene, PLAYER_LOOKS);
+    this.bodies = new PlayerBodies(this.scene, looks);
+    for (let i = 0; i < 2; i++) this.arrows.push(this.buildArrow(COLOURS[i] ?? 0xffffff));
 
     this.ball = new THREE.Mesh(
       new THREE.SphereGeometry(SIM.ball.radius * BALL_VISUAL_SCALE, 20, 14),
@@ -228,6 +249,25 @@ export class Stage {
     el.dataset.edgeMarker = 'true';
     document.body.appendChild(el);
     return el;
+  }
+
+  /** A small cone above the controlled player's head, point down, in his human's colour (match mode). */
+  private buildArrow(colour: number): THREE.Mesh {
+    const cone = new THREE.Mesh(
+      new THREE.ConeGeometry(0.26, 0.5, 4),
+      new THREE.MeshBasicMaterial({ color: colour, transparent: true, opacity: 0.95, depthWrite: false }),
+    );
+    cone.rotation.x = Math.PI; // the tip points down
+    cone.visible = false;
+    cone.renderOrder = 5;
+    this.scene.add(cone);
+    return cone;
+  }
+
+  /** Swaps the bodies: practice has two, a match has 22 (one look each, in the order of the simulation's players). */
+  setPlayers(looks: readonly CharacterLook[]): void {
+    this.bodies.dispose();
+    this.bodies = new PlayerBodies(this.scene, looks);
   }
 
   private ringGeo(cache: (THREE.RingGeometry | null)[], steps: number, inner: number, outer: number): THREE.RingGeometry {
@@ -279,23 +319,25 @@ export class Stage {
     }
   }
 
-  /** The light follows the active players, and its shadow box is the smallest step that holds all of them. */
-  private updateLights(world: World): void {
-    let n = 0;
+  /**
+   * The light follows what the camera must show (the active players in practice; the ball and the controlled players in a
+   * match), and its shadow box is the smallest step that holds all of them with room round them (a match: 12 m, so the players
+   * near the ball keep their shadows; the far ones may lose them).
+   */
+  private updateLights(points: readonly { x: number; z: number }[], room: number): void {
+    const n = points.length;
+    if (n === 0) return;
     let sx = 0;
     let sz = 0;
-    for (const p of world.players) {
-      if (!p.active) continue;
-      n++;
+    for (const p of points) {
       sx += p.x;
-      sz += -p.y;
+      sz += p.z;
     }
-    if (n === 0) return;
     const cx = sx / n;
     const cz = sz / n;
     let r = 0;
-    for (const p of world.players) if (p.active) r = Math.max(r, Math.hypot(p.x - cx, -p.y - cz));
-    const need = r + 4; // the body, its stretched shadow and a little spare
+    for (const p of points) r = Math.max(r, Math.hypot(p.x - cx, p.z - cz));
+    const need = r + room; // the body, its stretched shadow and a little spare
     const half = SHADOW_HALVES.find((h) => h >= need) ?? SHADOW_HALVES[SHADOW_HALVES.length - 1]!;
     this.aimLights(cx, cz, half);
   }
@@ -389,13 +431,12 @@ export class Stage {
     };
   }
 
-  private updateEdgeMarkers(world: World): void {
+  private updateEdgeMarkers(world: World, owners: readonly number[]): void {
     const width = window.innerWidth;
     const height = window.innerHeight;
-    world.players.forEach((p, i) => {
-      const el = this.edgeMarkers[i];
-      if (!el) return;
-      if (!p.active) {
+    this.edgeMarkers.forEach((el, f) => {
+      const p = world.players[owners[f] ?? -1];
+      if (!p || !p.active) {
         el.style.display = 'none';
         return;
       }
@@ -419,8 +460,8 @@ export class Stage {
   }
 
   /** Call after every simulation step: feeds the movement solvers from the simulation. */
-  afterStep(world: World): void {
-    this.bodies.step(world);
+  afterStep(world: World, restarted = false): void {
+    this.bodies.step(world, restarted);
   }
 
   /** How far player `i`'s arms-wide celebration is in, 0..1. */
@@ -433,19 +474,33 @@ export class Stage {
     return this.bodies.stats();
   }
 
-  /** Call once per frame. `dt` is the real frame time in seconds. */
-  draw(world: World, dt: number): void {
+  /**
+   * Call once per frame. `dt` is the real frame time in seconds. `view` is given in a match: the rings, the arrows, the camera
+   * and the edge markers then follow the players the humans control, not every active player.
+   */
+  draw(world: World, dt: number, view?: StageView): void {
+    this.matchView = view !== undefined;
+    // who each figure (ring set, arrow, edge marker) belongs to: practice, the controller's player; a match, the human's controlled one
+    const owners = this.figures.map((_, f) => (view ? (view.controlled[f] ?? -1) : (world.players[f]?.active ? f : -1)));
+
     // figures
-    world.players.forEach((p, i) => {
-      const f = this.figures[i];
-      if (!f) return;
-      f.stamina.visible = p.active;
-      if (!p.active) {
+    this.figures.forEach((f, h) => {
+      const idx = owners[h] ?? -1;
+      const p = world.players[idx];
+      const arrow = this.arrows[h];
+      if (!p || !p.active) {
+        f.stamina.visible = false;
         f.power.visible = false;
+        if (arrow) arrow.visible = false;
         return;
       }
+      f.stamina.visible = true;
       f.stamina.position.set(p.x, 0.04, -p.y);
       f.power.position.set(p.x, 0.05, -p.y);
+      if (arrow) {
+        arrow.visible = this.matchView;
+        arrow.position.set(p.x, p.height + 0.62 + 0.07 * Math.sin(performance.now() / 160 + h), -p.y);
+      }
 
       const ps = Math.round(p.power * RING_STEPS);
       f.power.visible = ps > 0;
@@ -461,9 +516,8 @@ export class Stage {
       f.staminaMat.color.setHex(p.exhausted ? 0xff5a4a : p.stamina < 0.3 ? 0xffb347 : 0x5ee08a);
     });
 
-    // the bodies (their poses were made step by step in `afterStep`) and the light that follows them
+    // the bodies (their poses were made step by step in `afterStep`)
     this.bodies.apply(world);
-    this.updateLights(world);
 
     // ball and its shadow
     const b = world.ball;
@@ -474,10 +528,11 @@ export class Stage {
     this.shadow.scale.set(s, s, s);
     (this.shadow.material as THREE.MeshBasicMaterial).opacity = Math.max(0.18, 0.55 - h * 0.05);
 
-    // Camera. Target: the ball and the players' centre, two to one towards the ball. It must always show the ball and every
-    // active player: if something would leave the safe frame (10 percent in from each edge) the camera pulls back, up to the
-    // whole pitch, and eases back in when everyone is close again. The inside-the-screen rule is hard, the easing is not.
-    const act = world.players.filter((p) => p.active);
+    // Camera. Target: the ball and the centre of what must be shown, two to one towards the ball (practice: every active
+    // player; a match: the players the humans control). It must always show the ball and those players: if something would
+    // leave the safe frame (10 percent in from each edge) the camera pulls back, up to the whole pitch, and eases back in
+    // when everyone is close again. The inside-the-screen rule is hard, the easing is not.
+    const act = owners.map((i) => world.players[i]).filter((p): p is NonNullable<typeof p> => p !== undefined && p.active);
     let cx = b.x;
     let cy = b.y;
     if (act.length > 0) {
@@ -487,25 +542,33 @@ export class Stage {
     const lim = SIM.pitch.length / 2 - 12;
     const wantX = THREE.MathUtils.clamp(cx, -lim, lim);
     const wantZ = -cy * 0.7;
-    const kPan = 1 - Math.exp(-dt * 4);
+    const kPan = 1 - Math.exp(-dt * (this.matchView ? MATCH_PAN_RATE : 4));
     this.camX += (wantX - this.camX) * kPan;
     this.camZ += (wantZ - this.camZ) * kPan;
 
     const points = [new THREE.Vector3(b.x, b.z, -b.y), ...act.map((p) => new THREE.Vector3(p.x, 0.9, -p.y))];
-    const safe = this.zoomToFit(points, SAFE_MARGIN, this.camX, this.camZ, this.zoomMax);
+    const floor = this.matchView ? Math.min(MATCH_MIN_ZOOM, this.zoomMax) : 1;
+    const safe = Math.max(floor, this.zoomToFit(points, SAFE_MARGIN, this.camX, this.camZ, this.zoomMax));
     const hard = this.zoomToFit(points, HARD_MARGIN, this.camX, this.camZ, this.zoomMax);
     // out fast (it must not lose anybody), in slowly
     const rate = safe > this.zoom ? 10 : 1.5;
     this.zoom += (safe - this.zoom) * (1 - Math.exp(-dt * rate));
-    this.zoom = THREE.MathUtils.clamp(Math.max(this.zoom, hard), 1, this.zoomMax);
+    this.zoom = THREE.MathUtils.clamp(Math.max(this.zoom, hard), floor, this.zoomMax);
     this.pose(this.camX, this.camZ, this.zoom);
-    this.updateEdgeMarkers(world);
+    this.updateEdgeMarkers(world, owners);
+
+    // the light follows what the camera shows
+    this.updateLights(
+      this.matchView ? [{ x: this.camX, z: this.camZ }, ...points.map((p) => ({ x: p.x, z: p.z }))] : act.map((p) => ({ x: p.x, z: -p.y })),
+      this.matchView ? 12 : 4,
+    );
 
     this.renderer.render(this.scene, this.camera);
   }
 
   dispose(): void {
     for (const m of this.edgeMarkers) m.remove();
+    for (const a of this.arrows) a.removeFromParent();
     this.bodies.dispose();
     this.renderer.dispose();
   }

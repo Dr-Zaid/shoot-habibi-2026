@@ -371,6 +371,7 @@ Proposed. Becomes fixed when Zaid says go.
 ```
 docs/               this PRD, research, one plan file per milestone
 src/sim/            the match: players, ball, rules, computer players. No drawing, no browser APIs.
+src/sim/ai/         the computer players: team brain, player brain, passing, shooting, the goalkeeper. Same rules: no drawing, no browser APIs.
 src/motion/         how the players move: gait, leg IK, kicks, dribble touches, celebrations. Built in code. No drawing, no browser APIs.
 src/render/         three.js scene, characters, stadium, cameras, replays
 src/input/          keyboard, phone controller state
@@ -544,6 +545,11 @@ Still open:
 | Sprint dribble touches are longer and less often (`rhythmSwingSprint`, `pushRise`, `pushFall`): every 0.48 s, the ball up to 1.27 m ahead (was 0.30 s and 1.225 m) | So the foot visibly reaches the ball at full sprint. The mean distance is unchanged and every possession test passes. On his list with how to revert it. |
 | Players under 1.80 m carry the ball proportionally closer and take shorter ground contacts | So short players meet the same movement bars. Nothing changes at 1.80 m or taller. |
 | Players are 1.65 to 1.95 m tall | Every movement bar is proven inside that range; at 1.60 m one joint goes just over its limit. Team data must stay inside it. |
+| The test teams are plain placeholders ("Home test XI", "Away test XI", numbered players) | Every real name waits for his approval in Milestone 7. |
+| The PRD's balance targets are kept, not real football's | His PRD asks for a busier 10-minute match; the research alternative is in his list. |
+| Match is the default mode; Practice keeps the empty pitch | A playable match is what he asked for; practice stays for the controller tests. |
+| A second phone must join before kick-off to play; a later one waits for the next match | So a match never changes sides halfway. |
+| The movement solver limits any leg off the ground to just under 25 degrees a step | It removes the last pops in a real match; it acts about 20 times a match. |
 | Cup mode is for one player. Two players is Exhibition. | The simplest version of each. |
 | Free kicks near goal use tilt aiming too | Same idea as penalties, and it gives the phone a second showpiece. |
 | A twist at release adds curl, and the goalkeeper dives with a quick tilt | They complete tilt aiming on both sides of a penalty. |

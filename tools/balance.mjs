@@ -1,0 +1,197 @@
+/**
+ * `npm run balance`: 200 whole computer-against-computer matches at Normal difficulty and the default half length, seeds
+ * 1 to 200, in Node (no browser), spread over the machine's cores. Prints the balance table and writes it to
+ * docs/plans/balance-m3.md (everything before "## Tuning log" is overwritten, the log below it is kept). Takes minutes, so it
+ * is not part of `verify`; `tests/match-fast.test.ts` is the quick version.
+ *
+ *   node tools/balance.mjs                     all 200 seeds, writes the report
+ *   node tools/balance.mjs --seeds 1-40        a quick look (does not write the report)
+ *   node tools/balance.mjs --tune '{"ball.passRadius":5}'   overrides AI tuning values for this run only (does not write the report)
+ *   node tools/balance.mjs --difficulty hard   another difficulty (does not write the report)
+ *
+ * Bundles tools/balance-lib.ts with vite (a throw-away folder in the OS temp directory, removed at the end) and runs the
+ * seeds in worker threads. No random numbers or clocks are used by the simulation itself; the clock here only times the run.
+ */
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { cpus, tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
+import { pathToFileURL } from 'node:url';
+
+const root = resolve(import.meta.dirname, '..');
+
+if (!isMainThread) {
+  // ---- worker: play the seeds it is given and send each report back
+  const { lib, seeds, tune, difficulty } = workerData;
+  const { playBalanced, AI } = await import(pathToFileURL(lib).href);
+  if (tune) {
+    for (const [path, value] of Object.entries(tune)) {
+      const keys = path.split('.');
+      let o = AI;
+      for (const k of keys.slice(0, -1)) o = o[k];
+      o[keys[keys.length - 1]] = value;
+    }
+  }
+  for (const seed of seeds) parentPort.postMessage(playBalanced(seed, difficulty ? { difficulty } : {}));
+  parentPort.postMessage('done');
+}
+
+async function main() {
+  const args = process.argv.slice(2);
+  const arg = (name, fallback) => {
+    const i = args.indexOf(`--${name}`);
+    return i >= 0 ? args[i + 1] : fallback;
+  };
+  const [from, to] = arg('seeds', '1-200').split('-').map(Number);
+  const tune = arg('tune', null) ? JSON.parse(arg('tune')) : null;
+  const difficulty = arg('difficulty', null);
+  const full = from === 1 && to === 200 && !tune && !difficulty;
+  const seeds = [];
+  for (let s = from; s <= to; s++) seeds.push(s);
+
+  const t0 = Date.now();
+  const tmp = mkdtempSync(join(tmpdir(), 'balance-'));
+  let reports = [];
+  try {
+    const { build } = await import('vite');
+    await build({
+      root,
+      configFile: false,
+      logLevel: 'error',
+      build: {
+        ssr: join(root, 'tools/balance-lib.ts'),
+        outDir: tmp,
+        emptyOutDir: true,
+        minify: false,
+        target: 'node24',
+        rollupOptions: { output: { entryFileNames: 'balance-lib.mjs', format: 'es' } },
+      },
+      ssr: { noExternal: true },
+    });
+    const lib = join(tmp, 'balance-lib.mjs'); // the bundle re-exports AI, so a --tune override reaches the object the match reads
+    const workers = Math.max(1, Math.min(cpus().length - 1, seeds.length));
+    const chunks = Array.from({ length: workers }, () => []);
+    seeds.forEach((s, i) => chunks[i % workers].push(s));
+    await Promise.all(
+      chunks.map(
+        (chunk) =>
+          new Promise((resolveWorker, reject) => {
+            const w = new Worker(new URL(import.meta.url), { workerData: { lib, seeds: chunk, tune, difficulty } });
+            w.on('message', (msg) => {
+              if (msg === 'done') resolveWorker();
+              else {
+                reports.push(msg);
+                if (reports.length % 20 === 0) process.stderr.write(`  ${reports.length}/${seeds.length} matches\r`);
+              }
+            });
+            w.on('error', reject);
+            w.on('exit', (code) => code !== 0 && reject(new Error(`worker exited with ${code}`)));
+          }),
+      ),
+    );
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+  reports.sort((a, b) => a.seed - b.seed);
+  const seconds = (Date.now() - t0) / 1000;
+
+  const table = summarise(reports);
+  const text = render(table, reports, seconds, { from, to, tune, difficulty });
+  process.stdout.write(`\n${text}\n`);
+  if (full) {
+    const file = join(root, 'docs/plans/balance-m3.md');
+    let tail = '';
+    if (existsSync(file)) {
+      const old = readFileSync(file, 'utf8');
+      const at = old.indexOf('## Tuning log');
+      if (at >= 0) tail = old.slice(at);
+    }
+    writeFileSync(file, `${text}\n${tail ? `\n${tail}` : ''}`);
+    process.stdout.write(`\nWritten to docs/plans/balance-m3.md (${tail ? 'tuning log kept' : 'no tuning log yet'})\n`);
+  } else process.stdout.write('\n(partial or tuned run: the report file was not written)\n');
+  const bad = reports.filter((r) => r.crash || !r.finished);
+  process.exitCode = bad.length ? 1 : 0;
+}
+
+// ------------------------------------------------------------------ the numbers
+
+const sum = (a) => a.reduce((x, y) => x + y, 0);
+const mean = (a) => (a.length ? sum(a) / a.length : NaN);
+function pct(a, p) {
+  const s = [...a].sort((x, y) => x - y);
+  if (!s.length) return NaN;
+  const i = (s.length - 1) * p;
+  const lo = Math.floor(i);
+  const hi = Math.ceil(i);
+  return s[lo] + (s[hi] - s[lo]) * (i - lo);
+}
+const ratio = (a, b) => (b > 0 ? a / b : 0);
+
+/** One row: the pooled mean (or the plain mean) and the 10th and 90th percentile of the per-match values. */
+function row(name, per, pooled, target, fmt = (v) => v.toFixed(2), judge = 'mean') {
+  return { name, mean: pooled ?? mean(per), p10: pct(per, 0.1), p90: pct(per, 0.9), max: Math.max(...per), target, fmt, judge };
+}
+
+function summarise(rs) {
+  const ok = rs.filter((r) => !r.crash);
+  const share = (r, k, phase) => {
+    const b = phase === 'in' ? r.shapeIn : r.shapeOut;
+    return ratio(b[k], b.samples) * 100;
+  };
+  const pool = (k, phase) => ratio(sum(ok.map((r) => (phase === 'in' ? r.shapeIn : r.shapeOut)[k])), sum(ok.map((r) => (phase === 'in' ? r.shapeIn : r.shapeOut).samples))) * 100;
+  const f1 = (v) => v.toFixed(1);
+  return [
+    row('goals per match (both teams)', ok.map((r) => r.goals), null, [2, 4]),
+    row('shots per match', ok.map((r) => r.shots), null, [14, 22], f1),
+    row('shots on target %', ok.map((r) => ratio(r.onTarget, r.shots) * 100), ratio(sum(ok.map((r) => r.onTarget)), sum(ok.map((r) => r.shots))) * 100, [35, 50], f1),
+    row('shots that score % (conversion)', ok.map((r) => ratio(r.goals, r.shots) * 100), ratio(sum(ok.map((r) => r.goals)), sum(ok.map((r) => r.shots))) * 100, [12, 22], f1),
+    row('passes per match (clearances left out)', ok.map((r) => r.passes), null, null, f1),
+    row('passes completed %', ok.map((r) => ratio(r.passesDone, r.passes) * 100), ratio(sum(ok.map((r) => r.passesDone)), sum(ok.map((r) => r.passes))) * 100, [70, 90], f1),
+    row('passes per real minute of live play', ok.map((r) => ratio(r.passes, r.possessionSeconds / 60)), ratio(sum(ok.map((r) => r.passes)), sum(ok.map((r) => r.possessionSeconds)) / 60), [15, Infinity], f1),
+    row('lofted passes to a teammate per match', ok.map((r) => r.lofted), null, [1, Infinity], f1),
+    row('lofted passes arriving %', ok.map((r) => ratio(r.loftedDone, r.lofted) * 100), ratio(sum(ok.map((r) => r.loftedDone)), sum(ok.map((r) => r.lofted))) * 100, null, f1),
+    row('clearances per match', ok.map((r) => r.clearances), null, null, f1),
+    row('average possession spell (s)', ok.map((r) => ratio(r.spellSeconds, r.spells)), ratio(sum(ok.map((r) => r.spellSeconds)), sum(ok.map((r) => r.spells))), null, f1),
+    row('fouls per match (none called yet)', ok.map((r) => r.fouls), null, null, f1),
+    row('dead-ball time per match (s)', ok.map((r) => r.deadSeconds), null, null, f1),
+    row('longest stuck state (s, per match; Met = the worst match)', ok.map((r) => r.longestStuck), null, [0, 10], f1, 'max'),
+    row('longest loose ball at rest (s, per match)', ok.map((r) => r.longestLoose), null, null, f1),
+    row('shape in possession: length ok %', ok.map((r) => share(r, 'lengthOk', 'in')), pool('lengthOk', 'in'), [90, 100], f1),
+    row('shape in possession: width ok %', ok.map((r) => share(r, 'widthOk', 'in')), pool('widthOk', 'in'), [90, 100], f1),
+    row('shape in possession: both ok %', ok.map((r) => share(r, 'bothOk', 'in')), pool('bothOk', 'in'), [90, 100], f1),
+    row('shape out of possession: length ok %', ok.map((r) => share(r, 'lengthOk', 'out')), pool('lengthOk', 'out'), [90, 100], f1),
+    row('shape out of possession: width ok %', ok.map((r) => share(r, 'widthOk', 'out')), pool('widthOk', 'out'), [90, 100], f1),
+    row('shape out of possession: both ok %', ok.map((r) => share(r, 'bothOk', 'out')), pool('bothOk', 'out'), [90, 100], f1),
+  ];
+}
+
+function render(table, reports, seconds, o) {
+  const crashes = reports.filter((r) => r.crash);
+  const unfinished = reports.filter((r) => !r.crash && !r.finished);
+  const date = new Date().toISOString().slice(0, 10);
+  const inTarget = (r) => {
+    const v = r.judge === 'max' ? r.max : r.mean;
+    return !r.target || (v >= r.target[0] && v <= r.target[1]);
+  };
+  const range = (t) => (t ? (t[1] === Infinity ? `at least ${t[0]}` : `${t[0]} to ${t[1]}`) : '');
+  const lines = [];
+  lines.push('# Balance over computer-against-computer matches (Milestone 3, step 5)');
+  lines.push('');
+  lines.push(`Run on ${date} with \`npm run balance\`: ${reports.length} full matches (seeds ${o.from} to ${o.to}), Normal difficulty${o.difficulty ? ` (overridden: ${o.difficulty})` : ''}, 5-minute halves, the full game (brains, ball play, real keepers), in Node, ${seconds.toFixed(0)} s on this machine.${o.tune ? ` Tuning overrides for this run only: ${JSON.stringify(o.tune)}.` : ''}`);
+  lines.push('');
+  lines.push('"Mean" is the pooled figure for every match (for the percentages, all goals over all shots and so on); 10th and 90th are the percentiles of the 200 per-match values. Both teams are added together in each match. Passes leave out clearances (a clearance is a lofted kick the carrier chose as a clearance); "arrived" means a teammate owned the ball next. Shape: one sample a second with a carrier, the ten outfield players of each team, inside the researched range plus or minus 5 m (research 10.6).');
+  lines.push('');
+  lines.push('| Measure | Mean | 10th | 90th | Target | Met |');
+  lines.push('| --- | ---: | ---: | ---: | --- | --- |');
+  for (const r of table) lines.push(`| ${r.name} | ${r.fmt(r.mean)} | ${r.fmt(r.p10)} | ${r.fmt(r.p90)} | ${range(r.target)} | ${r.target ? (inTarget(r) ? 'yes' : 'NO') : ''} |`);
+  lines.push('');
+  const worst = reports.reduce((a, b) => (b.longestStuck > a.longestStuck ? b : a), reports[0]);
+  const stuck = worst.longestStuck;
+  lines.push(`Crashes: ${crashes.length}${crashes.length ? ` (${crashes.map((r) => `seed ${r.seed}: ${r.crash}`).join('; ')})` : ''}. Matches that did not reach full time: ${unfinished.length}${unfinished.length ? ` (seeds ${unfinished.map((r) => r.seed).join(', ')})` : ''}. Longest stuck state in any match: ${stuck.toFixed(1)} s, seed ${worst.seed} (bar 10 s). Fouls: none are called yet (Milestone 4).`);
+  const totalGoals = reports.map((r) => r.score[0] + r.score[1]);
+  lines.push(`Goal count per match, all 200: ${[0, 1, 2, 3, 4, 5, 6, 7].map((g) => `${g}${g === 7 ? '+' : ''}: ${totalGoals.filter((x) => (g === 7 ? x >= 7 : x === g)).length}`).join(', ')}.`);
+  lines.push(`Choices by the carriers over the 200 matches (decisions, both teams): ${JSON.stringify(Object.fromEntries(Object.keys(reports[0]?.chosen ?? {}).map((k) => [k, sum(reports.map((r) => r.chosen[k] ?? 0))])))}.`);
+  return lines.join('\n');
+}
+
+if (isMainThread) await main();

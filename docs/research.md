@@ -145,7 +145,7 @@ Sources: [Adobe Community: open source game repository with Mixamo animations](h
 | iPhone 11 iOS version | Milestone 1 | Which iOS is on his phone? It decides whether the screen wake lock works. |
 | How to build human movement in code | Milestone 2, first job | Gait cycles, weight shift, arm swing, leg IK, kick mechanics. Look for open write-ups and small open examples. Done: see section 9. |
 | Character model | Milestone 2 | A footballer body made for this game. |
-| Real football speeds | Milestone 3 | Check the physics starting values in PRD section 7 (sprint, pass and shot speeds, bounce) against a source. |
+| Real football speeds | Milestone 3 | Check the physics starting values in PRD section 7 (sprint, pass and shot speeds, bounce) against a source. Done: see section 10. |
 | Music | Milestone 8 | Which of Zaid's generation tools gives a licence that covers a public game and monetised YouTube and Instagram videos? Costs money, so it needs his yes. |
 | Crowd and match sounds | Milestone 8 | Generated or free-licence recordings, with the licence saved next to each file. |
 | Broker for launch | Milestone 9 | Netlify Server (if his account has it) or a managed realtime service. Compare free limits. |
@@ -338,3 +338,183 @@ Used in `src/motion/skeleton.ts`. Before this step the leg, arm and shoulder sha
 Sources (step 7c): [Hara et al. 2016, Sci Rep 6:37707](https://doi.org/10.1038/srep37707) (read as the [University of Melbourne repository PDF](https://hdl.handle.net/11343/260801)), [The Ergonomics Center, Anthropometric Data for U.S. Adults (ANSUR II, Gordon et al. 2014)](https://ergocenter.ncsu.edu/wp-content/uploads/sites/358/2026/02/01-Anthropometry-Summary-Tables.pdf), [Donelan, Kram and Kuo 2001](https://www.sfu.ca/locomotionlab/assets/stepwidth2001.pdf), [Arellano and Kram 2011, abstract (Europe PMC)](https://europepmc.org/article/MED/21316058), Arellano and Kram 2012, J Appl Physiol 112:427 (abstract, through Europe PMC search), [Stiffler-Joachim et al. 2020](https://pmc.ncbi.nlm.nih.gov/articles/PMC7740069), [Dandachli et al. 2009 (Seidel ratios)](https://pmc.ncbi.nlm.nih.gov/articles/PMC2650052), Campbell et al. 2009 and Meskers et al. 1998 (shoulder centre, not opened).
 
 Sources: [Almeida et al. 2025, congress abstract with the figure](https://cnb2025.tecnico.ulisboa.pt/prog_cnb2025_web/abstracts_cnb225/ID_387_794_Resumo%20CNB2025%20-%20Drillis%20%20Contini_Final.pdf), [PMC9602786, Table 4](https://pmc.ncbi.nlm.nih.gov/articles/PMC9602786/table/healthcare-10-02054-t004) (read at [Europe PMC](https://europepmc.org/article/PMC/PMC9602786)), Drillis R, Contini R (1966) Body segment parameters, New York University technical report 1166.03 (not opened), Winter DA, Biomechanics and Motor Control of Human Movement (not opened).
+
+## 10. The match in numbers (Milestone 3)
+
+Looked up on 2026-12-12.
+
+This section collects real numbers for the match simulation: how fast players and the ball move, how often things happen in a match, and how a team spreads over the pitch. It checks the "Physics starting values" and "Balance targets" in PRD section 7. Real clubs, leagues and players appear only as the source of a number. None of it is a suggestion for the game.
+
+Status words are the same as in section 9. **Checked** means the number was read in the source itself (page, paper text, or a file we downloaded). **From search summary** means only a search result said it. **Calculated** means worked out here from numbers marked Checked, with the sum shown. **Not found** means looked for, no usable number. Do not fill it from memory.
+
+One new thing: the match statistics in 10.4 were **calculated from a public results file**, not quoted from an article. That is the strongest evidence in this section, because it covers 5,255 matches.
+
+### 10.1 Player speeds
+
+| Question | Finding | Status |
+| --- | --- | --- |
+| Top speed reached in real matches, by position | Average of each player's best sprint per match, from one study of professional men: centre backs 30.6 km/h (8.5 m/s), full backs 30.7 (8.5), midfielders 28.5 (7.9), wide midfielders 32.0 (8.9), forwards 29.9 (8.3). Spread (SD) 1.4 to 2.0 km/h. Wide midfielders were fastest, central midfielders slowest. A sprint counted above 24 km/h (6.7 m/s). | Checked ([Acceleration and sprint profiles of professional male football players, Table 3](https://pmc.ncbi.nlm.nih.gov/articles/PMC7410317)). m/s is Calculated (km/h / 3.6) |
+| Top speed in a sprint test, not a match | 12 elite youth players: 8.76 m/s in a 40 m sprint test against 7.94 m/s in matches, 6.94 in large-sided games and 5.25 in small-sided games. The test was clearly faster than matches. | Checked (abstract: [Kyprianou et al. 2022](https://europepmc.org/article/MED/31800476)) |
+| Top speed in a 30 m test, professional first-division players | Modelled top speed from split times: 8.29 to 8.68 m/s by position (centre defenders 8.29, wide defenders 8.57, central midfielders 8.34, wide midfielders 8.56, forwards 8.68). This is a model value from the split times, not a measured peak. | Checked ([Effects of dribbling constraints on sprint acceleration, 52 players](https://jhk.termedia.pl/Effects-of-Dribbling-Constraints-on-Sprint-Acceleration-Performance-and-the-Force,204820,0,2.html)) |
+| Speed bands: where "high speed" starts | Sprint above 24 km/h (6.7 m/s) in the study above. High-speed running is usually counted from about 19.8 km/h (5.5 m/s). Governing bodies use slightly different lines. | Sprint line: Checked. 19.8 km/h: From search summary |
+| Walking speed | 1.31 m/s for healthy adults at their usual pace. | From search summary (section 9.1) |
+| Typical cruising speed | No measured cruising speed was found. One study of 300 elite players defines medium-intensity running as 11.1 to 19 km/h, which is 3.1 to 5.3 m/s. Over the whole match the average is slow: about 10 km (stated in the introduction of the position study above) over a match clock of about 100 minutes (see 10.4) is 10,000 / (100 x 60) = 1.7 m/s, because it includes walking and standing. | Band: Checked (abstract: [Di Salvo et al. 2007](https://europepmc.org/article/MED/17024626)). Distance: Checked (as cited). Average: Calculated |
+| How fast do players accelerate from standing? | 30 m test, 52 professionals: 5 m in 1.23 to 1.30 s and 20 m in 3.24 to 3.37 s, by position. Average speed over the 5 m to 20 m stretch: 7.2 to 7.5 m/s (15 m / (T20 - T5)). Average acceleration over the first 5 m: 2 x 5 / t^2 = 5.9 to 6.6 m/s^2. | Splits: Checked ([dribbling study](https://jhk.termedia.pl/Effects-of-Dribbling-Constraints-on-Sprint-Acceleration-Performance-and-the-Force,204820,0,2.html)). Averages: Calculated |
+| How long to reach top speed? | A simple curve fitted to the 5 m and 20 m splits (speed = top x (1 - e^(-t / tau))) gives a top speed of 7.8 to 8.2 m/s and tau of 0.76 to 0.86 s for the five groups. That is 90% of top speed after 1.75 to 2.0 s (about 8.5 to 9.6 m) and 95% after 2.3 to 2.6 s (about 12 to 14 m). A two-point fit is rough. It starts at top speed / tau, about 10 m/s^2, which is more than double the 4.4 to 4.7 m/s^2 peak that tracking records in matches (next row); the 5 m split is the better guide for the first steps. | Calculated (fitted here to Checked splits) |
+| Peak acceleration and braking in matches | Highest recorded in matches: 4.4 to 4.7 m/s^2 speeding up, 5.7 to 6.3 m/s^2 slowing down, by position. | Checked ([PMC7410317, Table 2](https://pmc.ncbi.nlm.nih.gov/articles/PMC7410317)); braking also in section 9.6 |
+| How much slower is a player with the ball? | Same 52 players sprinting 30 m with and without a ball: 5 m takes 12% to 19% longer (for example 1.25 s becomes 1.49 s) and 20 m takes 8.6% to 12.5% longer (3.24 s becomes 3.52 s for forwards, 3.37 s becomes 3.78 s for centre defenders). Average speed over the 5 m to 20 m stretch falls 4% to 10% (forwards 7.54 to 7.08 m/s, wide defenders 7.18 to 6.91). The paper's pooled figures: 6% lower top speed, 16% worse over 5 m. So the ball costs most at the start and little at top speed. | Checked (same study; the 5 to 20 m average is Calculated). A study of under-16 players reported a 28% drop in sprint performance while dribbling: From search summary, not opened |
+| Total distance in a match | About 10 km per player, of which about 10% is at high intensity. A wider range of 9 to 14 km is quoted elsewhere. | 10 km and 10%: Checked (introduction of PMC7410317, citing other papers). 9 to 14 km: From search summary |
+| High-intensity running and sprinting in a Premier League season | Over seven seasons, high-intensity distance went from 890 m to 1,151 m per player per match (+30%). Sprint distance went from 232 m to 350 m (+35%). Total distance changed by about 2%. 350 m of 10,000 m is 3.5%. | High-intensity: Checked (abstract: [Barnes et al. 2014](https://europepmc.org/article/MED/25009969)). Sprint: From search summary. Share: Calculated |
+
+Sources: [Acceleration and sprint profiles of professional male football players in relation to playing position (PMC7410317)](https://pmc.ncbi.nlm.nih.gov/articles/PMC7410317), [Kyprianou et al. 2022, peak velocity in soccer](https://europepmc.org/article/MED/31800476), [Effects of dribbling constraints on sprint acceleration (J Hum Kinet)](https://jhk.termedia.pl/Effects-of-Dribbling-Constraints-on-Sprint-Acceleration-Performance-and-the-Force,204820,0,2.html), [Barnes et al. 2014, evolution of physical and technical performance in the Premier League](https://europepmc.org/article/MED/25009969), [Bush et al. 2015](https://europepmc.org/article/MED/25461429), [Di Salvo et al. 2007, performance characteristics by playing position](https://europepmc.org/article/MED/17024626).
+
+### 10.2 The ball
+
+| Question | Finding | Status |
+| --- | --- | --- |
+| Size and mass by the Laws | Spherical, circumference 68 to 70 cm, mass 410 to 450 g at the start of the match, pressure 0.6 to 1.1 atmosphere at sea level. | Checked ([IFAB, Law 2](https://www.theifab.com/laws/chapter/22/section/32)) |
+| Diameter and cross-section | 68 / pi = 21.6 cm and 70 / pi = 22.3 cm across. The strictest size 5 outdoor column of the quality programme is 68.5 to 69.5 cm (21.8 to 22.1 cm). Cross-section at 22 cm: pi x 0.11^2 = 0.038 m^2. | Quality programme: Checked ([FIFA testing manual, 2018](https://digitalhub.fifa.com/m/4e93a32cd03542cf/original/testing-manual-fifa-quality-programme-for-footballs-2018.pdf)). Sums: Calculated |
+| Drag coefficient and the drag crisis | In a wind tunnel, a seamed football's drag coefficient falls from about 0.5 to about 0.2 over a Reynolds number of about 90,000 to 130,000, then rises slightly. Real match speeds are about 5 to 32 m/s, which is a Reynolds number of about 70,000 to 500,000. The paper calls 90,000 equal to 6.1 m/s for a full-size ball. Another article says the crisis "sets in" at about 12 m/s, and gives Reynolds number / 100,000 as about speed / 7 m/s. So the speed of the crisis depends on the ball and the study: about 6 to 9 m/s in one, about 12 m/s in the other. | Checked ([Carre, Goodwill and Haake 2005](https://eprints.whiterose.ac.uk/11156/1/paper_2.pdf); [Goff, Physics Today 2010](https://aip.brightspotcdn.com/PTO.v63.i7.62_1.online.pdf)). Speed at 130,000 is Calculated (130 / 90 x 6.1 = 8.8 m/s) |
+| Drag coefficient of a kicked ball | Above the crisis, the same paper uses 0.22 for a ball struck through its centre at 26 m/s (Reynolds number 390,000) and for a curling kick at 18.5 m/s (Reynolds number 270,000). A smooth sphere stays near 0.53, which is why the seams matter. | Checked (Carre et al. 2005) |
+| Where else is a different crisis range reported? | One study puts the critical Reynolds number of soccer balls at 220,000 to 300,000 (about 15 to 21 m/s by the rule above), between smooth balls and golf balls. | From search summary |
+| What the drag does to a pass | Drag deceleration = 0.5 x 1.2 x 0.038 x Cd x v^2 / 0.43 kg. At 25 m/s and Cd 0.22 this is about 7 m/s^2, and at 12 m/s with Cd 0.5 about 3.8 m/s^2. A ball hit at 20 m/s with Cd 0.22 is at about 16 m/s and 18 m from the foot after 1 s. | Calculated (air density 1.2 kg/m^3, mass 0.43 kg) |
+| Curl (Magnus force): size | A curling kick in the same paper: spin 10.2 rev/s (about 610 rpm), launch speed 18.5 m/s, spin parameter 0.43 (radius x spin rate / speed), Magnus coefficient 0.32. A centrally struck 26 m/s kick has spin 1.9 rev/s and spin parameter 0.05, so the paper sets its Magnus coefficient to 0. The same paper's smooth ball gives about -0.33 (curls the other way). | Checked (Carre et al. 2005) |
+| Curl: average and spin | Goff and Carre found an average lift coefficient of about 0.25 from kicked-ball trajectories. A good free kick has an initial sidespin of about 600 rpm. At the start the Magnus force is about as large as the ball's weight. | Checked ([NASA Glenn page quoting Goff and Carre](https://www.grc.nasa.gov/WWW/K-12/airplane/soclift.html); [Goff 2010](https://aip.brightspotcdn.com/PTO.v63.i7.62_1.online.pdf)) |
+| Curl: sideways acceleration | Force = 0.5 x 1.2 x 0.038 x v^2 x 0.32. At 18.5 m/s this is about 2.5 N, which is 0.6 of the weight (0.43 x 9.81 = 4.2 N) and a sideways acceleration of about 5.8 m/s^2. | Calculated |
+| How long does spin last? | The paper's worst-case calculation, using golf data, has a curling kick losing only about 1% of its spin in flight. Spin loss in footballs was not measured. | Checked (Carre et al. 2005, text). Based on golf data |
+| Bounce on a hard surface | The strictest size 5 outdoor column of the quality programme (the first column; the table headers do not name the classes) must rebound 135 to 155 cm when dropped from 2 m onto a metal anvil. The other size 5 columns allow 125 to 155 cm. As a speed ratio, sqrt(1.35 / 2) = 0.82 up to sqrt(1.55 / 2) = 0.88. | Checked (FIFA testing manual, Test 03). Ratios Calculated |
+| Bounce on grass | A university study of two turf grasses: coefficient of restitution (speed after / speed before) 74% to 76% on lightly watered turf, 63% for one long-cut watered grass, and on dry turf 69% (one grass) and 56% (the other). Mowing height changed rebound by at most 7 cm. As a share of the drop height this is the square: 0.76^2 = 58%, 0.69^2 = 48%, 0.63^2 = 40%, 0.56^2 = 31%. | Checked (abstract: [University of Tennessee thesis](https://trace.tennessee.edu/utk_gradthes/11814); the drop height is not on that page). Squares Calculated |
+| Rolling slowdown on turf | The football test for artificial turf starts a ball rolling at 2.5 m/s and allows it to lose 0.4 to 0.75 m/s over 1 m. That is a deceleration of (2.5^2 - 2.1^2) / 2 = 0.9 m/s^2 up to (2.5^2 - 1.75^2) / 2 = 1.6 m/s^2, a rolling-resistance coefficient of 0.09 to 0.16 (divide by 9.81). A golf ball on a green is reported at 0.065 to 0.196. No measured value for a football on natural grass was found. | Test limits: Checked ([Norwegian Building Research Institute, ball roll methods](https://www.isss-sportsurfacescience.org/downloads/documents/A7ZD60AH55_Gabrielsen_Ball_Roll.pdf.pdf)). Sums: Calculated. Golf: From search summary. Natural grass: Not found |
+| Roll distance on turf | Ball released from a 1 m ramp: FIFA allowed 6.0 to 10.6 m, a UEFA rule says 5 to 8 m. Two measured artificial fields rolled 6.1 m and 10.5 m. A lower cut of natural grass made the ball roll further. | Checked (NBI document above; [Penn State ball roll report](https://plantscience.psu.edu/research/centers/ssrc/documents/soccer-ball-roll-report.pdf/@@download/file/soccer-ball-roll-report.pdf); Tennessee thesis) |
+
+Sources: [IFAB Law 2](https://www.theifab.com/laws/chapter/22/section/32), [FIFA Quality Programme testing manual 2018](https://digitalhub.fifa.com/m/4e93a32cd03542cf/original/testing-manual-fifa-quality-programme-for-footballs-2018.pdf), [Carre, Goodwill and Haake 2005, seams and aerodynamics](https://eprints.whiterose.ac.uk/11156/1/paper_2.pdf), [Goff, "Power and spin in the beautiful game", Physics Today 2010](https://aip.brightspotcdn.com/PTO.v63.i7.62_1.online.pdf), [NASA Glenn: lift on a soccer ball](https://www.grc.nasa.gov/WWW/K-12/airplane/soclift.html), [Goff and Carre 2012, Procedia Engineering](https://eprints.whiterose.ac.uk/id/eprint/98035/), [University of Tennessee thesis on soccer ball and turf](https://trace.tennessee.edu/utk_gradthes/11814), [Norwegian Building Research Institute: ball roll](https://www.isss-sportsurfacescience.org/downloads/documents/A7ZD60AH55_Gabrielsen_Ball_Roll.pdf.pdf), [Penn State: soccer ball roll report](https://plantscience.psu.edu/research/centers/ssrc/documents/soccer-ball-roll-report.pdf/@@download/file/soccer-ball-roll-report.pdf).
+
+### 10.3 Kick speeds
+
+Section 9.5 has lab numbers (instep kicks 18 to 35 m/s, professionals' means 27.9 to 29.9, tournament shots 32 to 35). The rows below add match-level numbers.
+
+| Question | Finding | Status |
+| --- | --- | --- |
+| Typical pass speed in a match | A pilot study of 24 professional players in two teams, with two matches tracked (Table 1 has four columns: each team before and after). Average pass velocity 11.0 to 12.4 m/s (spread 3.5 to 4.5 m/s), average pass length 16.4 to 20.6 m. The text read does not say how pass velocity is defined. Tracking data usually gives distance over time, an average along the pass, so the speed at the foot is higher. Drag only: a ball averaging 12 m/s over 19 m left the foot at about 13.5 m/s (u = k x v0 x t, with ln(1 + u) / k = 19 m, k = 0.0117 per m); rolling friction on the ground adds a little more. No league-wide pass speed was found. | Table: Checked ([pilot intervention study](https://pmc.ncbi.nlm.nih.gov/articles/PMC9597494), read through Europe PMC). Definition: Not found. Launch speed: Calculated |
+| Average speed of the ball over a whole possession | 8.0 m/s for possessions that ended in a goal, 7.8 m/s for those that did not. That includes the ball being held. | From search summary ([Emerging Investigators](https://emerginginvestigators.org/articles/20-189/pdf)) |
+| Long pass speed | No match average was found for long passes or crosses. Lab instep kicks by professionals averaged 27.9 to 29.9 m/s (section 9.5), which is the upper limit. | Not found |
+| Shot speed: top | In one Bundesliga matchday the five fastest goals were 102 to 113 km/h (28.3 to 31.4 m/s); the fastest came from 41 m. The league shows shot speed only above 70 km/h (19.4 m/s). | Checked ([Bundesliga match facts article](https://www.bundesliga.com/en/bundesliga/news/shot-speed-aws-bmf-match-facts-dfl-latest-matchday-25288)). m/s Calculated |
+| Shot speed: average | No average shot speed across a league was found. | Not found |
+| Goal kick distance | No league average was found. In the Premier League in 2025/26 so far, 48.2% of goal kicks ended in the opponents' half (40.4% last season). The halfway line is 52.5 m from the goal line, and the kick is taken from inside the 5.5 m area, so about half of goal kicks travel roughly 47 m or more. One keeper averaged 52.9 m over a season, the longest of those with at least 50 goal kicks. | 48.2%: Checked ([Premier League trends article](https://www.premierleague.com/en/news/4461793/what-are-the-biggest-trends-from-202526-so-far)). Distance: Calculated. 52.9 m: From search summary ([The Analyst](https://theanalyst.com/articles/premier-league-goalkeeper-passing-habits-evolution-stats)) |
+| Ball speed of a goal kick | Not found. A kick can reach the 32 to 35 m/s of tournament shots at most. | Not found |
+
+Sources: [Pilot intervention study with pass velocity (PMC9597494)](https://pmc.ncbi.nlm.nih.gov/articles/PMC9597494), [Bundesliga: shot speed match fact](https://www.bundesliga.com/en/bundesliga/news/shot-speed-aws-bmf-match-facts-dfl-latest-matchday-25288), [Premier League: trends from 2025/26 so far](https://www.premierleague.com/en/news/4461793/what-are-the-biggest-trends-from-202526-so-far), [The Analyst: Premier League goalkeeper passing habits](https://theanalyst.com/articles/premier-league-goalkeeper-passing-habits-evolution-stats), [Emerging Investigators: ball speed in possessions](https://emerginginvestigators.org/articles/20-189/pdf), [Kellis and Katis 2007](https://pmc.ncbi.nlm.nih.gov/articles/PMC3786235).
+
+### 10.4 Match statistics
+
+**How the main table was made.** The file service football-data.co.uk publishes one results file per league and season, with goals, shots, shots on target and fouls for every match. We downloaded the files for the top league of England, Spain, Germany, Italy and France for 2023-24, 2024-25 and 2025-26 (the 2025-26 files were complete: 380 rows, or 306 for Germany and France), and averaged them. That is 5,255 matches. Both teams are added together. "Shots" there include shots that were blocked or missed. "Goals" include penalties and own goals.
+
+| Measure (both teams, per match) | Average, 5 leagues x 3 seasons | Range across the 15 league-seasons | Status |
+| --- | --- | --- | --- |
+| Goals | 2.83 | 2.43 to 3.28 | Calculated from [football-data.co.uk](https://www.football-data.co.uk/data.php) |
+| Shots | 25.3 | 23.7 to 27.6 | Calculated |
+| Shots on target | 8.8 | 8.1 to 9.9 | Calculated |
+| Share of shots on target | 34.9% | 32.5% to 37.7% | Calculated |
+| Goals per shot (conversion) | 11.2% | 9.8% to 12.2% | Calculated |
+| Goals per shot on target | 32.0% | 29.5% to 34.0% | Calculated |
+| Fouls | 23.6 | 20.9 to 25.9 | Calculated |
+| Corners | 9.7 | 8.8 to 10.8 | Calculated |
+| Yellow cards | 4.06 | 3.7 to 4.8 | Calculated |
+| Red cards | 0.19 | 0.10 to 0.27 | Calculated |
+| Matches with no goals at all | 6.2% | 2.9% to 9.5% | Calculated |
+
+By season, all five leagues together: 2023-24 had 2.88 goals and 26.0 shots, 2024-25 had 2.83 and 24.8, 2025-26 had 2.76 and 25.2. The numbers are steady from year to year.
+
+| Question | Finding | Status |
+| --- | --- | --- |
+| Goalkeeper save share on all shots on target | One minus goals per shot on target: 1 - 0.320 = about 68%. It is approximate: goals include penalties and own goals, and shots on target are counted by the data provider. | Calculated |
+| Time the ball is in play (Premier League) | 58:11 in 2023-24, 56:59 in 2024-25, and 55:00 for the first 70 matches of 2025-26. Average whole match length 101:36, 99:44 and 100:35. That is about 55% to 58% of the clock. One single match studied with tracking data had 55:57, which is 57.7% of the match. | Checked ([The Analyst: ball in play](https://theanalyst.com/articles/premier-league-ball-in-play-are-we-seeing-less-football-2025-26); single match: [LJMU thesis, Chapter 3](https://researchonline.ljmu.ac.uk/19091/1/2022guangzezhangmphil.pdf)) |
+| Passes per match (Premier League, both teams) | 2024/25: 893 passes at 83.7% accuracy. Completed passes per match: 748 in 2024/25, 780 at the 2023/24 peak, 713 in the first 110 matches of 2025/26. 748 / 893 = 83.8%, so the two sources agree. | 748, 780, 713: Checked ([Premier League trends article](https://www.premierleague.com/en/news/4461793/what-are-the-biggest-trends-from-202526-so-far)). 893 and 83.7%: From search summary (Opta). Check: Calculated |
+| Passes and live minutes | 893 passes in about 57 live minutes is one pass every 3.8 s, anywhere on the pitch (15.7 per minute, both teams). | Calculated |
+| How long is a possession (passes per possession)? | No league average was found. The side with the longest sequences in the Premier League 2024/25 averaged 5.1 passes per sequence, the next 4.4, so the league average is lower. Possessions of five or more passes score better than shorter ones in one league study. | Checked ([The Analyst: playing styles 2024-25](https://theanalyst.com/articles/analysing-premier-league-playing-styles-2024-25), top two only). League average: Not found. 5 passes: From search summary ([American Soccer Analysis](https://www.americansocceranalysis.com/home/2019/6/7/reep-revisited)) |
+| Possession length in seconds | Not found for a whole league. | Not found |
+| Long balls and set pieces | Long passes are 11.5% of passes in the first 110 matches of 2025/26 (10.5% before). 33.8% of passes end in the final third. Average restart delays 2025-26: throw-in 17.7 s, goal kick 30.3 s, corner 36.9 s. | Checked (Premier League trends article; The Analyst ball-in-play article) |
+| Stoppage | Second-half added time averaged 6:48 in 2025/26 so far, 6:32 in 2024/25 and 7:29 in 2023/24. | Checked (Premier League trends article) |
+
+**What the numbers say about the scale of a match.** A real match has about 57 minutes of live play, 25 shots and 2.8 goals. The game's default match is 10 minutes at a 9x clock (PRD "Match clock"). If the game ran at real speed, 10 live minutes would hold about 10 / 57 x 25 = 4.4 shots, 0.5 goals, 4.1 fouls and 157 passes. So a game with 2 to 4 goals and 14 to 22 shots in 10 minutes is about 3 to 8 times more intense than real football per minute of live play. That is a design choice, not an error. The fouls target of 2 to 6 matches the time-scaled number (4.1). The goal and shot targets match the full-match numbers. The two use different bases. Zaid should know that.
+
+Sources: [football-data.co.uk, the results files](https://www.football-data.co.uk/data.php) (downloaded 2026-12-12), [The Analyst: ball in play, 2025/26](https://theanalyst.com/articles/premier-league-ball-in-play-are-we-seeing-less-football-2025-26), [Premier League: biggest trends from 2025/26 so far](https://www.premierleague.com/en/news/4461793/what-are-the-biggest-trends-from-202526-so-far), [The Analyst: Premier League playing styles 2024-25](https://theanalyst.com/articles/analysing-premier-league-playing-styles-2024-25), [LJMU thesis on team tactical behaviour](https://researchonline.ljmu.ac.uk/19091/1/2022guangzezhangmphil.pdf), [American Soccer Analysis: possessions](https://www.americansocceranalysis.com/home/2019/6/7/reep-revisited).
+
+### 10.5 The goalkeeper
+
+| Question | Finding | Status |
+| --- | --- | --- |
+| Time to react to a shot | A decision window of about 0.5 s after the ball is kicked is quoted for penalties. No pure reaction time for open-play shots was found. Reaction in ms from a light signal is not the same thing and was not used. | 0.5 s: Checked ([Science Daily summary of a 2018 review](https://www.sciencedaily.com/releases/2018/04/180423110222.htm)). Pure reaction time: Not found |
+| How long does a dive take? | About 0.6 s to dive to a side of the goal and about 1 s to stretch up to the top corner. A penalty reaches the goal line in 0.5 to 0.6 s. | Checked (Science Daily page; flight time: [penalty simulation paper, arXiv 2505.24629](https://arxiv.org/html/2505.24629)) |
+| How early do keepers move? | Keepers start moving between 50 and 350 ms before the kicker touches the ball. In one cited study the shooter did better when the keeper started about 400 ms before contact, and performance was lower when the keeper delayed to about 150 ms before contact. | Checked (as cited, in [Luis-del Campo et al. 2024](https://www.frontiersin.org/journals/sports-and-active-living/articles/10.3389/fspor.2024.1356340/full), citing Dicks et al. and others) |
+| How far can a keeper reach? | In the penalty paper's model, the dive range was 2.8 m (late dive) to 3.1 m (early dive). The goal is 7.32 m wide, so the post is 3.66 m from the middle. A keeper in the middle cannot reach a corner by diving after the kick. | Checked (arXiv paper). Distance to post: Calculated (7.32 / 2) |
+| Save share: penalties | 16.8% of on-target penalties are saved. | Checked (arXiv 2505.24629) |
+| Save share: all shots on target | About 68% of shots on target (see 10.4), penalties included. Individual top keepers in a Premier League season were reported at 70% to 74%, which are mid-season snapshots. | 68%: Calculated. 70% to 74%: From search summary ([The Analyst](https://theanalyst.com/articles/premier-league-goalkeeper-stats-2024-25)) |
+| Time available on a shot | A 25 m/s shot from 18 m takes 18 / 25 = 0.72 s, a little longer with drag. A 30 m/s shot from 11 m (a penalty spot) takes 0.37 s, and the studies measure 0.5 to 0.6 s for penalties, so they are struck at about 18 to 22 m/s. | Calculated |
+| How long a keeper stays down | Not found. | Not found |
+
+Sources: [Science Daily: how goalkeepers decide where to dive](https://www.sciencedaily.com/releases/2018/04/180423110222.htm), [Stop Guessing: Optimizing Goalkeeper Policies for Soccer Penalty Kicks (arXiv)](https://arxiv.org/html/2505.24629), [Luis-del Campo et al. 2024, Frontiers in Sports and Active Living](https://www.frontiersin.org/journals/sports-and-active-living/articles/10.3389/fspor.2024.1356340/full), [The Analyst: Premier League goalkeeper stats 2024-25](https://theanalyst.com/articles/premier-league-goalkeeper-stats-2024-25).
+
+### 10.6 How a team spreads over the pitch
+
+Team length is the distance from the deepest to the most advanced outfield player, along the pitch. Team width is the distance between the two players furthest to each side.
+
+| Question | Finding | Status |
+| --- | --- | --- |
+| In possession and out of possession, one team, one league match | In possession: length 39.4 m, width 52.0 m (length / width 0.78). Out of possession: length 35.2 m, width 38.7 m (0.95). After losing the ball: 36.7 m by 43.5 m. After winning it: 36.7 m by 40.7 m. Width changes by 8 to 15 m between phases, length by less than 5 m. Team surface area 1,418 m^2 in possession, 911 m^2 out of possession. | Checked ([LJMU thesis, Table 3.2](https://researchonline.ljmu.ac.uk/19091/1/2022guangzezhangmphil.pdf), tracking vests, one professional team, one league match). One match only |
+| 1,413 possessions from 12 Premier League matches | Team in possession: length 36.7 to 37.9 m, width 43.9 m (against top teams) to 47.8 m (against bottom teams). The opponents, which is the team without the ball, had length 38.4 to 38.7 m and width 42.1 to 42.7 m. Possessions under 8 s and set pieces were left out. The paper does not label a phase "out of possession", so the opponent columns are the closest match. | Checked ([Goncalves et al. 2019, PMC6705862](https://pmc.ncbi.nlm.nih.gov/articles/PMC6705862)), one team's matches, camera tracking at 25 per second |
+| Area covered | Convex-hull area of a team's outfield players runs from 905 to 1,407 m^2 in possession and 774 to 1,158 m^2 out of possession, as summarised from other work. | Checked (as cited in [PMC8008301](https://pmc.ncbi.nlm.nih.gov/articles/PMC8008301), sample not stated) |
+| Is there a formation-by-formation table? | Not found. | Not found |
+
+What the two studies agree on: a team is about 35 to 39 m long in every phase, and 39 to 52 m wide, wider with the ball. The pitch is 68 m wide, so a team in possession uses about three quarters of the width.
+
+Sources: [Zhang, MPhil thesis, GNSS positional data (LJMU)](https://researchonline.ljmu.ac.uk/19091/1/2022guangzezhangmphil.pdf), [Goncalves et al. 2019, spatial-temporal features of team match demands](https://pmc.ncbi.nlm.nih.gov/articles/PMC6705862), [PMC8008301](https://pmc.ncbi.nlm.nih.gov/articles/PMC8008301).
+
+### 10.7 What this means for the build
+
+**The PRD values, one by one.**
+
+PRD section 7, "Physics starting values" and "Balance targets", compared with what was found.
+
+| PRD value | Research says | Verdict |
+| --- | --- | --- |
+| Pitch 105 x 68 m, goal 7.32 x 2.44 m, ball 22 cm, 430 g | Ball 21.6 to 22.3 cm, 410 to 450 g by the Laws. | Supported |
+| Jog 4 to 5 m/s | Medium-intensity running is 3.1 to 5.3 m/s in the Di Salvo study. High-speed running starts at about 5.5 m/s. The match average, walking included, is about 1.7 m/s. The duty-factor study (section 9.2) called 2.5 to 3.6 m/s jogging. | Supported as a speed. Only the word differs: 4 to 5 m/s is a run, and a slower jog of about 3 m/s is missing |
+| Top sprint 7.5 to 9.5 m/s | Match peaks by position 7.9 to 8.9 m/s (means, SD 1.4 to 2.0 km/h). Wide midfielders' mean plus 1.5 SD is 34.4 km/h, 9.6 m/s. Midfielders' mean minus 1 SD is 26.8 km/h, 7.4 m/s. Test sprints 8.3 to 8.7 m/s. Section 9.1: adult elite outfield players about 8.9 m/s in matches. | Supported. Both ends are within about 1.5 SD of the position means |
+| Sprint with the ball: "a little slower" | 6% lower top speed, 12% to 19% slower over 5 m, 4% to 10% slower over 5 to 20 m. | Supported |
+| A fast forward outruns a chasing defender | The ball costs about 6% of top speed. Forwards dribbled at 8.23 m/s against defenders sprinting at 8.29 to 8.57 m/s (model top speeds), so an average forward on the ball does not beat an average defender. | Supported if "fast" means a pace gap of more than about 6%, about 0.5 m/s. Not a general rule. |
+| 1.8 to 2.5 s from standing to top speed | 90% of top speed after 1.75 to 2.0 s and 95% after 2.3 to 2.6 s (Calculated). | Supported, if "top speed" means 90% to 95% of it |
+| Turning: 90 degrees at sprint, about 3 steps, about a third of the speed | Stopping and turning numbers are in section 9.6. Nothing new for this one. | Not checked here |
+| Ground pass 12 to 22 m/s | Average pass velocity 11.0 to 12.4 m/s in a two-team pilot, probably averaged along the pass. At the foot that is about 13.5 m/s or a little more. | Supported. The floor could drop to about 8 m/s for short passes, since the spread around the average is about 4 m/s |
+| Shot 20 to 33 m/s | Professionals' mean instep kick 27.9 to 29.9 m/s, best group 32.1, tournament shots 32 to 35 (section 9.5). Fastest league goals 28 to 31 m/s. | Supported. The top end could go to 35. |
+| Bounce keeps about 60% of height on grass | Speed ratios of 0.56 to 0.76 on two grasses. If the drop was vertical this is 31% to 58% of the height. The thesis says its ratios from rebound height differed from the measured ones, so treat the height shares as approximate. | Matches watered turf (55% to 58%). High for dry turf (31% to 48%) |
+| Spin: side spin curves the ball, back spin and top spin | Magnus coefficient 0.25 to 0.32, sidespin about 600 rpm for a good kick. Nothing found on back spin or top spin. | Supported for side spin. Back and top spin: Not found |
+| Slows on the grass and stops by itself | Rolling deceleration 0.9 to 1.6 m/s^2 on artificial turf at 2.5 m/s; air drag dominates at pass speed. | Supported, with numbers now available |
+| Slide tackle about 1 s, keeper down about 1.5 s | Nothing found. | Not found |
+| Goals per match 2 to 4 | 2.83 on average, 2.4 to 3.3 per league-season. | Supported |
+| Shots per match 14 to 22 | 25.3 on average (23.7 to 27.6). | Contradicted if "per match" means a real match. Fits only if scaled down |
+| Shots on target 35% to 50% | 34.9% on average (32.5% to 37.7%). | Borderline: the real average is at the bottom edge. Anything above about 38% is never seen. Use 33% to 38% |
+| Goals per shot 12% to 22% | 11.2% (9.8% to 12.2%). Goals per shot on target is 32%. | Contradicted: the PRD range is above nearly every league-season |
+| Fouls per match 2 to 6 | 23.6 (20.9 to 25.9). Time-scaled to 10 live minutes this is 4.1. | Contradicted for a real match. Fits only because the match is short |
+| Rhythm: a pass every 2 or 3 seconds in build-up | One pass every 3.8 s anywhere on the pitch, both teams. | Plausible for the team with the ball. Not tested per team |
+| Rhythm: a real chance about twice a minute | Real football: 25 shots in 57 live minutes, which is one every 2.3 minutes. In 10 live minutes the PRD targets give 1.4 to 2.2 shots per minute. | Roughly 3 to 5 times the real rate. A choice, see 10.4 |
+
+**Proposed starting values.**
+
+These are **our choices**, built from the tables above. They are not findings. All are tuned on screen and then with Zaid, who decides.
+
+- **Speeds.** Walk 1.4 m/s, jog 3.0 to 3.5, run 4.5 to 5.5, sprint top speed 7.4 to 9.5 m/s by pace rating (the PRD range holds). Treat 4 to 5 m/s in the PRD as the "run".
+- **Acceleration.** Speed = top x (1 - e^(-t / 0.8 s)). That gives 90% of top speed in about 1.8 s and 5 m in about 1.25 s. Braking up to 5 to 6 m/s^2 (section 9.6).
+- **With the ball.** Top speed x 0.94. Acceleration from standing 15% lower over the first 5 m. A "fast forward who outruns defenders" needs a top speed at least 6% above the defender, about 0.5 m/s.
+- **Ball.** 0.43 kg, 22 cm. Drag coefficient 0.5 below 8 m/s, 0.23 above 12 m/s, a straight line between (the crisis speed differs by study, so this is a middle choice). Drag force = 0.5 x 1.2 x 0.038 x Cd x v^2.
+- **Curl.** Lift coefficient 0.75 x spin parameter, capped at 0.33. This is one checked point (0.43 gives 0.32) plus an average of 0.25, so the line is a guess. Start sidespin of about 600 rpm for a hard curler, and tune on screen.
+- **Bounce.** Speed ratio 0.72 on grass (about 52% of the drop height), 0.82 on a hard surface (boards, goal frame). Dry or long grass lower.
+- **Rolling.** About 1.0 m/s^2 of rolling slowdown, so a rolling coefficient of about 0.10. No natural-grass value was found.
+- **Passes and shots.** Ground pass 8 to 22 m/s, mostly 12 to 16 at the foot. Shot 20 to 35 m/s. Curling shot about 18 to 22 m/s. Goal kick up to about 32 m/s.
+- **Keeper.** Dive reach about 3 m from the start position, sideways dive about 0.6 s, high dive about 1 s, reaction 0.2 to 0.3 s after the ball leaves the foot (no source for 0.2 to 0.3, our choice). Saves about 68% of on-target shots on Normal, about 17% of penalties.
+- **Team shape.** In possession: team length about 38 m, width about 50 m. Out of possession: length about 36 m, width about 40 m. Use the two studies' means and the gap between phases (width changes much more than length).
+- **Balance targets, real basis.** Goals 2.8, shots 25, shots on target 35%, goals per shot 11%, goals per shot on target 32%, fouls 24, corners 9.7. For a 10-minute game, keep goals and shots on the per-match basis and time-scale the fouls and cards (about 4 fouls, 0.3 yellow cards), or scale everything. This needs Zaid's call because it sets how often a chance appears.
+
+Not found, so tune by feel: a pass speed range for a league, shot speed average, goal kick speed, rolling slowdown on natural grass, possession length in passes for a league, how long a keeper stays down, how long a slide tackle lasts, back spin and top spin size.
+
+Sources for 10.7: the sources of 10.1 to 10.6 above.
