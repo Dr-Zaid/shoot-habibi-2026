@@ -22,6 +22,7 @@ import { HumanControl, type HumanSeat, type PassPreview } from './human';
 import { Rng } from './rng';
 import { AdvantagePlay, cardAfterAdvantage, contextFor, judge, offersAdvantage, type Card, type CardReason, type Decision, type FoulContext, type Offence } from './rules/referee';
 import { FK, nearGoal, penaltyMark, restartForFoul, wallGapShort } from './rules/freekick';
+import { OffsideWatch, offsideLine, type OffsideCall } from './rules/offside';
 import { RESTART, cornerFor, goalKickFor, inPenaltyArea, restartForBallOut, shortBy, type RestartKind, type SetPiece } from './rules/restarts';
 import { NO_INPUT, World, type ChallengeEvent, type PlayerSpec, type SimInput } from './world';
 
@@ -75,6 +76,12 @@ export interface MatchOptions {
    * could take the restart).
    */
   restarts?: 'laws' | 'standIn';
+  /**
+   * Offside (Milestone 4, step 4; src/sim/rules/offside.ts): a teammate in an offside position when the ball is played who then becomes
+   * involved gives the other team an indirect free kick (for now the same stand-in restart as a foul). Left out: on for the full game
+   * (`restarts: 'laws'`), off otherwise, so the older scripted tests, which move players about by hand, are not disturbed.
+   */
+  offside?: boolean;
 }
 
 /**
@@ -91,7 +98,8 @@ export interface RefereeEvent {
   half: 1 | 2;
   /** The clock as the screen shows it when it happened. */
   clock: { minute: number; second: number };
-  kind: 'slide' | 'stand';
+  kind: 'slide' | 'stand' | 'offside';
+  /** The man who committed the offence: the tackler of a foul, the offside man of an offside (then `victim` is -1). */
   tackler: number;
   victim: number;
   foulingTeam: 0 | 1;
@@ -111,6 +119,8 @@ export interface RefereeEvent {
   advantage: 'none' | 'played' | 'kept' | 'calledBack';
   /** What the foul gave: a free kick or a penalty (Milestone 4, step 3) in a match with the laws' restarts, else the stand-in (the ball to the fouled team at the spot). */
   restart: 'standIn' | 'freeKick' | 'penalty';
+  /** For an offside (`kind: 'offside'`): the call (who played the ball, how he became involved). The fouls' fields above are blank for it: `fouledTeam` is the team that gets the indirect free kick. */
+  offside?: OffsideCall;
 }
 
 /** What happened on the last step. */
@@ -149,8 +159,14 @@ export class Match {
   /** The humans' control (step 6): who each controls, the switching rules and the pass assist. Null when nobody plays. */
   readonly control: HumanControl | null;
   readonly lastEvents: MatchEvents = { goal: -1, halfTime: false, fullTime: false, restart: null, taken: null, foul: false };
-  /** Every foul the referee called, in order (Milestone 4, step 1). */
+  /** Every foul the referee called, in order (Milestone 4, step 1), and the offsides (`kind: 'offside'`, step 4) among them. */
   readonly refEvents: RefereeEvent[] = [];
+  /** How many of `refEvents` are fouls and how many offsides (the list is capped, these are not). */
+  foulCount = 0;
+  offsideCount = 0;
+  /** Offside is judged (see `MatchOptions.offside`), and the watch that does it. */
+  readonly offsideOn: boolean;
+  readonly offsideWatch: OffsideWatch;
   /** Challenges that made contact and were judged fair (a ball-first slide, a standing tackle). */
   cleanChallenges = 0;
   /** What happens when the ball goes out: 'laws' (the real restarts) or 'standIn' (see `MatchOptions.restarts`). */
@@ -216,6 +232,8 @@ export class Match {
     this.ballPlay = opts.ballPlay ?? true;
     this.keepers = brains && this.ballPlay;
     this.restarts = opts.restarts ?? (brains && this.ballPlay ? 'laws' : 'standIn');
+    this.offsideOn = opts.offside ?? this.restarts === 'laws';
+    this.offsideWatch = new OffsideWatch(2 * PLAYERS_PER_TEAM);
     for (let i = 0; i < 2 * PLAYERS_PER_TEAM; i++) {
       this.dirIn.push({ ...NO_INPUT });
       this.plan.push(null);
@@ -328,11 +346,17 @@ export class Match {
 
     if (this.state === 'play') {
       if (this.direct && this.world.ball.lastContact >= 0 && this.world.ball.lastContact !== this.direct.taker) this.direct = null;
+      // offside is judged before a goal counts: a flagged man's touch that goes in on this very step is no goal
+      const offside = this.offsideOn ? this.offsideWatch.observe(this.world, this.attackDir) : null;
       if (this.world.lastEvents.goal > 0) {
-        if (!this.disallowDirectGoal()) this.scored();
+        if (offside) {
+          this.world.undoGoal();
+          this.callOffside(offside);
+        } else if (!this.disallowDirectGoal()) this.scored();
       } else {
         this.judgeChallenges();
         if (this.state === 'play') this.tickAdvantage();
+        if (offside && this.state === 'play') this.callOffside(offside);
         if (this.state === 'play') this.watchBall();
         if (this.state === 'play') this.watchKeeperHold();
         if (this.state === 'play') this.tickWatch();
@@ -372,6 +396,7 @@ export class Match {
   private scored(): void {
     const side = this.world.ball.inNet;
     const scorer: 0 | 1 = this.attackDir[0] === side ? 0 : 1;
+    this.offsideWatch.clear(this.world);
     this.finishAdvantage('kept', scorer === this.advantage?.fouledTeam);
     this.score[scorer]++;
     this.concedingTeam = scorer === 0 ? 1 : 0;
@@ -433,6 +458,7 @@ export class Match {
       restart: 'standIn',
     };
     if (this.refEvents.length < MAX_REF_EVENTS) this.refEvents.push(event);
+    this.foulCount++;
     if (alreadyStopped) {
       // the first foul's advantage was called back on this very step: play is already stopped, so this one is only booked, and the restart goes to where it happened
       this.giveCard(event, d.card, d.cardReason);
@@ -512,8 +538,46 @@ export class Match {
     }
   }
 
+  /**
+   * The referee gives an offside (Milestone 4, step 4): play stops and the other team gets an indirect free kick where the man became
+   * involved: the stand-in restart of a foul until step 3's free kicks (so the "indirect" is not enforced yet: nobody can score
+   * directly from it, but nothing stops the taker shooting). An advantage still running is settled first, as for a foul; if that
+   * sends play back to a foul, the foul stands and the offside is dropped.
+   */
+  private callOffside(c: OffsideCall): void {
+    if (this.advantage) this.settleAdvantage();
+    if (this.state !== 'play') return;
+    const defenders = (c.team === 0 ? 1 : 0) as 0 | 1;
+    const event: RefereeEvent = {
+      step: this.steps,
+      half: this.half,
+      clock: this.clock,
+      kind: 'offside',
+      tackler: c.offender,
+      victim: -1,
+      foulingTeam: c.team,
+      fouledTeam: defenders,
+      x: c.x,
+      y: c.y,
+      offence: 'none',
+      card: 'none',
+      cardReason: 'none',
+      secondYellow: false,
+      dogso: false,
+      promising: false,
+      inArea: false,
+      advantage: 'none',
+      restart: 'standIn',
+      offside: c,
+    };
+    if (this.refEvents.length < MAX_REF_EVENTS) this.refEvents.push(event);
+    this.offsideCount++;
+    this.stopForFoul(event);
+  }
+
   /** Play stops for the foul: the ball and the kicks freeze, and the restart is set for the fouled team at the spot. */
   private stopForFoul(event: RefereeEvent): void {
+    this.offsideWatch.clear(this.world);
     this.state = 'foul';
     this.world.setDead(true);
     this.foulRestart = { team: event.fouledTeam, x: event.x, y: event.y, inArea: event.inArea, event };
@@ -557,6 +621,7 @@ export class Match {
     if (!this.wasOut) {
       // the first step outside: this is the spot, and the touch that counts
       this.wasOut = true;
+      this.offsideWatch.clear(this.world);
       this.outX = b.x;
       this.outY = b.y;
       this.outTouchTeam = b.lastContact >= 0 ? this.teamOf(b.lastContact) : b.lastTouch >= 0 ? this.teamOf(b.lastTouch) : this.kickoffTeam;
@@ -626,6 +691,7 @@ export class Match {
       w.placePlayer(i, sx + ux * RESTART_CLEARANCE, sy + uy * RESTART_CLEARANCE, p.heading);
     });
     this.state = 'play';
+    this.offsideWatch.clear(w);
     this.control?.refocus(this);
   }
 
@@ -660,6 +726,7 @@ export class Match {
       for (let t = 0; t < 2; t++) w.setKeeper(t * PLAYERS_PER_TEAM, (-(this.attackDir[t] as number)) as -1 | 1, this.keeperSeeds.int(0x7fffffff));
     }
     this.lastEvents.restart = 'kickoff';
+    this.offsideWatch.clear(w);
     this.brains?.kickoff(team);
     this.control?.refocus(this);
   }
@@ -763,6 +830,7 @@ export class Match {
     planSetPiece(this, sp);
     w.setRestartLock(taker, kind === 'throwIn');
     this.setPiece = sp;
+    this.offsideWatch.clear(w);
     if (this.setPieceLog.length < MAX_SET_PIECES) this.setPieceLog.push(sp);
     this.state = 'setPiece';
     this.lastEvents.restart = kind;
@@ -1071,6 +1139,8 @@ export class Match {
     this.wasOut = false;
     w.ball.outTimer = 0;
     this.direct = outcome === 'taken' && sp.kind !== 'droppedBall' ? { kind: sp.kind, taker: sp.taker, team: sp.team, indirect: sp.kind === 'freeKick' && !sp.direct } : null;
+    // nobody is offside directly from a throw-in, a goal kick or a corner: the taker's kick starts no judgement
+    this.offsideWatch.clear(w);
     this.brains?.resume();
     // a penalty's person-goalkeeper stays his until the shot is dealt with
     if (this.keeperWatch && this.control) {
@@ -1155,7 +1225,8 @@ export class Match {
       kickoffTeam: this.kickoffTeam,
       rngState: this.rng.state,
       events: { ...this.lastEvents },
-      referee: { fouls: this.refEvents.length, clean: this.cleanChallenges, yellows: this.yellowCards.slice(), reds: this.redCards.slice() },
+      offside: { on: this.offsideOn, lines: [offsideLine(this.world, 0, this.attackDir[0] as number).x, offsideLine(this.world, 1, this.attackDir[1] as number).x] as [number, number], flagged: this.offsideWatch.flaggedList(), judgements: this.offsideWatch.judgements, called: this.offsideCount },
+      referee: { fouls: this.foulCount, clean: this.cleanChallenges, yellows: this.yellowCards.slice(), reds: this.redCards.slice() },
       /** The aim mark of a penalty or free kick being aimed (null otherwise): where it is across and up the goal, and whether the phone's tilt moves it. */
       aim: this.aim ? this.aim.snapshot(this.world.players[this.aim.taker]?.power ?? 0) : null,
       setPiece: this.setPiece ? { kind: this.setPiece.kind, team: this.setPiece.team, taker: this.setPiece.taker, startStep: this.setPiece.startStep, readyStep: this.setPiece.readyStep, goStep: this.setPiece.goStep, direct: this.setPiece.direct, quick: this.setPiece.quick, wall: this.setPiece.wall.slice() } : null,

@@ -39,6 +39,7 @@ import {
   type Body,
   type KickPlan,
 } from './kickmath';
+import { receiverOffside } from './onside';
 import { setMove } from './steer';
 import type { AiMatch, KickAct, PlayerBrain, TeamBrain } from './team';
 import { AI, DIFFICULTY, type DifficultyValues } from './tuning';
@@ -204,6 +205,8 @@ function evalPass(ctx: Ctx, mi: number, rng: Rng, loft: boolean): Action | null 
   if (!plan.feasible) return null;
   const D = plan.distance;
   if (D < B.passMin || D > (loft ? B.longMax : B.passMax)) return null;
+  // offside (Milestone 4, step 4): he does not play the ball to a teammate who would be offside when it leaves his foot
+  if (receiverOffside(ctx.m, ctx.t, mate, plan.steps * SIM.dt)) return null;
 
   const rating = ratingOf(ctx.me, 'passing');
   const rel = atRelease(ctx.me, wrapPi(Math.atan2(plan.dy, plan.dx) - ctx.me.heading), plan.steps);

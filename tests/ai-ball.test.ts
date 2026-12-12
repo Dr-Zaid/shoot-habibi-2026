@@ -29,7 +29,8 @@ const STILL: SimInput = { ...NO_INPUT };
 const SECOND = Math.round(1 / SIM.dt);
 
 function scene(seed: number, brainIds: number[], opts: { difficulty?: 'easy' | 'normal' | 'hard' | 'legend'; kickoffTeam?: 0 | 1 } = {}) {
-  const m = new Match(HOME_TEST, AWAY_TEST, { seed, brains: true, ballPlay: true, kickoffTeam: opts.kickoffTeam ?? 0, difficulty: opts.difficulty });
+  // (offside off: these scenes park the teams on the touchlines, which leaves every receiver beyond the second-last opponent; the passing maths is tested without the law, offside in tests/rules-offside.test.ts)
+  const m = new Match(HOME_TEST, AWAY_TEST, { seed, brains: true, ballPlay: true, kickoffTeam: opts.kickoffTeam ?? 0, difficulty: opts.difficulty, offside: false });
   const w = m.world;
   w.players.forEach((_, i) => w.placePlayer(i, -45 + (i % 11) * 3, i < 11 ? 31 : -31, 0));
   const inputs: Array<SimInput | null> = w.players.map((_, i) => (brainIds.includes(i) ? null : STILL));

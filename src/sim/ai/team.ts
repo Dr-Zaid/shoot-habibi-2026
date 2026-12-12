@@ -35,6 +35,8 @@ export interface AiMatch {
   readonly difficulty?: Difficulty;
   /** Step 3's ball play (passing, shooting, tackling, receiving) is on (the default of `Match` since step 5). Off: the carrier runs the step-2 stand-in dribble and nobody tackles. */
   readonly ballPlay?: boolean;
+  /** Offside is judged (Milestone 4, step 4): attackers hold the line, passers look for it, the back four stand level (onside.ts). */
+  readonly offsideOn?: boolean;
   /** The restart being set up (Milestone 4, step 2), or null in open play. Its taker chooses his kick by the restart's own rules (no dribble, a throw for a throw-in). */
   /** The humans' control (Match has it): who plays each seat, so the brains can tell a teammate a person drives. */
   readonly control?: { humanOf(index: number): number } | null;

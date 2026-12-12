@@ -58,6 +58,9 @@ export interface BalanceReport {
   longestLoose: number;
   /** Fouls the referee called (Milestone 4, step 1), the cards shown (a second yellow counts as a red), the slides started, and the fair challenges. */
   fouls: number;
+  /** Offsides called (Milestone 4, step 4; refEvents of kind 'offside', not counted as fouls) and offside judgements made (a teammate played the ball with a man in an offside position). */
+  offsides: number;
+  offsideChecks: number;
   /** Yellow cards shown (a first caution), second yellows (shown as a red), straight reds, and what advantage came of the fouls. */
   yellows: number;
   secondYellows: number;
@@ -136,6 +139,8 @@ export function playBalanced(seed: number, opts: Partial<MatchOptions> = {}): Ba
     longestStuck: 0,
     longestLoose: 0,
     fouls: 0,
+    offsides: 0,
+    offsideChecks: 0,
     yellows: 0,
     secondYellows: 0,
     reds: 0,
@@ -297,7 +302,9 @@ export function playBalanced(seed: number, opts: Partial<MatchOptions> = {}): Ba
       }
     }
     endSpell(m.steps);
-    r.fouls = m.refEvents.length;
+    r.fouls = m.foulCount;
+    r.offsides = m.offsideCount;
+    r.offsideChecks = m.offsideWatch.judgements;
     r.clean = m.cleanChallenges;
     for (const e of m.refEvents) {
       if (e.card === 'yellow') r.yellows++;
