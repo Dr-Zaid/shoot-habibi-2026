@@ -137,6 +137,14 @@ export const SIM = {
     lostLockout: 0.5,
     /** After a change of owner the new owner cannot be tackled or bumped for this long (s). */
     protectTime: 0.5,
+    /**
+     * No ping-pong (2026-12-12, the "buttons flicker near the opponent" bug). After a tackle or a bump the ball cannot be tackled or
+     * bumped off its new owner for this long (s): nobody, his team-mates included, takes it straight back. The old owner is out for
+     * `lostLockout` as before. Longer than `protectTime` (which still protects a restart's taker), because a duel that swaps the
+     * ball every half second is not a duel. The same protection goes to a loose ball that changes teams (an interception, a ball
+     * knocked free and won by the other side).
+     */
+    regainCooldown: 1.5,
 
     /** Walking into the ball: the owner must have stood still this long (s) ... */
     bumpStillTime: 1,

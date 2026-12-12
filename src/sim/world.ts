@@ -1513,7 +1513,7 @@ export class World {
       t.power = 0;
     }
     this.take(to);
-    b.protect = c.protectTime;
+    b.protect = c.regainCooldown;
     ev.touches++;
   }
 
@@ -1575,7 +1575,11 @@ export class World {
       }
     });
     if (best >= 0) {
+      // a ball that changes teams (an interception, a loose ball won from the other side) is protected like a tackled one: no
+      // tackle or bump takes it straight back, so possession cannot ping-pong in a close duel
+      const lastTeam = b.lastTouch >= 0 ? (this.players[b.lastTouch] as Player).team : -1;
       this.take(best);
+      if (lastTeam >= 0 && lastTeam !== (this.players[best] as Player).team) b.protect = Math.max(b.protect, c.regainCooldown);
       ev.touches++;
     }
   }
