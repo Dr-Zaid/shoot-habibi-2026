@@ -15,6 +15,7 @@ import { DIFFICULTIES, type Difficulty } from '../sim/ai';
 import { SIM } from '../sim/config';
 import { inputFromPad } from '../sim/input';
 import { HALF_MINUTES_OPTIONS, Match, type HalfMinutes } from '../sim/match';
+import { ModeTracker, type Holder } from '../sim/mode';
 import type { SimInput } from '../sim/world';
 import { NO_INPUT, World } from '../sim/world';
 import { MatchHud } from './hud';
@@ -70,6 +71,8 @@ let hud: MatchHud;
 /** Full time was reached at this time (ms), for the pause before a kick button on the phone counts as "play again". */
 let fullTimeAt = 0;
 const prevKick = [false, false];
+/** Practice mode: the settled meaning of each controller's buttons (match mode has it in `match.control`). */
+const practiceModes = [new ModeTracker(), new ModeTracker()];
 
 const room = new Room(
   {
@@ -408,11 +411,10 @@ function frame(nowMs: number): void {
       acc = 0;
     }
     if (match) {
+      // the settled meaning of the buttons (hysteresis, see src/sim/mode.ts), never the raw owner: that flickers in a close duel
       for (let h = 0; h < 2; h++) {
         if (!room.isConnected(h)) continue;
-        const owner = match.world.ball.owner;
-        const theirs = owner >= 0 && match.teamOf(owner) !== h;
-        room.setPossession(h, theirs ? 'defence' : 'attack');
+        room.setPossession(h, match.control?.modeOf(h) ?? 'attack');
       }
     }
   } else {
@@ -421,6 +423,10 @@ function frame(nowMs: number): void {
       const inputs = readInputs(nowMs);
       while (acc >= SIM.dt) {
         world.step(inputs);
+        for (let i = 0; i < 2; i++) {
+          const o = world.ball.owner;
+          (practiceModes[i] as ModeTracker).update((o < 0 ? 'loose' : o === i ? 'ours' : 'theirs') satisfies Holder);
+        }
         stage?.afterStep(world);
         acc -= SIM.dt;
       }
@@ -429,7 +435,7 @@ function frame(nowMs: number): void {
     }
     for (let i = 0; i < 2; i++) {
       if (!room.isConnected(i)) continue;
-      room.setPossession(i, world.ball.owner >= 0 && world.ball.owner !== i ? 'defence' : 'attack');
+      room.setPossession(i, (practiceModes[i] as ModeTracker).mode);
     }
   }
   drawFrame(frameDt);

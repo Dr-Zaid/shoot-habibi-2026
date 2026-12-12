@@ -7,6 +7,7 @@ import { PeerPadTransport } from '../net/transport';
 import type { PadLink } from '../net/transport';
 import { TiltProcessor, landscapeSideFromAngle } from '../input/tilt';
 import type { Sensitivity } from '../input/tilt';
+import { ButtonLabels } from '../input/labels';
 
 type MotionState = 'pending' | 'granted' | 'denied' | 'unsupported';
 
@@ -82,6 +83,7 @@ let inPlay = false;
 let reconnecting = false;
 let seq = 0;
 let possession: Possession = 'attack';
+const labels = new ButtonLabels();
 let tiltValue = 0;
 let rawTilt = 0;
 let lastTiltOut = { value: 0, rawTilt: 0 };
@@ -331,6 +333,7 @@ function onHostMessage(m: HostMessage): void {
       break;
     case 'possession':
       possession = m.v;
+      labels.setMode(possession, buttons);
       applyLabels();
       break;
     case 'pause':
@@ -339,12 +342,12 @@ function onHostMessage(m: HostMessage): void {
   }
 }
 
+/** The words on the buttons: the host's settled mode, but a button under a thumb keeps the words it was pressed with. */
 function applyLabels(): void {
-  const attack = possession === 'attack';
-  $('bPass').textContent = attack ? 'Pass' : 'Press';
-  $('bShoot').textContent = attack ? 'Shoot' : 'Tackle';
-  $('bThrough').textContent = attack ? 'Through' : 'Switch';
-  $('bLong').textContent = attack ? 'Long' : 'Help';
+  $('bPass').textContent = labels.text('pass');
+  $('bShoot').textContent = labels.text('shoot');
+  $('bThrough').textContent = labels.text('through');
+  $('bLong').textContent = labels.text('long');
 }
 
 // ------------------------------------------------------------------ calibrate
@@ -534,6 +537,8 @@ function setupButtons(): void {
       if (!stillHeld) {
         buttons &= ~bit;
         el.classList.remove('down');
+        labels.refresh(buttons);
+        applyLabels();
       }
     };
     el.addEventListener('pointerup', up);
