@@ -80,6 +80,7 @@ describe('the slide tackle in the world', () => {
     ] as const) {
       const m = scene();
       place(m, DEF, -10, 0, 0);
+      pl(m, DEF).ratings = {}; // setup change (ratings now drive the body): the slider is all-75, as every player was when this was written (top speed 8.5 m/s)
       for (let s = 0; s < 240 && (run0 === 0 ? false : pl(m, DEF).speed < run0 - 0.05); s++) m.step(Array.from({ length: 22 }, (_, i) => (i === DEF ? inp({ x: 1, sprint: run0 > 5 ? 1 : 0 }) : null)));
       const x0 = pl(m, DEF).x;
       m.step(Array.from({ length: 22 }, (_, i) => (i === DEF ? inp({ x: 1, y: 0, slide: true }) : null)));

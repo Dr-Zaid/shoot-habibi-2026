@@ -8,6 +8,8 @@ import { airDragFactor, groundDecel, rollDistance, rollLaunchSpeed } from './bal
 import { GaitClock } from '../motion/gait';
 import { Rng } from './rng';
 import { stickSpeed, stickValue } from './stick';
+import { bodyOf as ratingsBody, halfTimeGain, tackleReachOf, tiredFactor } from './body';
+import type { Body } from './body';
 
 export interface SimInput {
   /** -1..1, right is positive. */
@@ -214,13 +216,13 @@ export interface SaveRecord {
   diving: boolean;
 }
 
-/** A player's skill ratings, 1 to 99, by name (pace, passing, ...). Empty until a team file fills them; the physics does not read them yet. */
+/** A player's skill ratings, 1 to 99, by name (pace, passing, ...). Empty means 75 everywhere. The body (src/sim/body.ts) reads pace, acceleration, stamina, strength, tackling, dribbling and shotPower; the computer players read passing, shooting, tackling and goalkeeping. */
 export type PlayerRatings = Readonly<Record<string, number>>;
 
 export interface Player {
   /** Which team: 0 or 1. Teammates never tackle or bump each other. */
   team: number;
-  /** His ratings, 1 to 99. A hook for the computer players and the goalkeeper (later steps); nothing in this file reads them. */
+  /** His ratings, 1 to 99. `World.bodyOf(p)` turns them into his speed, stamina, reach and close control. */
   ratings: PlayerRatings;
   /** Standing height (m), 1.80 by default. Below 1.80 the touch rhythm (the ball's distance and its swing) scales with it (see `heightScale`). */
   height: number;
@@ -742,6 +744,16 @@ export class World {
 
   // ------------------------------------------------------------------ players
 
+  /** What his ratings make of his body (speed, stamina, reach, close control); the same for a human and a computer player. */
+  bodyOf(p: Player): Body {
+    return ratingsBody(p.ratings);
+  }
+
+  /** Half-time: every player gets part of the stamina bar back (more for a high stamina rating). */
+  recoverStamina(): void {
+    for (const p of this.players) p.stamina = Math.min(1, p.stamina + halfTimeGain(p.ratings));
+  }
+
   private movePlayer(p: Player, inp: SimInput, dt: number): void {
     const c = SIM.player;
     if (p.slide.active) {
@@ -767,20 +779,24 @@ export class World {
     p.sprintAmount = clamp(inp.sprint, 0, 1);
     p.closeAmount = clamp(inp.close, 0, 1);
 
+    // His body: what his ratings make of speed, acceleration and stamina (all 75 or none: the old numbers exactly).
+    const body = this.bodyOf(p);
     if (p.exhausted && p.stamina > c.staminaRecover) p.exhausted = false;
-    const sprintTop = p.exhausted ? c.exhaustedSprintSpeed : c.sprintSpeed;
+    // Top speed: his own, falling smoothly as the bar runs low and pinned to the exhausted speed while he is exhausted.
+    const sprintTop = body.top * tiredFactor(p.stamina, p.exhausted);
     // The stick sets walk and jog; sprint tilt scales it up to the sprint speed, close control scales it down to the walk speed.
-    const scale = p.closeAmount > 0 ? lerp(1, c.closeSpeed / c.jogSpeed, p.closeAmount) : lerp(1, sprintTop / c.jogSpeed, p.sprintAmount);
+    const jogK = body.jog / c.jogSpeed;
+    const scale = p.closeAmount > 0 ? lerp(jogK, c.closeSpeed / c.jogSpeed, p.closeAmount) : lerp(jogK, sprintTop / c.jogSpeed, p.sprintAmount);
     // the taker of a restart who has the ball stays where he is (he may turn, to aim); he does not walk off with it
     const rooted = this.restartLock !== null && this.restartLock.taker === this.players.indexOf(p) && this.ball.owner === this.restartLock.taker;
     const target = rooted ? 0 : stickSpeed(m) * scale;
 
     // stamina
     if (active && p.sprintAmount > 0 && p.closeAmount === 0) {
-      p.stamina = Math.max(0, p.stamina - c.staminaDrain * p.sprintAmount * dt);
+      p.stamina = Math.max(0, p.stamina - body.drain * p.sprintAmount * dt);
       if (p.stamina <= 0) p.exhausted = true;
     } else {
-      p.stamina = Math.min(1, p.stamina + c.staminaRefill * dt);
+      p.stamina = Math.min(1, p.stamina + body.refill * dt);
     }
 
     // the stick's direction over the last 0.3 s, for the heavy touch
@@ -803,7 +819,7 @@ export class World {
     p.targetSpeed = target;
 
     // speed
-    if (p.speed < target) p.speed = Math.min(target, p.speed + c.accel * dt);
+    if (p.speed < target) p.speed = Math.min(target, p.speed + body.accel * dt);
     else if (p.speed > target) p.speed = Math.max(target, p.speed - c.decel * dt);
 
     p.x += Math.cos(p.heading) * p.speed * dt;
@@ -912,7 +928,7 @@ export class World {
     p.targetSpeed = 0;
     p.sprintAmount = 0;
     p.closeAmount = 0;
-    p.stamina = Math.min(1, p.stamina + SIM.player.staminaRefill * dt);
+    p.stamina = Math.min(1, p.stamina + this.bodyOf(p).refill * dt);
     p.lockout = Math.max(0, p.lockout - dt);
     p.tackleLock = Math.max(0, p.tackleLock - dt);
     p.stillTime = speed < SIM.possession.stillSpeed ? p.stillTime + dt : 0;
@@ -941,7 +957,10 @@ export class World {
         if (o.team === p.team || o.keeper.holding) ballOk = false;
       }
       const ballD = Math.hypot(b.x - fx, b.y - fy);
-      const bc = ballOk && ballD <= c.footBallRadius;
+      const body = this.bodyOf(p);
+      const ballRadius = c.footBallRadius * body.slideBall;
+      const manRadius = c.footManRadius * body.slideMan;
+      const bc = ballOk && ballD <= ballRadius;
       let victim = -1;
       let manD = Infinity;
       for (let j = 0; j < this.players.length; j++) {
@@ -953,10 +972,10 @@ export class World {
           victim = j;
         }
       }
-      const mc = victim >= 0 && manD <= c.footManRadius;
+      const mc = victim >= 0 && manD <= manRadius;
       if (!bc && !mc) continue;
       s.resolved = true;
-      const ballFirst = bc && (!mc || c.footBallRadius - ballD <= c.footManRadius - manD);
+      const ballFirst = bc && (!mc || ballRadius - ballD <= manRadius - manD);
       if (ballFirst) {
         const carrier = b.owner;
         if (carrier >= 0) {
@@ -1053,7 +1072,7 @@ export class World {
     p.targetSpeed = 0;
     p.sprintAmount = 0;
     p.closeAmount = 0;
-    p.stamina = Math.min(1, p.stamina + SIM.player.staminaRefill * dt);
+    p.stamina = Math.min(1, p.stamina + this.bodyOf(p).refill * dt);
     p.lockout = Math.max(0, p.lockout - dt);
     p.tackleLock = Math.max(0, p.tackleLock - dt);
     p.stillTime += dt;
@@ -1118,15 +1137,19 @@ export class World {
             dx /= d;
             dy /= d;
           }
-          const push = (minD - d) / 2 + 1e-6;
+          // the lighter man gives way more: each moves in proportion to the OTHER's mass (equal masses: half each, as before)
+          const ma = this.bodyOf(a).mass;
+          const mb = this.bodyOf(b).mass;
+          const pushA = ((minD - d) * mb) / (ma + mb) + 1e-6;
+          const pushB = ((minD - d) * ma) / (ma + mb) + 1e-6;
           const ax = a.x;
           const ay = a.y;
           const bx = b.x;
           const by = b.y;
-          a.x = clamp(a.x - dx * push, -limX, limX);
-          a.y = clamp(a.y - dy * push, -limY, limY);
-          b.x = clamp(b.x + dx * push, -limX, limX);
-          b.y = clamp(b.y + dy * push, -limY, limY);
+          a.x = clamp(a.x - dx * pushA, -limX, limX);
+          a.y = clamp(a.y - dy * pushA, -limY, limY);
+          b.x = clamp(b.x + dx * pushB, -limX, limX);
+          b.y = clamp(b.y + dy * pushB, -limY, limY);
           px[i] = (px[i] as number) + a.x - ax;
           py[i] = (py[i] as number) + a.y - ay;
           px[j] = (px[j] as number) + b.x - bx;
@@ -1281,7 +1304,7 @@ export class World {
         const turn = clamp(wrapPi(desired - h), -rate * dt, rate * dt);
         h = wrapPi(h + turn);
         s *= Math.exp(-turnLoss(s) * Math.abs(turn));
-        if (s < p.targetSpeed) s = Math.min(p.targetSpeed, s + c.accel * dt);
+        if (s < p.targetSpeed) s = Math.min(p.targetSpeed, s + this.bodyOf(p).accel * dt);
         else if (s > p.targetSpeed) s = Math.max(p.targetSpeed, s - c.decel * dt);
         x = clamp(x + Math.cos(h) * s * dt, -limX, limX);
         y = clamp(y + Math.sin(h) * s * dt, -limY, limY);
@@ -1360,7 +1383,7 @@ export class World {
         horizontal = lerp(k.passMin, k.passMax, pw) * k.throughFactor;
         break;
       case 'shoot': {
-        const v = lerp(k.shootMin, k.shootMax, pw);
+        const v = lerp(k.shootMin, this.bodyOf(p).shotMax, pw);
         const lift = lerp(k.shootLiftMin, k.shootLiftMax, pw);
         horizontal = v;
         vertical = v * lift;
@@ -1444,7 +1467,7 @@ export class World {
           const inp = inputs[j] ?? NO_INPUT;
           const distBall = Math.hypot(b.x - t.x, b.y - t.y);
           const fromOwner = wrapPi(Math.atan2(t.y - o.y, t.x - o.x) - o.heading);
-          if (inp.shoot && t.tackleLock <= 0 && (t.keeper.side === 0 || t.keeper.mode === 'ready') && distBall <= c.tackleReach && Math.abs(fromOwner) <= c.tackleArc) {
+          if (inp.shoot && t.tackleLock <= 0 && (t.keeper.side === 0 || t.keeper.mode === 'ready') && distBall <= tackleReachOf(this.bodyOf(t), this.bodyOf(o)) && Math.abs(fromOwner) <= c.tackleArc) {
             this.pushChallenge('stand', j, b.owner, true, true, distBall);
             this.transfer(j, true, ev);
             break;
@@ -1480,11 +1503,12 @@ export class World {
     // while a kick waits for contact the stick does not steer him, so it cannot knock the ball loose either (a pass
     // back the way he came, aimed with the stick, is a pass)
     if (o.kick.active) return false;
-    if (o.speed < c.heavyMinSpeedShare * SIM.player.sprintSpeed) return false;
+    const body = this.bodyOf(o);
+    if (o.speed < body.heavySpeed * body.top) return false;
     const now = o.stickHist[(o.stickHistIndex + HIST_STEPS - 1) % HIST_STEPS] as number;
     if (Number.isNaN(now)) return false;
     for (const h of o.stickHist) {
-      if (!Number.isNaN(h) && Math.abs(wrapPi(now - h)) > c.heavyAngle) return true;
+      if (!Number.isNaN(h) && Math.abs(wrapPi(now - h)) > body.heavyAngle) return true;
     }
     return false;
   }
@@ -1600,8 +1624,9 @@ export class World {
   private touchSwing(o: Player): number {
     const c = SIM.possession;
     const pl = SIM.player;
-    const share = clamp((o.speed - pl.jogSpeed) / (pl.sprintSpeed - pl.jogSpeed), 0, 1);
-    const swing = lerp(c.rhythmSwing, c.rhythmSwingSprint, share) * clamp(o.speed / pl.closeSpeed, 0, 1);
+    const body = this.bodyOf(o);
+    const share = clamp((o.speed - body.jog) / (body.top - body.jog), 0, 1);
+    const swing = lerp(c.rhythmSwing, c.rhythmSwingSprint, share) * clamp(o.speed / pl.closeSpeed, 0, 1) * body.carry;
     const u = this.pushPhaseOf(o);
     const r = c.pushRise;
     const q = c.pushFall;
@@ -1623,12 +1648,13 @@ export class World {
     const prevY = b.y;
 
     const s = o.speed;
-    const sprintShare = clamp((s - pl.jogSpeed) / (pl.sprintSpeed - pl.jogSpeed), 0, 1);
+    const body = this.bodyOf(o);
+    const sprintShare = clamp((s - body.jog) / (body.top - body.jog), 0, 1);
     let gap: number;
     if (s <= pl.closeSpeed) gap = c.gapWalk;
-    else if (s <= pl.jogSpeed) gap = lerp(c.gapWalk, c.gapJog, (s - pl.closeSpeed) / (pl.jogSpeed - pl.closeSpeed));
+    else if (s <= body.jog) gap = lerp(c.gapWalk, c.gapJog, (s - pl.closeSpeed) / (body.jog - pl.closeSpeed));
     else gap = lerp(c.gapJog, c.gapSprint, sprintShare);
-    gap *= heightScale(o);
+    gap *= heightScale(o) * body.carry;
 
     // stride: the ball is pushed once per stride, on a step of his strong foot, on the gait clock (not at all while he stands)
     const swing = o.keeper.holding ? 0 : this.touchSwing(o);

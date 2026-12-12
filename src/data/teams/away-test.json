@@ -28,17 +28,17 @@
       "strongFoot": "right",
       "height": 1.88,
       "ratings": {
-        "pace": 48,
-        "acceleration": 46,
-        "stamina": 47,
+        "pace": 51,
+        "acceleration": 56,
+        "stamina": 62,
         "passing": 46,
         "shooting": 25,
-        "shotPower": 49,
-        "dribbling": 27,
+        "shotPower": 57,
+        "dribbling": 28,
         "tackling": 24,
-        "heading": 38,
-        "strength": 62,
-        "goalkeeping": 72
+        "heading": 43,
+        "strength": 59,
+        "goalkeeping": 74
       }
     },
     {
@@ -48,17 +48,17 @@
       "strongFoot": "left",
       "height": 1.75,
       "ratings": {
-        "pace": 59,
-        "acceleration": 59,
-        "stamina": 63,
-        "passing": 59,
-        "shooting": 37,
-        "shotPower": 45,
-        "dribbling": 52,
-        "tackling": 66,
-        "heading": 49,
-        "strength": 57,
-        "goalkeeping": 14
+        "pace": 81,
+        "acceleration": 78,
+        "stamina": 82,
+        "passing": 58,
+        "shooting": 36,
+        "shotPower": 53,
+        "dribbling": 63,
+        "tackling": 64,
+        "heading": 53,
+        "strength": 65,
+        "goalkeeping": 12
       }
     },
     {
@@ -68,17 +68,17 @@
       "strongFoot": "right",
       "height": 1.91,
       "ratings": {
-        "pace": 46,
-        "acceleration": 53,
-        "stamina": 63,
-        "passing": 55,
-        "shooting": 34,
-        "shotPower": 47,
-        "dribbling": 40,
-        "tackling": 72,
-        "heading": 69,
-        "strength": 71,
-        "goalkeeping": 12
+        "pace": 54,
+        "acceleration": 51,
+        "stamina": 73,
+        "passing": 54,
+        "shooting": 33,
+        "shotPower": 52,
+        "dribbling": 43,
+        "tackling": 77,
+        "heading": 85,
+        "strength": 86,
+        "goalkeeping": 10
       }
     },
     {
@@ -88,17 +88,17 @@
       "strongFoot": "right",
       "height": 1.87,
       "ratings": {
-        "pace": 49,
-        "acceleration": 49,
-        "stamina": 63,
-        "passing": 55,
-        "shooting": 27,
+        "pace": 57,
+        "acceleration": 55,
+        "stamina": 72,
+        "passing": 54,
+        "shooting": 26,
         "shotPower": 52,
-        "dribbling": 42,
-        "tackling": 73,
-        "heading": 72,
-        "strength": 71,
-        "goalkeeping": 11
+        "dribbling": 38,
+        "tackling": 87,
+        "heading": 76,
+        "strength": 82,
+        "goalkeeping": 9
       }
     },
     {
@@ -108,17 +108,17 @@
       "strongFoot": "right",
       "height": 1.77,
       "ratings": {
-        "pace": 65,
-        "acceleration": 62,
-        "stamina": 68,
-        "passing": 52,
-        "shooting": 37,
-        "shotPower": 50,
-        "dribbling": 50,
-        "tackling": 67,
-        "heading": 51,
-        "strength": 54,
-        "goalkeeping": 11
+        "pace": 83,
+        "acceleration": 76,
+        "stamina": 81,
+        "passing": 51,
+        "shooting": 36,
+        "shotPower": 54,
+        "dribbling": 58,
+        "tackling": 70,
+        "heading": 52,
+        "strength": 58,
+        "goalkeeping": 9
       }
     },
     {
@@ -128,17 +128,17 @@
       "strongFoot": "left",
       "height": 1.71,
       "ratings": {
-        "pace": 69,
-        "acceleration": 65,
-        "stamina": 58,
-        "passing": 58,
-        "shooting": 53,
-        "shotPower": 52,
-        "dribbling": 64,
-        "tackling": 44,
-        "heading": 42,
-        "strength": 44,
-        "goalkeeping": 10
+        "pace": 84,
+        "acceleration": 84,
+        "stamina": 76,
+        "passing": 57,
+        "shooting": 52,
+        "shotPower": 58,
+        "dribbling": 84,
+        "tackling": 40,
+        "heading": 39,
+        "strength": 53,
+        "goalkeeping": 8
       }
     },
     {
@@ -148,17 +148,17 @@
       "strongFoot": "right",
       "height": 1.79,
       "ratings": {
-        "pace": 54,
-        "acceleration": 61,
-        "stamina": 66,
-        "passing": 69,
-        "shooting": 55,
-        "shotPower": 52,
-        "dribbling": 58,
-        "tackling": 58,
-        "heading": 53,
-        "strength": 54,
-        "goalkeeping": 8
+        "pace": 64,
+        "acceleration": 65,
+        "stamina": 81,
+        "passing": 68,
+        "shooting": 54,
+        "shotPower": 67,
+        "dribbling": 65,
+        "tackling": 65,
+        "heading": 43,
+        "strength": 67,
+        "goalkeeping": 7
       }
     },
     {
@@ -168,17 +168,17 @@
       "strongFoot": "right",
       "height": 1.77,
       "ratings": {
-        "pace": 59,
-        "acceleration": 57,
-        "stamina": 73,
+        "pace": 66,
+        "acceleration": 63,
+        "stamina": 91,
         "passing": 64,
-        "shooting": 52,
-        "shotPower": 58,
-        "dribbling": 59,
-        "tackling": 58,
-        "heading": 50,
-        "strength": 53,
-        "goalkeeping": 14
+        "shooting": 51,
+        "shotPower": 66,
+        "dribbling": 55,
+        "tackling": 75,
+        "heading": 43,
+        "strength": 68,
+        "goalkeeping": 13
       }
     },
     {
@@ -188,17 +188,17 @@
       "strongFoot": "right",
       "height": 1.7,
       "ratings": {
-        "pace": 64,
-        "acceleration": 68,
-        "stamina": 60,
+        "pace": 88,
+        "acceleration": 90,
+        "stamina": 72,
         "passing": 63,
-        "shooting": 56,
-        "shotPower": 56,
-        "dribbling": 63,
-        "tackling": 44,
-        "heading": 38,
-        "strength": 50,
-        "goalkeeping": 10
+        "shooting": 55,
+        "shotPower": 57,
+        "dribbling": 85,
+        "tackling": 39,
+        "heading": 41,
+        "strength": 47,
+        "goalkeeping": 9
       }
     },
     {
@@ -208,17 +208,17 @@
       "strongFoot": "right",
       "height": 1.84,
       "ratings": {
-        "pace": 63,
-        "acceleration": 64,
-        "stamina": 57,
+        "pace": 73,
+        "acceleration": 79,
+        "stamina": 59,
         "passing": 47,
         "shooting": 70,
-        "shotPower": 69,
-        "dribbling": 58,
+        "shotPower": 89,
+        "dribbling": 62,
         "tackling": 27,
-        "heading": 64,
-        "strength": 66,
-        "goalkeeping": 12
+        "heading": 76,
+        "strength": 82,
+        "goalkeeping": 11
       }
     },
     {
@@ -228,17 +228,17 @@
       "strongFoot": "right",
       "height": 1.85,
       "ratings": {
-        "pace": 61,
-        "acceleration": 65,
-        "stamina": 54,
+        "pace": 85,
+        "acceleration": 86,
+        "stamina": 53,
         "passing": 52,
         "shooting": 66,
-        "shotPower": 68,
-        "dribbling": 60,
-        "tackling": 33,
+        "shotPower": 83,
+        "dribbling": 69,
+        "tackling": 31,
         "heading": 65,
-        "strength": 59,
-        "goalkeeping": 5
+        "strength": 61,
+        "goalkeeping": 4
       }
     },
     {
@@ -248,16 +248,16 @@
       "strongFoot": "right",
       "height": 1.89,
       "ratings": {
-        "pace": 44,
-        "acceleration": 43,
-        "stamina": 52,
+        "pace": 58,
+        "acceleration": 56,
+        "stamina": 65,
         "passing": 47,
         "shooting": 21,
-        "shotPower": 47,
-        "dribbling": 23,
-        "tackling": 25,
-        "heading": 39,
-        "strength": 60,
+        "shotPower": 54,
+        "dribbling": 25,
+        "tackling": 28,
+        "heading": 40,
+        "strength": 63,
         "goalkeeping": 75
       }
     },
@@ -268,17 +268,17 @@
       "strongFoot": "right",
       "height": 1.91,
       "ratings": {
-        "pace": 50,
-        "acceleration": 52,
-        "stamina": 62,
-        "passing": 52,
-        "shooting": 31,
-        "shotPower": 49,
-        "dribbling": 40,
-        "tackling": 72,
-        "heading": 65,
-        "strength": 73,
-        "goalkeeping": 8
+        "pace": 49,
+        "acceleration": 57,
+        "stamina": 72,
+        "passing": 53,
+        "shooting": 33,
+        "shotPower": 55,
+        "dribbling": 37,
+        "tackling": 79,
+        "heading": 86,
+        "strength": 85,
+        "goalkeeping": 7
       }
     },
     {
@@ -288,17 +288,17 @@
       "strongFoot": "right",
       "height": 1.74,
       "ratings": {
-        "pace": 62,
-        "acceleration": 62,
-        "stamina": 65,
-        "passing": 53,
-        "shooting": 36,
-        "shotPower": 52,
-        "dribbling": 50,
-        "tackling": 62,
-        "heading": 52,
-        "strength": 55,
-        "goalkeeping": 14
+        "pace": 71,
+        "acceleration": 73,
+        "stamina": 84,
+        "passing": 54,
+        "shooting": 38,
+        "shotPower": 56,
+        "dribbling": 61,
+        "tackling": 68,
+        "heading": 53,
+        "strength": 63,
+        "goalkeeping": 13
       }
     },
     {
@@ -308,17 +308,17 @@
       "strongFoot": "right",
       "height": 1.77,
       "ratings": {
-        "pace": 57,
-        "acceleration": 57,
-        "stamina": 73,
-        "passing": 70,
-        "shooting": 52,
-        "shotPower": 59,
-        "dribbling": 59,
-        "tackling": 56,
-        "heading": 48,
-        "strength": 56,
-        "goalkeeping": 13
+        "pace": 68,
+        "acceleration": 65,
+        "stamina": 85,
+        "passing": 71,
+        "shooting": 54,
+        "shotPower": 65,
+        "dribbling": 70,
+        "tackling": 66,
+        "heading": 39,
+        "strength": 63,
+        "goalkeeping": 12
       }
     },
     {
@@ -328,17 +328,17 @@
       "strongFoot": "left",
       "height": 1.71,
       "ratings": {
-        "pace": 69,
-        "acceleration": 68,
-        "stamina": 60,
+        "pace": 86,
+        "acceleration": 87,
+        "stamina": 72,
         "passing": 57,
-        "shooting": 50,
-        "shotPower": 49,
-        "dribbling": 67,
-        "tackling": 43,
-        "heading": 37,
-        "strength": 48,
-        "goalkeeping": 8
+        "shooting": 51,
+        "shotPower": 54,
+        "dribbling": 88,
+        "tackling": 35,
+        "heading": 40,
+        "strength": 44,
+        "goalkeeping": 7
       }
     },
     {
@@ -348,16 +348,16 @@
       "strongFoot": "right",
       "height": 1.86,
       "ratings": {
-        "pace": 65,
-        "acceleration": 65,
+        "pace": 76,
+        "acceleration": 77,
         "stamina": 61,
         "passing": 51,
-        "shooting": 65,
-        "shotPower": 65,
-        "dribbling": 59,
-        "tackling": 30,
-        "heading": 59,
-        "strength": 59,
+        "shooting": 66,
+        "shotPower": 85,
+        "dribbling": 67,
+        "tackling": 27,
+        "heading": 79,
+        "strength": 75,
         "goalkeeping": 4
       }
     },
@@ -368,16 +368,16 @@
       "strongFoot": "right",
       "height": 1.85,
       "ratings": {
-        "pace": 64,
-        "acceleration": 61,
-        "stamina": 57,
+        "pace": 86,
+        "acceleration": 82,
+        "stamina": 54,
         "passing": 45,
-        "shooting": 66,
-        "shotPower": 63,
-        "dribbling": 59,
-        "tackling": 26,
-        "heading": 62,
-        "strength": 65,
+        "shooting": 67,
+        "shotPower": 91,
+        "dribbling": 74,
+        "tackling": 36,
+        "heading": 69,
+        "strength": 64,
         "goalkeeping": 7
       }
     }
