@@ -72,6 +72,12 @@ export interface FeedRig {
    * the movement guard expects never to see.
    */
   cut: '' | 'active' | 'placed' | 'getUp' | 'kickoff' | 'teleport';
+  /** The player's gait clock's reset count as last seen (`GaitClock.resets`): a change is a placement. */
+  gaitResets: number;
+  /** The player's gait clock was running when last seen. */
+  gaitRan: boolean;
+  /** The player was placed on the step before. */
+  placedBefore: boolean;
   /** Where the player was one step ago. */
   px: number;
   py: number;
@@ -96,6 +102,8 @@ export class SolverFeed {
   lastToucher = -1;
   /** Players the simulation placed (kick-off, restart) while their solvers ran: each one restarts his solver (a cut). For the guard. */
   placements = 0;
+  /** The ball's `inNet` on the last step (the World's own kick-off takes it out of the net). */
+  private ballInNet = 0;
 
   constructor(skeletons: readonly Skeleton[]) {
     this.rigs = skeletons.map((skel) => ({
@@ -106,6 +114,9 @@ export class SolverFeed {
       live: false,
       reset: false,
       cut: '',
+      gaitResets: 0,
+      gaitRan: false,
+      placedBefore: false,
       px: 0,
       py: 0,
       away: false,
@@ -124,6 +135,11 @@ export class SolverFeed {
   /** Call once after every simulation step. `restarted`: the match has just put everybody at a kick-off. */
   step(world: World, restarted = false): void {
     const b = world.ball;
+    // (the World's own kick-off after a goal, where it restarts play by itself (`autoRestart`, the practice pitch): it takes
+    // the ball out of the net and puts every player back at his start without `World.placePlayer`. Seen here as the ball
+    // leaving the net, it is a placement of everybody, whether or not the caller says so.)
+    const worldKickoff = world.autoRestart && this.ballInNet !== 0 && b.inNet === 0;
+    this.ballInNet = b.inNet;
     // who touched the ball last, then whether it went in
     if (world.lastKick.step === world.steps - 1 && world.lastKick.player >= 0) this.lastToucher = world.lastKick.player;
     else if (b.owner >= 0) this.lastToucher = b.owner;
@@ -135,8 +151,15 @@ export class SolverFeed {
       if (!rig) return;
       rig.reset = false;
       rig.cut = '';
+      // (a placement leaves the gait clock unstarted until the simulation's next step, which restarts it and counts that:
+      // either way it is seen here, whenever in the step the player was placed)
+      // (a restart that follows an unstarted clock already seen is the same placement, not another)
+      const placedNow = worldKickoff || !p.gait.started || (p.gait.resets !== rig.gaitResets && rig.gaitRan);
+      rig.gaitResets = p.gait.resets;
+      rig.gaitRan = p.gait.started;
       if (!p.active) {
         rig.live = false;
+        rig.placedBefore = false;
         return;
       }
       const loco = rig.loco;
@@ -146,15 +169,18 @@ export class SolverFeed {
       if (away) {
         // diving or on the ground: the solver stands where the dive began; the fall is drawn from the numbers below
         const k = p.keeper;
-        if (!rig.away) {
+        rig.placedBefore = false;
+        if (!rig.away || placedNow) {
           rig.away = true;
           rig.fx = k.fromX;
           rig.fy = k.fromY;
-          if (!rig.live) {
+          if (!rig.live || placedNow) {
+            // (placed while diving or down, his solver restarts where the dive now begins: a cut like any placement)
+            if (rig.live) this.placements++;
+            rig.cut = rig.live ? 'placed' : 'active';
             loco.reset(rig.fx, rig.fy, p.heading);
             rig.live = true;
             rig.reset = true;
-            rig.cut = 'active';
           }
         }
         loco.setLookTarget(b.x, b.y);
@@ -168,11 +194,16 @@ export class SolverFeed {
         return;
       }
 
-      // A cut, not motion: the simulation has put him somewhere (`World.placePlayer` for a kick-off or a restart leaves his
-      // gait clock unstarted until his next step, so this catches every placement, however short), he has just become
-      // active, or he is back on his feet after a dive. The solver restarts standing where he is. (`TELEPORT` is a backstop
-      // only: the movement guard checks that it never fires on its own.)
-      const placed = !p.gait.started;
+      // A cut, not motion: the simulation has put him somewhere (`World.placePlayer` for a kick-off, half-time or a restart
+      // leaves his gait clock unstarted, and restarting it counts: `placedNow` above catches every placement, however short
+      // and wherever in the step), he has just become active, or he is back on his feet after a dive. The solver restarts
+      // standing where he is, as a clean cut (nothing from before it carries over: `Locomotion.reset`). (`TELEPORT` is a
+      // backstop only: the movement guard checks that it never fires on its own.)
+      // (a player placed on top of others is pushed clear of them on the next step, by the simulation's body collision: the
+      // World's own kick-off puts a whole team on one spot. That push, however long, is part of his placement.)
+      const settling = rig.placedBefore && Math.hypot(p.x - rig.px, p.y - rig.py) > TELEPORT;
+      rig.placedBefore = placedNow;
+      const placed = placedNow || settling;
       if (placed && rig.live) this.placements++;
       if (!rig.live || restarted || placed || rig.away || Math.hypot(p.x - rig.px, p.y - rig.py) > TELEPORT) {
         rig.cut = !rig.live ? 'active' : placed ? 'placed' : rig.away ? 'getUp' : restarted ? 'kickoff' : 'teleport';

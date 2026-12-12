@@ -36,6 +36,39 @@
  *   the kick's knee, landing and exit are continuous, and a planted foot that cannot be reached lifts. Last, a leg off the
  *   ground (and the pelvis over a planted leg) turns no faster than `freeLegStep`; the feet are then where they are drawn.
  *   None of this changes the Milestone 2 traces beyond small amounts inside their bars.
+ *
+ * Why the two bars hold for any input (Milestone 4). The bars: no joint (every local rotation, and the root's) turns more
+ * than 25 degrees between two steps, and no planted foot's weight-carrying point (the ankle while the heel is down, the ball
+ * of the foot throughout) moves 3 cm or more while it is planted. Whatever (x, y, heading, speed), kick, dribble, look and
+ * celebration calls the caller makes, and whatever the stages before do with them, every step ends with the last stage:
+ *  1. Turns (`boundTurns`, before the pose is finished): the root's rotation and every joint's local rotation are turned
+ *     back, the short way round, to at most `freeLegStep` (24.95 degrees) from the same rotation as drawn on the step before;
+ *     one that is not finite keeps the one before. Each drawn rotation is therefore within 24.95 degrees of the last, for
+ *     every joint, on every step but the first after a `reset` (a cut: there is no step before it to compare with).
+ *  2. Slips (`boundSlips`, after the pose is finished): for each planted foot the box round every drawn position of its
+ *     ball of the foot, and of its ankle on the steps its heel is down, since it came down, is kept; the step the box would
+ *     reach `slipLift` (2.95 cm) across, the foot stops being planted (it is lifted where it is drawn). Any two positions of a
+ *     planted foot's weight-carrying point are inside one box, so no measure of its slip, from whatever step it starts, can
+ *     reach 2.95 cm. This stage changes only the feet's flags and state, never the pose, so it cannot undo the first.
+ * Neither stage depends on what the input was, so the bound holds for any input. (So does a third: after the planted legs'
+ * limits, the pelvis is pulled back to `pelvisLeash` from the player if it is further, before the legs are solved; what that
+ * does to the legs is then inside the two stages above.) The stages before the last are there so that
+ * it almost never has to act (`boundTurned`, `boundLifted` count it): in ten whole matches it acted once, and it never acts
+ * on the Milestone 2 traces (their pose is bit-identical with or without it). What keeps it idle, each found by the movement
+ * guards (tests/motion/match-guard*.test.ts, stress-guard.test.ts):
+ *  - the Milestone 3 limits above, and `holdPlanted`: where a planted foot's own target jumps (a foot the kick held in the
+ *    air put on the grass by the gait), the pelvis and the planted legs go together from the legs as last drawn, the share
+ *    that keeps every planted joint within `freeLegStep`; the pelvis's drop for a planted foot's reach is judged with it;
+ *  - `reset` is a clean cut: the caller's kick and dribble are not read while he is stood there, nothing of a kick carries
+ *    over, and the history is the standing pose twice (a kick used to start inside the reset from the stale history and fly
+ *    the pelvis across the pitch: the half-time placement);
+ *  - the head's turn from the chest is capped at `headMax` before it is split between neck and head (a half-turn taken of a
+ *    turn passing 180 degrees flips round);
+ *  - the gait clock moves at most `clockStep` of a stride a step (a collision pushing a standing player a quarter stride
+ *    lifted and landed a foot in one step);
+ *  - a foot is left behind the way he goes when that is well off where he faces (slides, feints), so it lifts;
+ *  - the kick's pelvis stays within `kickPelvisMax` of the player (a second kick in the follow-through of the first, or a
+ *    wind-up started as he was pushed, flew it a metre off).
  */
 import {
   DEG,
@@ -235,6 +268,27 @@ export const LOCO = {
   swingFall: 0.03,
   /** Milestone 3: the neck and the head each turn at most this much a step (rad). */
   headStep: 20 * DEG,
+  /**
+   * Milestone 4: the gait clock moves at most this share of a stride a step. Every Milestone 2 trace stays under it (the
+   * most is 0.044, the quick clock after a kick at a run), and a foot's swing is never shorter than a fifth of a stride
+   * (the first step from standing), so no foot lifts and lands on one step.
+   */
+  clockStep: 0.05,
+  /**
+   * Milestone 4: the pelvis is never further than this from the player (m at 1.80 m; 0.92 at 1.95 m, inside the movement
+   * guard's 1 m). The Milestone 2 traces reach 0.29, whole matches 0.3.
+   */
+  pelvisLeash: 0.85,
+  /** Milestone 4: during a kick the pelvis is never further than this from the player (m at 1.80 m; the Milestone 2 kicks reach 0.29). */
+  kickPelvisMax: 0.6,
+  /** Milestone 4: the head (neck and head together) is never turned more than this from the chest (rad). */
+  headMax: 120 * DEG,
+  /**
+   * Milestone 4, the last stage: a planted foot whose weight-carrying point has moved this far (m, any two of its drawn
+   * positions since it came down) is lifted. Above the Milestone 2 traces' worst slip (2.53 cm), below the 3 cm bar, for
+   * every height (it is not scaled: the bar is not).
+   */
+  slipLift: 0.0295,
   /** Milestone 3: the chest's turn towards the look changes at most this much a step (rad). */
   chestStep: 4 * DEG,
   /** Milestone 3: a foot in the air turns at most this much a step (rad). */
@@ -290,6 +344,7 @@ const SPRINT_THIGH = [-22, 18, 78, 58, 28] as const;
 const SPRINT_KNEE = [28, 112, 100, 42, 15] as const;
 
 const TAU = Math.PI * 2;
+const IDENTITY = new Float64Array([0, 0, 0, 1]);
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const smooth = (t: number) => {
@@ -400,6 +455,15 @@ function nlerpTurn(out: Float64Array, oo: number, a: Float64Array, ao: number, b
   out[oo + 1] = y / n;
   out[oo + 2] = z / n;
   out[oo + 3] = w / n;
+}
+
+/** Grows the box (min x, min y, max x, max y at o) round the point (x, y); returns the box's diagonal. */
+function growBox(box: Float64Array, o: number, x: number, y: number): number {
+  if (x < box[o]!) box[o] = x;
+  if (y < box[o + 1]!) box[o + 1] = y;
+  if (x > box[o + 2]!) box[o + 2] = x;
+  if (y > box[o + 3]!) box[o + 3] = y;
+  return Math.hypot(box[o + 2]! - box[o]!, box[o + 3]! - box[o + 1]!);
 }
 
 /** Turns q (in place) towards it from `from`, so it is at most `max` (rad) from `from`: the shorter way, at an even rate. */
@@ -516,6 +580,9 @@ export class Locomotion {
   private havePrevRoot = false;
   /** How far the heading turned on this step (rad). */
   private dHeading = 0;
+  /** The way he went on this step (unit) when it was more than 60 degrees off his heading; 0, 0 otherwise. */
+  private backX = 0;
+  private backY = 0;
   /** The head's turn from the chest (neck and head together), as last drawn. */
   private readonly headRel = new Float64Array(4);
   private haveHead = false;
@@ -533,6 +600,15 @@ export class Locomotion {
   private readonly poleHeld = new Uint8Array(2);
   private readonly lpPos = new Float64Array(3);
   private readonly lpRot = new Float64Array(4);
+  /** `holdPlanted`: which feet it holds, where they go (ankle, turn), the knee direction as last drawn, and this step's share. */
+  private readonly held = new Uint8Array(2);
+  private readonly hTo = new Float64Array(6);
+  private readonly hToQ = new Float64Array(8);
+  private readonly hPole = new Float64Array(6);
+  private readonly heldQ = new Float64Array(8);
+  private readonly heldPole = new Float64Array(6);
+  /** `holdPlanted` set the planted legs on this step: the leg loop solves them as it left them. */
+  private heldNow = false;
   /** The walk-to-run blend when each planted foot came down. */
   private readonly plantW = new Float64Array(2);
   /** Each foot's pitch as last drawn. */
@@ -549,6 +625,26 @@ export class Locomotion {
   private readonly kickLimited = new Uint8Array(2);
   /** How many times a free leg's turn was limited (`freeLegStep`) since the solver was made: reported by the movement guard. */
   freeLegLimited = 0;
+  /**
+   * The last stage (see the top of this file): how many joint turns it bounded (`boundTurns`), and how many planted feet it
+   * lifted because they had drifted (`boundSlips`), since the solver was made. Reported by the movement guard.
+   */
+  boundTurned = 0;
+  boundLifted = 0;
+  /** How many times the pelvis was pulled back to `pelvisLeash` from the player. Reported by the movement guard. */
+  leashed = 0;
+  /** The pose as last drawn (every joint's local rotation and the root's), for the last stage's turn bound; false after a reset. */
+  private readonly outLocal: Float64Array;
+  private readonly outRoot = new Float64Array(4);
+  private haveOut = false;
+  /**
+   * The last stage's slip bound: per foot, while it is planted, the box (min x, min y, max x, max y) round every drawn
+   * position of the ball of the foot and, on the steps its heel is down, of the ankle, since it came down.
+   */
+  private readonly slipOn = new Uint8Array(2);
+  private readonly slipAnkleOn = new Uint8Array(2);
+  private readonly slipAnkle = new Float64Array(8);
+  private readonly slipBall = new Float64Array(8);
   /** Offset of the pelvis from the sim position (x, y): over the feet while standing, 0 while moving. */
   private offX = 0;
   private offY = 0;
@@ -721,6 +817,7 @@ export class Locomotion {
     this.skel = skel;
     this.pose = makePose(skel.count);
     this.fk = makeFkOutput(skel.count);
+    this.outLocal = new Float64Array(skel.count * 4);
     const o = skel.offset;
     this.k = skel.height / 1.8;
     this.dutyK = dutyScale(skel.height);
@@ -827,6 +924,8 @@ export class Locomotion {
     this.haveShape = false;
     this.havePrevRoot = false;
     this.dHeading = 0;
+    this.backX = 0;
+    this.backY = 0;
     this.legReady = false;
     this.haveChest = false;
     this.haveHead = false;
@@ -876,8 +975,26 @@ export class Locomotion {
     this.pointYaw = 0;
     this.pointRaw = 0;
     this.pointChestYaw = 0;
+    // (a reset is a cut: nothing from before it carries over. The kick and the dribble the caller set are not read while
+    // he is stood here, so a kick cannot start inside the reset from the last step's view and the history before it.)
+    this.kGaitP = false;
+    this.kState[0] = K_DOWN;
+    this.kState[1] = K_DOWN;
+    this.kickLimited[0] = 0;
+    this.kickLimited[1] = 0;
+    this.touchW = 0;
+    this.haveOut = false;
+    this.slipOn[0] = 0;
+    this.slipOn[1] = 0;
+    const kv = this.kView;
+    const dv = this.dView;
+    this.kView = null;
+    this.dView = null;
     this.solvePose(x, y, heading, 0, 0);
+    this.kView = kv;
+    this.dView = dv;
     // the history starts as this standing pose, twice
+    this.saveHistory();
     this.saveHistory();
   }
 
@@ -893,6 +1010,13 @@ export class Locomotion {
     this.accel += ((speed - this.pSpeed) / dt - this.accel) * ease;
     this.turnRate += (wrapPi(heading - this.pHeading) / dt - this.turnRate) * ease;
     this.dHeading = wrapPi(heading - this.pHeading);
+    // (Milestone 4: which way he went this step, when it is well off where he faces, as in a slide tackle the simulation
+    // turns him into or a feint's sidestep: a foot is left behind the way he goes, not the way he faces)
+    const mx = dist > 1e-9 ? (x - this.px) / dist : 0;
+    const my = dist > 1e-9 ? (y - this.py) / dist : 0;
+    const back = dist > 1e-9 && mx * Math.cos(heading) + my * Math.sin(heading) < 0.5;
+    this.backX = back ? mx : 0;
+    this.backY = back ? my : 0;
     this.px = x;
     this.py = y;
     this.pHeading = heading;
@@ -1309,7 +1433,10 @@ export class Locomotion {
           this.phaseError = err;
           catchUp = clamp(err, -DRIBBLE.catchUp * adv, DRIBBLE.catchUp * adv);
         }
-        this.phase = frac(this.phase + adv + catchUp);
+        // (Milestone 4: never more than `clockStep` of a stride a step. The clock runs on distance, and a collision can push a
+        // player who stands, whose stride is the shortest there is, a quarter of a stride in one step: a foot would lift
+        // and land again in that step, and the arms swing a quarter of their swing.)
+        this.phase = frac(this.phase + Math.min(adv + catchUp, L.clockStep));
       }
       const phase = this.phase;
       const offDesign = lerp(L.pitchOffWalk, L.pitchOffRun, w) * fade;
@@ -1538,7 +1665,9 @@ export class Locomotion {
       const hd = Math.hypot(hx, hy);
       const zMax = hd < reach ? this.ankle[f * 3 + 2]! + Math.sqrt(reach * reach - hd * hd) - this.v3[2]! : -Infinity;
       if (planted) capZ = Math.min(capZ, zMax);
-      const behind = (this.ankle[f * 3]! - x) * ch + (this.ankle[f * 3 + 1]! - y) * sh < 0;
+      const goX = this.backX !== 0 || this.backY !== 0 ? this.backX : ch;
+      const goY = this.backX !== 0 || this.backY !== 0 ? this.backY : sh;
+      const behind = (this.ankle[f * 3]! - x) * goX + (this.ankle[f * 3 + 1]! - y) * goY < 0;
       if (!planted) {
         if (this.standing) {
           // a settling step: the hip must still reach the foot where it is (relaxed mid-step)
@@ -1615,10 +1744,26 @@ export class Locomotion {
       }
       if (!this.poleHeld[f]) this.poleYaw[f] = this.footYaw[f]!;
     }
+    // (Milestone 3: the pelvis is never so high that a planted leg cannot reach its foot: the soft limit of the leg would pull
+    // the foot off its spot. With the pelvis as it now is, turned and placed, it comes down as far as needed. Milestone 4:
+    // this comes first and the planted legs' turn limit judges the pelvis as lowered, so a drop cannot turn a planted knee
+    // past the limit after it.)
+    if (this.reachPlanted(true) > 0) this.reachDrops++;
+    this.heldNow = false;
     if (this.legReady) this.limitPelvis();
-    // (Milestone 3: last, the pelvis is never so high that a planted leg cannot reach its foot: the soft limit of the leg
-    // would pull the foot off its spot. With the pelvis as it now is, turned and placed, it comes down as far as needed.)
-    this.reachPlanted();
+    // (Milestone 4: and the pelvis is never further than `pelvisLeash` from the player, whatever held it back: the legs are
+    // solved from where it then is, and the last stage keeps their turns and the planted feet inside the bars)
+    {
+      const ox = pose.rootPos[0]! - x;
+      const oy = pose.rootPos[1]! - y;
+      const od = Math.hypot(ox, oy);
+      const omax = L.pelvisLeash * k;
+      if (od > omax) {
+        pose.rootPos[0] = x + (ox * omax) / od;
+        pose.rootPos[1] = y + (oy * omax) / od;
+        this.leashed++;
+      }
+    }
     quatCopy(this.prevRootRot, 0, pose.rootRot, 0);
     this.havePrevRoot = true;
 
@@ -1642,6 +1787,13 @@ export class Locomotion {
             this.freeLegLimited++;
           }
         }
+        continue;
+      }
+      if (this.heldNow && this.held[f]) {
+        // (a planted leg `holdPlanted` set: as it left it)
+        this.solveHeld(f);
+        for (let c = 0; c < 12; c++) local[FOOT_HIP[f]! * 4 + c] = this.legQ[c]!;
+        quatSetIdentity(local, FOOT_TOE[f]! * 4);
         continue;
       }
       rotateVec(this.v3, 0, pose.rootRot, 0, 0, sideOf(f) * this.hipHalf, 0);
@@ -1710,7 +1862,15 @@ export class Locomotion {
     quatMul(this.qa, 0, this.qa, 0, this.qb, 0);
     // (Milestone 3: the head's turn from the chest changes at most `headStep` a step, shared by the neck and the head: in a
     // kick the chest turns and tips under the head while the simulation turns him, and the head would whip round)
-    if (this.haveHead) turnAtMost(this.qa, this.headRel, 2 * L.headStep);
+    // (and it is never more than `headMax` from the chest's own direction: the neck and the head each take half of it, and
+    // a half-turn taken of a turn near 180 degrees flips to the other way round from one step to the next)
+    turnAtMost(this.qa, IDENTITY, L.headMax);
+    if (this.haveHead) {
+      turnAtMost(this.qa, this.headRel, 2 * L.headStep);
+      // (again after the rate limit: when the look swings round behind him the limited turn goes the short way, through
+      // 180 degrees, and is held at `headMax` instead)
+      turnAtMost(this.qa, IDENTITY, L.headMax);
+    }
     quatCopy(this.headRel, 0, this.qa, 0);
     this.haveHead = true;
     quatSqrt(local, J.neck * 4, this.qa, 0);
@@ -1750,18 +1910,116 @@ export class Locomotion {
     if (this.celebWeight > 0) this.celebArms(smooth(this.celebWeight), phase);
     if (this.pointWeight > 0) this.pointArms(smooth(this.pointWeight));
 
+    // ---- the last stage, the bars by construction (see the top of this file): no joint turns more than `freeLegStep`
+    this.boundTurns();
     forwardKinematics(this.skel, pose, this.fk);
     for (let f = 0; f < 2; f++) {
       if (!this.kickLimited[f]) continue;
       // the limited kicking foot is where it is drawn
-      const a = FOOT_ANKLE[f]! * 3;
-      for (let c = 0; c < 3; c++) this.ankle[f * 3 + c] = this.fk.pos[a + c]!;
-      yprFromQuat(this.fk.rot, FOOT_ANKLE[f]! * 4, this.kv, 0);
-      this.footYaw[f] = this.kv[0]!;
-      this.footPitch[f] = this.kv[1]!;
+      this.footFromDrawn(f);
       this.kickLimited[f] = 0;
     }
+    // ... and no foot stays planted once it has drifted `slipLift`
+    this.boundSlips(x, y, heading, stride);
     this.saveHistory();
+  }
+
+  /** Foot f's ankle, yaw and pitch are set to where the pose last drawn (fk) has them. */
+  private footFromDrawn(f: number): void {
+    const a = FOOT_ANKLE[f]! * 3;
+    for (let c = 0; c < 3; c++) this.ankle[f * 3 + c] = this.fk.pos[a + c]!;
+    yprFromQuat(this.fk.rot, FOOT_ANKLE[f]! * 4, this.kv, 0);
+    this.footYaw[f] = this.footYaw[f]! + wrapPi(this.kv[0]! - this.footYaw[f]!);
+    this.footPitch[f] = this.kv[1]!;
+  }
+
+  /**
+   * The last stage, turns: the root and every joint turn at most `freeLegStep` from the pose last drawn, whatever the
+   * stages before asked for (a rotation that is not finite keeps the last one). Never acts on the Milestone 2 traces; in a
+   * match the stages before keep every turn inside it almost always (`boundTurned` counts the rest).
+   */
+  private boundTurns(): void {
+    if (!this.haveOut) return;
+    const max = LOCO.freeLegStep;
+    const pose = this.pose;
+    this.boundJoint(pose.rootRot, 0, this.outRoot, 0, max);
+    const n = this.skel.count;
+    for (let j = 1; j < n; j++) this.boundJoint(pose.local, j * 4, this.outLocal, j * 4, max);
+  }
+
+  private boundJoint(q: Float64Array, o: number, from: Float64Array, fo: number, max: number): void {
+    if (!(Number.isFinite(q[o]!) && Number.isFinite(q[o + 1]!) && Number.isFinite(q[o + 2]!) && Number.isFinite(q[o + 3]!))) {
+      for (let c = 0; c < 4; c++) q[o + c] = from[fo + c]!;
+      this.boundTurned++;
+      return;
+    }
+    const angle = quatAngleBetween(from, fo, q, o);
+    if (angle > max + 1e-9) {
+      nlerpTurn(q, o, from, fo, q, o, max / angle);
+      this.boundTurned++;
+    }
+  }
+
+  /**
+   * The last stage, slips: a planted foot's weight-carrying points as drawn (the ball of the foot on every step, the ankle on
+   * the steps its heel is down) are kept in a box since it came down; a foot whose box has grown to `slipLift` across is
+   * no longer planted from this step (it is lifted where it is drawn). No two drawn positions of a planted foot's
+   * weight-carrying point are therefore ever `slipLift` apart, wherever the measure starts. Only the flags and the feet's
+   * own state change here, never the pose.
+   */
+  private boundSlips(x: number, y: number, heading: number, stride: number): void {
+    const pos = this.fk.pos;
+    for (let f = 0; f < 2; f++) {
+      if (!this.contact[f]) {
+        this.slipOn[f] = 0;
+        continue;
+      }
+      const a = FOOT_ANKLE[f]! * 3;
+      const b = FOOT_TOE[f]! * 3;
+      const o = f * 4;
+      if (!this.slipOn[f]) {
+        this.slipOn[f] = 1;
+        this.slipAnkleOn[f] = 0;
+        this.slipBall[o] = this.slipBall[o + 2] = pos[b]!;
+        this.slipBall[o + 1] = this.slipBall[o + 3] = pos[b + 1]!;
+      }
+      let span = growBox(this.slipBall, o, pos[b]!, pos[b + 1]!);
+      if (!this.heelUp[f]) {
+        if (!this.slipAnkleOn[f]) {
+          this.slipAnkleOn[f] = 1;
+          this.slipAnkle[o] = this.slipAnkle[o + 2] = pos[a]!;
+          this.slipAnkle[o + 1] = this.slipAnkle[o + 3] = pos[a + 1]!;
+        }
+        span = Math.max(span, growBox(this.slipAnkle, o, pos[a]!, pos[a + 1]!));
+      }
+      if (span < LOCO.slipLift) continue;
+      this.liftDrifted(f, x, y, heading, stride);
+      this.slipOn[f] = 0;
+      this.boundLifted++;
+    }
+  }
+
+  /** A planted foot that has drifted (`boundSlips`) leaves the ground where it is drawn: into the gait's swing, a settling step, or the kick's own short step. */
+  private liftDrifted(f: number, x: number, y: number, heading: number, stride: number): void {
+    this.footFromDrawn(f);
+    this.heelUp[f] = 0;
+    const gaitFoot = this.kickMode === 0 || (this.kGaitP && f !== this.kickFoot);
+    if (this.jumpPhase >= JUMP_PHASE.crouch) {
+      this.contact[f] = 0;
+    } else if (gaitFoot && !this.standing) {
+      const ph = this.footPhase[f]!;
+      this.liftOff(f, ph, ph, x, y, Math.cos(heading), Math.sin(heading), stride, this.footPitch[f]!);
+    } else if (gaitFoot) {
+      // standing: it takes a settling step to its spot (standFeet)
+      this.contact[f] = 0;
+      this.settling[f] = 0;
+    } else {
+      // in the kick: a short step, put down where it is
+      this.startFly(f, this.kickStep + KICK.minStepSteps, 0.02 * this.k, FLY_RECOVER);
+      this.kFt[f * 3] = this.ankle[f * 3]!;
+      this.kFt[f * 3 + 1] = this.ankle[f * 3 + 1]!;
+      this.kFyaw0[f] = this.footYaw[f]!;
+    }
   }
 
   /**
@@ -1907,6 +2165,7 @@ export class Locomotion {
       const t = it === 10 ? lo : (lo + hi) / 2;
       for (let c = 0; c < 3; c++) pose.rootPos[c] = lerp(this.hRoot[c]!, this.lpPos[c]!, t);
       nlerpTurn(pose.rootRot, 0, this.lastRootRot, 0, this.lpRot, 0, t);
+      this.reachPlanted(false);
       if (it === 10) break;
       if (this.plantedOver()) hi = t;
       else lo = t;
@@ -1938,10 +2197,118 @@ export class Locomotion {
       }
       this.placePlanted(f, lerp(p0, p1, a));
     }
+    // (Milestone 4: and where a planted foot's own target jumped as well, as when a foot the kick held in the air is put on
+    // the grass by the gait, the planted legs and the pelvis go together from the legs as last drawn: `holdPlanted`)
+    if (this.plantedOver()) this.holdPlanted();
   }
 
-  /** Lowers the pelvis (pose and `pelvisZ`) so every planted foot is within `reachStance` of its leg. */
-  private reachPlanted(): void {
+  /**
+   * Milestone 4. The planted legs as one: the pelvis and every planted foot (its ankle, its turn, the way its knee points) go
+   * from where they were last drawn towards where this step asks, as far as keeps every planted leg's hip, knee and ankle
+   * within `freeLegStep`, and the feet are then kept where they are drawn. From the last drawn pose (t = 0) the legs are the
+   * last drawn legs, so such a share always exists.
+   */
+  private holdPlanted(): void {
+    const L = LOCO;
+    const pose = this.pose;
+    for (let c = 0; c < 3; c++) this.lpPos[c] = pose.rootPos[c]!;
+    quatCopy(this.lpRot, 0, pose.rootRot, 0);
+    for (let f = 0; f < 2; f++) {
+      this.held[f] = this.contact[f] && !this.landedNow[f] ? 1 : 0;
+      if (!this.held[f]) continue;
+      const o = f * 3;
+      for (let c = 0; c < 3; c++) this.hTo[o + c] = this.ankle[o + c]!;
+      quatFromYawPitchRoll(this.hToQ, f * 4, this.footYaw[f]!, this.footPitch[f]!, 0);
+      // the knee's side of the line from hip to ankle, as last drawn
+      const hj = FOOT_HIP[f]! * 3;
+      const kj = FOOT_KNEE[f]! * 3;
+      let ux = this.hAnkle[o]! - this.fk.pos[hj]!;
+      let uy = this.hAnkle[o + 1]! - this.fk.pos[hj + 1]!;
+      let uz = this.hAnkle[o + 2]! - this.fk.pos[hj + 2]!;
+      const un = Math.hypot(ux, uy, uz) || 1;
+      ux /= un;
+      uy /= un;
+      uz /= un;
+      const kx = this.fk.pos[kj]! - this.fk.pos[hj]!;
+      const ky = this.fk.pos[kj + 1]! - this.fk.pos[hj + 1]!;
+      const kz = this.fk.pos[kj + 2]! - this.fk.pos[hj + 2]!;
+      const ku = kx * ux + ky * uy + kz * uz;
+      this.hPole[o] = kx - ku * ux;
+      this.hPole[o + 1] = ky - ku * uy;
+      this.hPole[o + 2] = kz - ku * uz;
+    }
+    let lo = 0;
+    let hi = 1;
+    for (let it = 0; it < 12; it++) {
+      const t = it === 11 ? lo : (lo + hi) / 2;
+      const over = this.heldTrial(t);
+      if (it === 11) break;
+      if (over) hi = t;
+      else lo = t;
+    }
+    // the feet are where they are drawn now: their turn, and their locked point
+    for (let f = 0; f < 2; f++) {
+      if (!this.held[f]) continue;
+      yprFromQuat(this.heldQ, f * 4, this.v3, 0);
+      this.footYaw[f] = this.footYaw[f]! + wrapPi(this.v3[0]! - this.footYaw[f]!);
+      this.footPitch[f] = this.v3[1]!;
+      if (this.ballLocked[f]) this.lockBall(f);
+      const o = f * 3;
+      if (Math.hypot(this.heldPole[o]!, this.heldPole[o + 1]!) > 1e-6) {
+        this.poleYaw[f] = Math.atan2(this.heldPole[o + 1]!, this.heldPole[o]!);
+        this.poleHeld[f] = 1;
+      }
+    }
+    this.pelvisZ = pose.rootPos[2]!;
+    this.heldNow = true;
+  }
+
+  /** One try of `holdPlanted` at share t: sets the pelvis and the held feet; true if a held leg would still turn too far. */
+  private heldTrial(t: number): boolean {
+    const pose = this.pose;
+    for (let c = 0; c < 3; c++) pose.rootPos[c] = lerp(this.hRoot[c]!, this.lpPos[c]!, t);
+    nlerpTurn(pose.rootRot, 0, this.lastRootRot, 0, this.lpRot, 0, t);
+    for (let f = 0; f < 2; f++) {
+      if (!this.held[f]) continue;
+      const o = f * 3;
+      for (let c = 0; c < 3; c++) this.ankle[o + c] = lerp(this.hAnkle[o + c]!, this.hTo[o + c]!, t);
+      nlerpTurn(this.heldQ, f * 4, this.hFootQ, f * 4, this.hToQ, f * 4, t);
+      this.heldPole[o] = lerp(this.hPole[o]!, Math.cos(this.poleYaw[f]!), t);
+      this.heldPole[o + 1] = lerp(this.hPole[o + 1]!, Math.sin(this.poleYaw[f]!), t);
+      this.heldPole[o + 2] = this.hPole[o + 2]! * (1 - t);
+    }
+    this.reachPlanted(false);
+    quatConjugate(this.qc, 0, pose.rootRot, 0);
+    let over = false;
+    for (let f = 0; f < 2; f++) {
+      if (!this.held[f]) continue;
+      this.solveHeld(f);
+      if (this.legTurn(f) > LOCO.freeLegStep) over = true;
+    }
+    return over;
+  }
+
+  /** Leg f by two-bone IK to its held ankle, foot turn and knee direction (`holdPlanted`), into legQ (qc must be the pelvis's inverse). */
+  private solveHeld(f: number): void {
+    const pose = this.pose;
+    rotateVec(this.v3, 0, pose.rootRot, 0, 0, sideOf(f) * this.hipHalf, 0);
+    const o = f * 3;
+    quatCopy(this.qFoot, 0, this.heldQ, f * 4);
+    this.solveLegQ(
+      pose.rootPos[0]! + this.v3[0]!,
+      pose.rootPos[1]! + this.v3[1]!,
+      pose.rootPos[2]! + this.v3[2]!,
+      this.ankle[o]!,
+      this.ankle[o + 1]!,
+      this.ankle[o + 2]!,
+      this.heldPole[o]!,
+      this.heldPole[o + 1]!,
+      this.heldPole[o + 2]!,
+    );
+  }
+
+  /** Lowers the pelvis (pose and, if `keep`, `pelvisZ`) so every planted foot is within `reachStance` of its leg; returns the drop (m). */
+  private reachPlanted(keep: boolean): number {
     const pose = this.pose;
     const r = LOCO.reachStance * (this.thigh + this.shank);
     let drop = 0;
@@ -1958,9 +2325,9 @@ export class Locomotion {
     }
     if (drop > 0) {
       pose.rootPos[2] = pose.rootPos[2]! - drop;
-      this.pelvisZ = pose.rootPos[2]!;
-      this.reachDrops++;
+      if (keep) this.pelvisZ = pose.rootPos[2]!;
     }
+    return drop;
   }
 
   /** True if, with the pelvis as it is in the pose, a planted leg's hip, knee or ankle would turn more than `freeLegStep`. */
@@ -2457,6 +2824,9 @@ export class Locomotion {
     this.lastPitch[0] = this.footPitch[0]!;
     this.lastPitch[1] = this.footPitch[1]!;
     yprFromQuat(this.pose.rootRot, 0, this.hYpr, 0);
+    this.outLocal.set(this.pose.local);
+    quatCopy(this.outRoot, 0, this.pose.rootRot, 0);
+    this.haveOut = true;
   }
 
   /** Start, move on or end the kick from what the simulation says this step. Runs before the feet. */
@@ -3068,6 +3438,23 @@ export class Locomotion {
       this.kA[0] = hermiteStep1(this.kA[0]!, this.kAv, 0, this.kA[0]! + wrapPi(wantYaw - this.kA[0]!), 0, steps, dt);
       this.kA[1] = hermiteStep1(this.kA[1]!, this.kAv, 1, wantPitch, 0, steps, dt);
       this.kA[2] = hermiteStep1(this.kA[2]!, this.kAv, 2, wantRoll, 0, steps, dt);
+    }
+    // (Milestone 4: never further than `kickPelvisMax` from the player, in any part of the kick: a kick whose spot is far off,
+    // as a second kick started in the follow-through of the first, would otherwise take the body off on its own)
+    {
+      const ox = this.kP[0]! - x;
+      const oy = this.kP[1]! - y;
+      const od = Math.hypot(ox, oy);
+      const omax = L.kickPelvisMax * k;
+      if (od > omax) {
+        this.kP[0] = x + (ox * omax) / od;
+        this.kP[1] = y + (oy * omax) / od;
+        const out = (this.kPv[0]! * ox + this.kPv[1]! * oy) / od;
+        if (out > 0) {
+          this.kPv[0] = this.kPv[0]! - (out * ox) / od;
+          this.kPv[1] = this.kPv[1]! - (out * oy) / od;
+        }
+      }
     }
     quatFromYawPitchRoll(pose.rootRot, 0, this.kA[0]!, this.kA[1]!, this.kA[2]!);
     // never higher than a planted leg reaches; a plant foot left too far behind at a run lifts (as in the gait)

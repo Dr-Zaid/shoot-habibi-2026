@@ -219,6 +219,12 @@ export class GaitClock {
   /** True while he stands (the simulation has him still). */
   standing = true;
   started = false;
+  /**
+   * How many times the clock has been stood somewhere afresh (`reset`). The simulation resets it on the step after a
+   * placement (`World.placePlayer` leaves it unstarted), so the drawing's feed (src/render/feed.ts) sees every placement
+   * from this count, whenever in a step it happened.
+   */
+  resets = 0;
   private px = 0;
   private py = 0;
   private pHeading = 0;
@@ -236,6 +242,7 @@ export class GaitClock {
     this.standing = true;
     this.phase = standPhase();
     this.started = true;
+    this.resets++;
   }
 
   /** One step. `strongFoot` is 0 (left) or 1 (right). Returns the phase gained. */
