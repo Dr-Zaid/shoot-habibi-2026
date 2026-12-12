@@ -43,6 +43,23 @@ const BALL_WEIGHT = 2;
  */
 export interface StageView {
   controlled: readonly number[];
+  /**
+   * Who a Pass, a Through and a Long from each human's controlled player would go to now (player indices, -1 nobody), in the order
+   * of the humans: `Match.passPreview(h)`. The stage marks that teammate under his feet, in the human's colour.
+   */
+  passTargets?: readonly { pass: number; through: number; long: number }[];
+}
+
+/** A mark the stage drew for a pass target on the last frame (for the headless test: it says what the page showed, not what it was told). */
+export interface DrawnMarker {
+  /** The human's index (0 blue, 1 red) and the button the mark is for. */
+  human: number;
+  kind: 'pass' | 'through' | 'long';
+  visible: boolean;
+  /** The player the mark sits under, and where it sits on the pitch (sim axes, m). */
+  player: number;
+  x: number;
+  y: number;
 }
 
 /** The closest the match camera gets (1 = the practice view, the one the wide match view starts from). */
@@ -101,12 +118,20 @@ function pitchTexture(): THREE.CanvasTexture {
 interface Figure {
   power: THREE.Mesh;
   stamina: THREE.Mesh;
+  /** The empty ring behind the stamina arc, so what has been used up can be seen. */
+  track: THREE.Mesh;
   staminaMat: THREE.MeshBasicMaterial;
   lastPower: number;
   lastStamina: number;
 }
 
 const RING_STEPS = 40;
+/** The stamina ring: inner and outer radius (m). Wide enough to read from the match camera; the dark track behind it shows what is spent. */
+const STAMINA_IN = 0.95;
+const STAMINA_OUT = 1.12;
+/** The pass-target marks: a ring (Pass), a diamond (Through), a triangle (Long), in the human's colour with a white edge. */
+const MARK_IN = 0.86;
+const MARK_OUT = 1.16;
 
 export class Stage {
   readonly renderer: THREE.WebGLRenderer;
@@ -115,6 +140,9 @@ export class Stage {
   private readonly figures: Figure[] = [];
   private bodies: PlayerBodies;
   private readonly arrows: THREE.Mesh[] = [];
+  /** Pass-target marks: for each human, one per button (pass, through, long). */
+  private readonly marks: { mesh: THREE.Group; kind: DrawnMarker['kind']; human: number; player: number }[] = [];
+  private readonly handsAt = new Float64Array(3);
   private matchView = false;
   private readonly key: THREE.DirectionalLight;
   private readonly fill: THREE.DirectionalLight;
@@ -186,6 +214,7 @@ export class Stage {
     for (let i = 0; i < 2; i++) this.figures.push(this.buildFigure());
     this.bodies = new PlayerBodies(this.scene, looks);
     for (let i = 0; i < 2; i++) this.arrows.push(this.buildArrow(COLOURS[i] ?? 0xffffff));
+    for (let h = 0; h < 2; h++) for (const kind of ['pass', 'through', 'long'] as const) this.marks.push({ mesh: this.buildMark(COLOURS[h] ?? 0xffffff, kind), kind, human: h, player: -1 });
 
     this.ball = buildBall();
     this.scene.add(this.ball);
@@ -214,6 +243,35 @@ export class Stage {
     el.dataset.edgeMarker = 'true';
     document.body.appendChild(el);
     return el;
+  }
+
+  /**
+   * The mark under the player a button's pass would go to: flat on the grass, in the human's colour with a white edge, so it cannot
+   * be taken for the controlled player's arrow (a cone above the head). Pass is a ring, Through a diamond, Long a triangle.
+   */
+  private buildMark(colour: number, kind: DrawnMarker['kind']): THREE.Group {
+    const sides = kind === 'pass' ? 40 : kind === 'through' ? 4 : 3;
+    const g = new THREE.Group();
+    const add = (inner: number, outer: number, mat: THREE.MeshBasicMaterial, y: number, order: number): void => {
+      const m = new THREE.Mesh(new THREE.RingGeometry(inner, outer, sides), mat);
+      m.rotation.x = -Math.PI / 2;
+      m.rotation.z = kind === 'through' ? Math.PI / 4 : kind === 'long' ? Math.PI / 6 : 0;
+      m.position.y = y;
+      m.renderOrder = order;
+      g.add(m);
+    };
+    const flat = (c: number, o: number) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: o, side: THREE.DoubleSide, depthWrite: false });
+    const k = kind === 'pass' ? 1 : 1.18;
+    add(MARK_IN * k - 0.07, MARK_OUT * k + 0.07, flat(0xffffff, 0.95), 0.07, 6);
+    add(MARK_IN * k, MARK_OUT * k, flat(colour, 1), 0.08, 7);
+    g.visible = false;
+    this.scene.add(g);
+    return g;
+  }
+
+  /** What the pass-target marks showed on the last frame (for the headless test). */
+  markerState(): DrawnMarker[] {
+    return this.marks.map((m) => ({ human: m.human, kind: m.kind, visible: m.mesh.visible, player: m.player, x: m.mesh.position.x, y: -m.mesh.position.z }));
   }
 
   /** A small cone above the controlled player's head, point down, in his human's colour (match mode). */
@@ -252,14 +310,22 @@ export class Stage {
     this.scene.add(power);
 
     const staminaMat = new THREE.MeshBasicMaterial({ color: 0x5ee08a, side: THREE.DoubleSide, transparent: true, opacity: 0.8, depthWrite: false });
-    const stamina = new THREE.Mesh(this.ringGeo(this.staminaGeos, RING_STEPS, 1.0, 1.06), staminaMat);
+    const stamina = new THREE.Mesh(this.ringGeo(this.staminaGeos, RING_STEPS, STAMINA_IN, STAMINA_OUT), staminaMat);
     stamina.rotation.x = -Math.PI / 2;
     stamina.position.y = 0.04;
     this.scene.add(stamina);
 
+    const track = new THREE.Mesh(
+      new THREE.RingGeometry(STAMINA_IN, STAMINA_OUT, 40),
+      new THREE.MeshBasicMaterial({ color: 0x06210f, side: THREE.DoubleSide, transparent: true, opacity: 0.4, depthWrite: false }),
+    );
+    track.rotation.x = -Math.PI / 2;
+    track.position.y = 0.035;
+    this.scene.add(track);
     power.visible = false;
     stamina.visible = false;
-    return { power, stamina, staminaMat, lastPower: -1, lastStamina: -1 };
+    track.visible = false;
+    return { power, stamina, track, staminaMat, lastPower: -1, lastStamina: -1 };
   }
 
   /** Put the lights where they shine on (x, z), and the key light's shadow box (half its width `half`, in metres) around it. */
@@ -455,11 +521,14 @@ export class Stage {
       const arrow = this.arrows[h];
       if (!p || !p.active) {
         f.stamina.visible = false;
+        f.track.visible = false;
         f.power.visible = false;
         if (arrow) arrow.visible = false;
         return;
       }
       f.stamina.visible = true;
+      f.track.visible = true;
+      f.track.position.set(p.x, 0.035, -p.y);
       f.stamina.position.set(p.x, 0.04, -p.y);
       f.power.position.set(p.x, 0.05, -p.y);
       if (arrow) {
@@ -475,7 +544,7 @@ export class Stage {
       }
       const ss = Math.max(1, Math.round(p.stamina * RING_STEPS));
       if (ss !== f.lastStamina) {
-        f.stamina.geometry = this.ringGeo(this.staminaGeos, ss, 1.0, 1.06);
+        f.stamina.geometry = this.ringGeo(this.staminaGeos, ss, STAMINA_IN, STAMINA_OUT);
         f.lastStamina = ss;
       }
       f.staminaMat.color.setHex(p.exhausted ? 0xff5a4a : p.stamina < 0.3 ? 0xffb347 : 0x5ee08a);
@@ -484,9 +553,28 @@ export class Stage {
     // the bodies (their poses were made step by step in `afterStep`)
     this.bodies.apply(world);
 
-    // ball and its shadow
+    // the pass-target marks: under the teammate each button's pass would go to (a Through or a Long to the same man as the Pass has no mark of its own)
+    const t = performance.now();
+    for (const m of this.marks) {
+      const pt = view?.passTargets?.[m.human];
+      const want = pt ? pt[m.kind] : -1;
+      const same = m.kind !== 'pass' && pt !== undefined && want === pt.pass;
+      const q = world.players[want];
+      const show = this.matchView && want >= 0 && !same && q !== undefined && q.active;
+      m.mesh.visible = show;
+      m.player = show ? want : -1;
+      if (show && q) {
+        m.mesh.position.set(q.x, 0, -q.y);
+        const pulse = 1 + 0.06 * Math.sin(t / 180 + m.human);
+        m.mesh.scale.set(pulse, 1, pulse);
+      }
+    }
+
+    // ball and its shadow; a throw-in taker's ball is between his hands
     const b = world.ball;
-    this.ball.position.set(b.x, b.z, -b.y);
+    const inHands = this.bodies.handsPosition(world, this.handsAt);
+    if (inHands) this.ball.position.set(this.handsAt[0]!, this.handsAt[2]!, -this.handsAt[1]!);
+    else this.ball.position.set(b.x, b.z, -b.y);
     // it turns as it rolls (no slipping: a metre of travel is 1 / r radians); a jump (a restart puts it elsewhere) turns nothing
     if (this.ballSeen) {
       const mx = b.x - this.ballLast.x;
@@ -500,8 +588,10 @@ export class Stage {
     this.ballLast.x = b.x;
     this.ballLast.y = b.y;
     this.ballSeen = true;
-    const h = Math.max(0, b.z - SIM.ball.radius);
-    this.shadow.position.set(b.x, 0.03, -b.y);
+    const bx = inHands ? this.handsAt[0]! : b.x;
+    const by = inHands ? this.handsAt[1]! : b.y;
+    const h = Math.max(0, (inHands ? this.handsAt[2]! : b.z) - SIM.ball.radius);
+    this.shadow.position.set(bx, 0.03, -by);
     const s = 1 + Math.min(h, 6) * 0.08;
     this.shadow.scale.set(s, s, s);
     (this.shadow.material as THREE.MeshBasicMaterial).opacity = Math.max(0.25, 0.6 - h * 0.05);

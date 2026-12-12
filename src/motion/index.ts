@@ -7,3 +7,4 @@ export * from './locomotion';
 export * from './kick';
 export * from './dribble';
 export * from './celebrate';
+export * from "./action";

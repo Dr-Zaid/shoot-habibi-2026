@@ -15,10 +15,13 @@
  *  - holding the ball: the ball sits at chest height in his hands. The dribble and the kick view are told he is not dribbling
  *    and cannot kick a ball at his feet, and `hold` (0..1, eased) tells the drawing to raise his arms to it.
  *  - nothing else: he is an ordinary player on his feet.
+ * The slide tackle, the knock-down and the throw-in (Milestone 4 drawing) are told to the solver as an `ActionView` (`fillActionView`):
+ * the slide and the knock-down own the body, the throw-in blends the arms over it with the ball in both hands (`rig.hands`; the
+ * taker's kick and dribble views say he cannot kick or dribble, so his legs stay as they are).
  * A player the simulation has put somewhere else (a kick-off, a restart: `World.placePlayer`, however short the move) restarts
  * his solver there. These restarts are cuts, not motion; `placements` counts them for the movement guard.
  */
-import { CELEB, INSTEP, Locomotion, SIDE_FOOT, makeDribbleView, makeKickView, makePose, type DribbleView, type KickView, type Pose, type Skeleton } from '../motion';
+import { ACT, CELEB, INSTEP, Locomotion, SIDE_FOOT, THROW, makeActionView, makeDribbleView, makeKickView, makePose, type ActionView, type DribbleView, type KickView, type Pose, type Skeleton } from '../motion';
 import { SIM } from '../sim/config';
 import type { KickKind, Player, World } from '../sim/world';
 
@@ -52,6 +55,42 @@ const smooth01 = (t: number): number => {
   return x * x * (3 - 2 * x);
 };
 
+/**
+ * What the solver is told about the slide, the knock-down and the throw-in, from the simulation (shared with the review page's
+ * traces, so the sheets show what the game draws). A goalkeeper is never in them (he dives; src/render/feed.ts, `keeperFall`).
+ */
+export function fillActionView(world: World, i: number, p: Player, v: ActionView): ActionView {
+  v.kind = ACT.none;
+  v.remaining = 0;
+  v.rising = false;
+  v.lead = p.strongFoot === 'left' ? 0 : 1;
+  v.throwState = THROW.none;
+  v.throwU = 0;
+  v.throwCharge = 0;
+  if (p.keeper.side !== 0) return v;
+  if (p.slide.active) {
+    v.kind = ACT.slide;
+    v.remaining = (p.slide.total - p.slide.step) * SIM.dt;
+    v.rising = world.slidePhase(p) === 'rise';
+  } else if (p.knocked > 0) {
+    v.kind = ACT.knocked;
+    v.remaining = p.knocked;
+  }
+  const lock = world.restartLock;
+  if (v.kind === ACT.none && lock !== null && lock.throwIn && lock.taker === i && world.ball.owner === i) {
+    if (p.kick.active && p.kick.throw) {
+      v.throwState = THROW.throw;
+      v.throwU = 1 - p.kick.stepsLeft / Math.max(1, p.kick.steps);
+    } else {
+      v.throwState = THROW.hold;
+      let c = 0;
+      for (const kind of KINDS) c = Math.max(c, Math.min(1, p.hold[kind] / HOLD_MAX[kind]));
+      v.throwCharge = c;
+    }
+  }
+  return v;
+}
+
 export interface FeedRig {
   loco: Locomotion;
   /**
@@ -62,6 +101,9 @@ export interface FeedRig {
   pose: Pose;
   kick: KickView;
   dribble: DribbleView;
+  action: ActionView;
+  /** He holds the ball in both hands for a throw-in (the drawing puts the ball between his hands). */
+  hands: boolean;
   /** The solver has been stood at the player and stepped since he became active. */
   live: boolean;
   /** The solver was restarted (stood at the player) on the last step. */
@@ -111,6 +153,8 @@ export class SolverFeed {
       pose: makePose(skel.count),
       kick: makeKickView(),
       dribble: makeDribbleView(),
+      action: makeActionView(),
+      hands: false,
       live: false,
       reset: false,
       cut: '',
@@ -186,6 +230,8 @@ export class SolverFeed {
         loco.setLookTarget(b.x, b.y);
         loco.setKick(null);
         loco.setDribble(null);
+        loco.setAction(null);
+        rig.hands = false;
         loco.step(rig.fx, rig.fy, p.heading, 0);
         this.copyPose(rig);
         this.keeperFall(p, rig);
@@ -220,8 +266,10 @@ export class SolverFeed {
       rig.py = p.y;
       if (i === scorer) loco.celebrate(CELEB.armsWide);
       loco.setLookTarget(b.x, b.y);
-      loco.setKick(this.fillKick(world, i, p, rig.kick));
-      loco.setDribble(this.fillDribble(world, i, p, rig.dribble));
+      loco.setAction(fillActionView(world, i, p, rig.action));
+      rig.hands = rig.action.throwState !== THROW.none;
+      loco.setKick(this.fillKick(world, i, p, rig.kick, rig.hands));
+      loco.setDribble(this.fillDribble(world, i, p, rig.dribble, rig.hands));
       loco.step(p.x, p.y, p.heading, p.speed);
       this.copyPose(rig);
       if (keeper) {
@@ -289,7 +337,7 @@ export class SolverFeed {
   }
 
   /** What the solver reads about the kick, copied from the simulation after a step (the same fields the review traces record). */
-  private fillKick(world: World, i: number, p: Player, v: KickView): KickView {
+  private fillKick(world: World, i: number, p: Player, v: KickView, throwing: boolean): KickView {
     const b = world.ball;
     const k = p.kick;
     let chargeKind: KickKind | '' = '';
@@ -301,7 +349,8 @@ export class SolverFeed {
       }
     }
     const r = world.lastKick;
-    const released = r.player === i && r.step === world.steps - 1;
+    // (a throw-in's throw is not a kick: his arms throw it and his legs stay as they are)
+    const released = r.player === i && r.step === world.steps - 1 && r.kind !== 'throw';
     v.canKick = (b.owner === i || (b.owner < 0 && Math.hypot(b.x - p.x, b.y - p.y) <= SIM.kick.kickReach)) && b.z <= 0.8 && b.inNet === 0;
     v.strongFoot = p.strongFoot === 'left' ? 0 : 1;
     v.chargeStyle = chargeKind ? styleOf(chargeKind) : INSTEP;
@@ -328,13 +377,19 @@ export class SolverFeed {
     v.ballY = b.y;
     v.ballZ = b.z;
     v.ballRadius = SIM.ball.radius;
+    if (throwing || (k.active && k.throw)) {
+      v.canKick = false;
+      v.pending = false;
+      v.charge = 0;
+      v.chargeTime = 0;
+    }
     return v;
   }
 
   /** What the solver reads about the dribble. A keeper with the ball in his hands is not dribbling it. */
-  private fillDribble(world: World, i: number, p: Player, v: DribbleView): DribbleView {
+  private fillDribble(world: World, i: number, p: Player, v: DribbleView, throwing: boolean): DribbleView {
     const b = world.ball;
-    const inHands = p.keeper.side !== 0 && p.keeper.holding;
+    const inHands = (p.keeper.side !== 0 && p.keeper.holding) || throwing;
     v.lock = !inHands && p.holdSteps > 0 && b.owner === i;
     v.touch = !inHands && p.touchSteps > 0 && b.owner === i;
     v.phase = p.gait.phase;

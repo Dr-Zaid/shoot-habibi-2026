@@ -11,6 +11,7 @@
 // through contact, to the follow-through and landing) get frames spread over the whole change (`span: n`).
 // Step 7: turnaround (the body at rest, 8 views round it, close camera) and lineup (six looks side by side: front, back,
 // heads). Every sheet draws the body; set SHEET_MODE=stick for the old stick figure.
+// Milestone 4 drawing: slide, slideJog, knockedDown, throwIn (16 frames over the whole of each).
 // Frames are asked for by number (window.__review.sheet), never taken by waiting on the clock.
 import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
@@ -58,6 +59,11 @@ const JOBS = [
   { action: 'shot', speed: 4.5, span: 16, cols: 8, cameras: ['side', 'side34', 'match'] },
   { action: 'shotLow', speed: 4.5, span: 16, cols: 8, cameras: ['side', 'side34'] },
   { action: 'shotSprint', speed: 8.5, span: 16, cols: 8, cameras: ['side', 'side34'] },
+  // Milestone 4 drawing: the slide tackle, being knocked down, the throw-in (the action names are the review page's)
+  { action: 'slide', speed: 8.5, span: 16, cols: 8, cameras: ['side', 'side34', 'match'] },
+  { action: 'slideJog', speed: 4.5, span: 16, cols: 8, cameras: ['side34', 'match'] },
+  { action: 'knockedDown', speed: 0, span: 16, cols: 8, cameras: ['side', 'side34', 'match'] },
+  { action: 'throwIn', speed: 0, span: 16, cols: 8, cameras: ['side', 'side34', 'match'] },
 ].filter((j) => !ONLY || ONLY.includes(j.action));
 if (JOBS.length === 0) { console.error('no such action: ' + ONLY.join(',')); process.exit(2); }
 

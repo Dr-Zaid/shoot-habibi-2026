@@ -7,20 +7,23 @@
 //     a goalkeeper's dive, his time on the ground and his hold, half time, full time and the debug panel with the motion time. The
 //     page is put in manual mode and moved with `__game.advance`, so full time is reached by stepping the simulation (no drawing,
 //     no solvers) and everything else step for step. A file that already exists is never overwritten.
+//   rules (Milestone 4 drawing): the match page, no phone, stepped with `__game.advance`: the pass-target mark before a pass, the stamina ring
+//     after a sprint, a slide tackle, a player knocked down, the foul caption, a throw-in being taken (held behind the head, and the
+//     throw). Each waits for the state it shoots (a slide active, a player knocked, a caption on, a set piece ready), never a step count.
 // The frame rate shown in these pictures is from a browser with no graphics card. It is not the real frame rate.
 import { createRequire } from 'node:module';
 import { spawn, execFileSync } from 'node:child_process';
 import { readdirSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
-import { playCounterAttack } from '../tests/e2e/match-scenario.mjs';
+import { keySet, playCounterAttack } from '../tests/e2e/match-scenario.mjs';
 
 const PROJECT = join(import.meta.dirname, "..");
 const OUT = process.argv[2];
 const PART = process.argv[3] ?? 'practice';
 /** An optional fourth argument is put before the extension of every match picture (a second run never overwrites the first). */
 const TAG = process.argv[4] ?? '';
-if (!OUT || !['practice', 'match'].includes(PART)) { console.error("usage: node tools/shots.mjs <output folder> [practice|match]"); process.exit(2); }
+if (!OUT || !['practice', 'match', 'rules'].includes(PART)) { console.error("usage: node tools/shots.mjs <output folder> [practice|match|rules]"); process.exit(2); }
 const PORT = 5193;
 const BASE = `https://localhost:${PORT}`;
 const require = createRequire(join(PROJECT, 'package.json'));
@@ -314,6 +317,211 @@ try {
     const mm = await g(() => window.__game.motion());
     const sorted = [...motion].sort((a, b) => a - b);
     console.log('motion ms for 22 players (headless, software 3D): avg', mm.avg.toFixed(2), 'median of 40 frames', sorted[20].toFixed(2), 'highest', Math.max(...motion).toFixed(2));
+  }
+  if (PART === 'rules') {
+    const mctx = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1440, height: 810 }, deviceScaleFactor: 2 });
+    const mh = await mctx.newPage();
+    mh.on('pageerror', (e) => console.log('[host] pageerror', e.message));
+    const target = (name) => { const f = join(OUT, TAG ? name.replace(/\.png$/, `${TAG}.png`) : name); if (existsSync(f)) { console.log('exists, skipped:', name); return null; } return f; };
+    const shot = async (name) => { const f = target(name); if (f) { await mh.screenshot({ path: f }); console.log('saved', name); } };
+    const g = (fn, arg) => mh.evaluate(fn, arg);
+    const draw = (n = 8) => g((k) => window.__game.advance(0, { draw: k }), n);
+    const cropShot = async (name, px, py, w = 420, h = 260) => {
+      const f = target(name);
+      if (!f) return;
+      const url = await g(() => { window.__game.advance(0, { draw: 1 }); return document.getElementById('scene').toDataURL('image/png'); });
+      writeFileSync(f, Buffer.from(url.split(',')[1], 'base64'));
+      const vp = mh.viewportSize();
+      const x = Math.max(0, Math.min(vp.width - w, px - w / 2));
+      const y = Math.max(0, Math.min(vp.height - h, py - h / 2));
+      execFileSync('sips', ['-c', String(h * 2), String(w * 2), '--cropOffset', String(Math.round(y * 2)), String(Math.round(x * 2)), f], { stdio: 'ignore' });
+      console.log('saved', name);
+    };
+    const playerScreen = async (i) => (await g(() => window.__game.screen())).players[i];
+    const keys = keySet(mh);
+    const fresh = async (seed) => {
+      await mh.goto(`${BASE}/?seed=${seed}&kickoff=0&difficulty=easy`);
+      await waitFor(() => mh.evaluate(() => !!window.__game?.match && window.__game.roomCode !== undefined), 20000, 'match page');
+      await sleep(1500);
+      await g(() => { window.__game.manual = true; });
+      await g(() => window.__game.kickOff());
+    };
+
+    // 1. the pass-target mark: the scripted counter-attack's start (home 9 with the ball, his partner 10 ahead), waited for until the page drew it
+    await fresh(1);
+    await g(() => {
+      const gm = window.__game;
+      const m = gm.match;
+      const A = m.controlled(0);
+      m.world.placePlayer(A, 16, -10, 0);
+      m.world.placeBall(16.4, -10);
+      m.world.placePlayer(10, 27, 2.5, 0);
+      m.control.refocus(m);
+    });
+    let marked = false;
+    for (let i = 0; i < 40 && !marked; i++) {
+      await g(() => window.__game.advance(3, { feed: true, draw: 1 }));
+      marked = await g(() => window.__game.markers().some((k) => k.visible));
+    }
+    console.log('pass mark drawn:', marked, JSON.stringify(await g(() => window.__game.markers().filter((k) => k.visible))));
+    await draw(6);
+    await shot('01-pass-target-marker-before-a-pass.png');
+    const mk = await g(() => window.__game.markers().find((k) => k.visible));
+    if (mk) {
+      const mkScreen = await playerScreen(mk.player);
+      await cropShot('01b-pass-target-marker-closeup.png', mkScreen.x, mkScreen.y, 560, 330);
+    }
+
+    // 2. the stamina ring: a sprint (shift + D) until a good share of it is spent
+    await keys.hold('KeyD', 'ShiftLeft');
+    for (let i = 0; i < 400; i++) {
+      await g(() => window.__game.advance(5, { feed: true }));
+      const st = await g(() => { const gm = window.__game; return gm.match.world.players[gm.match.controlled(0)].stamina; });
+      if (st < 0.55) break;
+    }
+    await draw(6);
+    await shot('02-stamina-ring-after-a-sprint.png');
+    const ctl = await g(() => window.__game.match.controlled(0));
+    const cs = await playerScreen(ctl);
+    await cropShot('02b-stamina-ring-closeup.png', cs.x, cs.y, 460, 280);
+    await keys.release();
+
+    // 3 to 5. a slide tackle from behind: an away player holds the ball in the home half, the human runs at him and slides (the Tackle button)
+    await fresh(3);
+    await g(() => {
+      const gm = window.__game;
+      const m = gm.match;
+      const A = m.controlled(0);
+      m.world.placePlayer(A, -26, 0, 0);
+      m.world.placePlayer(16, -22, 0, 0);
+      m.world.placeBall(-21.5, 0);
+      m.control.refocus(m);
+    });
+    const want = { slide: false, knocked: false, foul: false };
+    let pressed = false;
+    for (let s = 0; s < 500 && !(want.slide && want.knocked && want.foul); s++) {
+      const st = await g(() => {
+        const gm = window.__game;
+        const m = gm.match;
+        const w = m.world;
+        const A = m.controlled(0);
+        const a = w.players[A];
+        const b = w.players[16];
+        return { A, ax: a.x, ay: a.y, bx: b.x, by: b.y, owner: w.ball.owner, sliding: a.slide.active, slideStep: a.slide.step, knockedBy: w.players.findIndex((p, i) => i !== A && p.knocked > 0.3 && p.knocked < 0.45), refs: m.refEvents.length, cap: document.getElementById('hudCaption').textContent };
+      });
+      const dx = st.bx - st.ax;
+      const dy = st.by - st.ay;
+      const near = Math.hypot(dx, dy) < 1.6 && s > 40;
+      const held = [];
+      if (!st.sliding) {
+        if (dx > 0.3) held.push('KeyD'); else if (dx < -0.3) held.push('KeyA');
+        if (dy > 0.3) held.push('KeyW'); else if (dy < -0.3) held.push('KeyS');
+        if (Math.hypot(dx, dy) > 3) held.push('ShiftLeft');
+      }
+      if (near && !pressed && !st.sliding) { held.push('KeyK'); pressed = true; }
+      await keys.hold(...held);
+      await g(() => window.__game.advance(1, { feed: true }));
+      if (st.sliding && st.slideStep >= 14 && !want.slide) { want.slide = true; await draw(4); await shot('03-slide-tackle.png'); const ps = await playerScreen(st.A); await cropShot('03b-slide-tackle-closeup.png', ps.x, ps.y - 10, 520, 300); }
+      if (st.knockedBy >= 0 && !want.knocked) { want.knocked = true; await draw(4); await shot('04-player-knocked-down.png'); const ps = await playerScreen(st.knockedBy); await cropShot('04b-player-knocked-down-closeup.png', ps.x, ps.y - 10, 520, 300); }
+      if (st.cap && /Foul|card|Advantage/.test(st.cap) && !want.foul) { want.foul = true; await draw(4); await shot('05-foul-caption.png'); }
+    }
+    await keys.release();
+    console.log('slide scene:', JSON.stringify(want), 'caption now:', await g(() => document.getElementById('hudCaption').textContent));
+
+    // 4 and 5 again, from a computer match: run (no drawing, no solvers) until a slide brings a man down, then switch the solvers on and
+    // shoot the slider, the man on the ground and the foul caption (the ground time is 0.7 s: the pictures are taken a quarter second in)
+    for (const seed of [4, 5, 6, 7, 8, 9, 10, 11, 12]) {
+      if (want.knocked && want.foul) break;
+      await fresh(seed);
+      const hit = await g(() => {
+        const gm = window.__game;
+        for (let n = 0; n < 30000; n++) {
+          gm.advance(1, { feed: false });
+          const w = gm.match.world;
+          const v = w.players.findIndex((p) => p.knocked > 0.65);
+          if (v >= 0) {
+            const t = w.players.findIndex((p, i) => i !== v && p.slide.active);
+            if (t >= 0) return { victim: v, tackler: t, step: gm.match.steps };
+          }
+        }
+        return null;
+      });
+      console.log('seed', seed, 'a man brought down by a slide:', JSON.stringify(hit));
+      if (!hit) continue;
+      for (let k = 0; k < 40; k++) {
+        await g(() => window.__game.advance(1, { feed: true }));
+        const st = await g((h) => ({ cap: document.getElementById('hudCaption').textContent, kn: window.__game.match.world.players[h.victim].knocked, sl: window.__game.match.world.players[h.tackler].slide.step }), hit);
+        if (!want.foul && /Foul|card|Advantage/.test(st.cap)) {
+          want.foul = true;
+          // (one frame only: the caption lasts about two seconds of real time and a frame takes about one in this browser)
+          await draw(1);
+          await shot('05-foul-caption.png');
+          const cap = await mh.locator('#hud').boundingBox();
+          console.log('caption box', JSON.stringify(cap), 'text', st.cap);
+        }
+        if (k >= 16 && !want.knocked && st.kn > 0.1) {
+          want.knocked = true;
+          await draw(3);
+          await shot('04-player-knocked-down.png');
+          const vs = await playerScreen(hit.victim);
+          await cropShot('04b-player-knocked-down-closeup.png', vs.x, vs.y - 10, 520, 300);
+          const ts = await playerScreen(hit.tackler);
+          await cropShot('03c-slide-tackle-into-a-man-closeup.png', ts.x, ts.y - 10, 520, 300);
+        }
+        if (want.knocked && want.foul) break;
+      }
+    }
+    console.log('foul scene:', JSON.stringify(want));
+
+    // 6. a throw-in: a computer match run (no drawing) until a throw-in is set, then step with the solvers until the taker holds the ball, then until he throws
+    await fresh(2);
+    const found = await g(() => {
+      const gm = window.__game;
+      for (let n = 0; n < 40000; n++) {
+        gm.advance(1, { feed: false });
+        const sp = gm.match.setPiece;
+        if (sp && sp.kind === 'throwIn' && sp.startStep >= gm.match.steps - 2) return { step: gm.match.steps, taker: sp.taker };
+      }
+      return null;
+    });
+    console.log('throw-in set up:', JSON.stringify(found));
+    if (found) {
+      const ready = await g(() => {
+        const gm = window.__game;
+        for (let n = 0; n < 1500; n++) {
+          gm.advance(1, { feed: true });
+          const sp = gm.match.setPiece;
+          if (sp && sp.readyStep >= 0 && gm.match.steps - sp.readyStep >= 40) return { step: gm.match.steps, taker: sp.taker };
+          if (!sp) return null;
+        }
+        return null;
+      });
+      console.log('throw-in ready:', JSON.stringify(ready));
+      if (ready) {
+        await draw(4);
+        await shot('06-throw-in-held-behind-the-head.png');
+        const ts = await playerScreen(ready.taker);
+        await cropShot('06b-throw-in-held-closeup.png', ts.x, ts.y - 30, 440, 300);
+        const thrown = await g(() => {
+          const gm = window.__game;
+          for (let n = 0; n < 700; n++) {
+            gm.advance(1, { feed: true });
+            const w = gm.match.world;
+            const t = w.players[gm.match.setPiece?.taker ?? -1];
+            if (t && t.kick.active && t.kick.throw && t.kick.stepsLeft <= 3) return true;
+            if (!gm.match.setPiece) return false;
+          }
+          return false;
+        });
+        console.log('throw under way:', thrown);
+        if (thrown) {
+          await draw(3);
+          await shot('07-throw-in-the-throw.png');
+          const ts2 = await playerScreen(ready.taker);
+          await cropShot('07b-throw-in-the-throw-closeup.png', ts2.x, ts2.y - 30, 440, 300);
+        }
+      }
+    }
   }
   console.log('SHOTS DONE');
 } catch (e) {

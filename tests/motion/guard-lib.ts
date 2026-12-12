@@ -109,6 +109,10 @@ export interface GuardResult {
   holds: number;
   kicks: number;
   awaySteps: number;
+  /** Steps a slide tackle, a knock-down and a throw-in were drawn (Milestone 4 drawing): a count of 0 would mean a guard says nothing about it. */
+  slideSteps: number;
+  fallSteps: number;
+  throwSteps: number;
   /** The solver's own limits (summed over the players when the run ends): see src/motion/locomotion.ts. */
   freeLeg: number;
   pelvis: number;
@@ -141,6 +145,9 @@ export function newResult(): GuardResult {
     holds: 0,
     kicks: 0,
     awaySteps: 0,
+    slideSteps: 0,
+    fallSteps: 0,
+    throwSteps: 0,
     freeLeg: 0,
     pelvis: 0,
     reach: 0,
@@ -226,6 +233,9 @@ export class FeedChecker {
         this.havePrev[i] = false;
         continue;
       }
+      if (rig.action.kind === 1) r.slideSteps++;
+      else if (rig.action.kind === 2) r.fallSteps++;
+      if (rig.action.throwState !== 0) r.throwSteps++;
       const loco = rig.loco;
       const pose = rig.pose;
       let finite = true;
@@ -309,7 +319,7 @@ export function describeResult(label: string, r: GuardResult, placements: number
   const cutList = [...r.cuts].map(([k, v]) => `${k} ${v}`).join(', ') || 'none';
   const cutTotal = [...r.cuts.values()].reduce((a, b) => a + b, 0);
   return (
-    `[guard] ${label}: ${r.steps} steps, ${r.kicks} kicks, ${r.dives} keeper dives, ${r.holds} keeper holds, ${r.awaySteps} keeper steps diving or down. ` +
+    `[guard] ${label}: ${r.steps} steps, ${r.kicks} kicks, ${r.dives} keeper dives, ${r.holds} keeper holds, ${r.awaySteps} keeper steps diving or down, ${r.slideSteps} steps in a slide, ${r.fallSteps} knocked down, ${r.throwSteps} holding or throwing a throw-in. ` +
     `${r.samples} joint-turn samples, ${r.contacts} planted feet. Worst joint turn ${r.turn.value.toFixed(2)} deg (${r.turn.what}, player ${r.turn.player}, step ${r.turn.step}); ` +
     `worst ankle slip ${(r.ankle.value * 100).toFixed(2)} cm, ball of the foot ${(r.ball.value * 100).toFixed(2)} cm; pelvis at most ${r.pelvisOff.value.toFixed(2)} m from the player. ` +
     `Over the bars: ${r.turnsOver} turns, ${r.slipsOver} slips. Outside the bars (cuts, the solver restarted): ${cutTotal} steps [${cutList}], ${placements} placements by the simulation (${r.watchedPlacements} watched, ${r.missedPlacements} not cut). ` +
@@ -379,6 +389,8 @@ export function defineMatchGuard(seeds: readonly number[]): void {
         // the match did what the bars are about: kicks, a goalkeeper at work
         expect(r.kicks).toBeGreaterThan(50);
         expect(r.dives + r.holds).toBeGreaterThan(0);
+        // (Milestone 4 drawing) the throw-ins of the match were drawn: the guard says something about them (computer players never slide)
+        expect(r.throwSteps).toBeGreaterThan(0);
         // (Milestone 4) the body is drawn where the player is, and the last stage is a net, not the way the bars are met
         expect(r.pelvisOver).toBe(0);
         expect(r.boundTurned + r.boundLifted).toBeLessThanOrEqual(MAX_LAST_STAGE);
