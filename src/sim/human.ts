@@ -117,6 +117,10 @@ export class HumanControl {
   gate: { index: number; open: boolean } | null = null;
   /** A throw-in is being taken by this player: his kick is a throw (the assist aims it at a teammate with the throw's own flight). */
   throwTaker = -1;
+  /** The taker of a penalty or a free kick being aimed (Milestone 4, step 3): his Shoot is struck at the aim mark, so the pass assist leaves it alone. -1: none. */
+  aimTaker = -1;
+  /** Control is held where it is (as during a restart) after the restart is over: a penalty's goalkeeper stays a person's until the shot is dealt with. Set by the match. */
+  hold = false;
   private readonly lastSwitch: number[] = [];
   private readonly lastManual: number[] = [];
   private readonly prevThrough: boolean[] = [];
@@ -198,6 +202,7 @@ export class HumanControl {
         const i = base + slot;
         if (this.heldByOther(h, i)) continue;
         const p = m.world.players[i] as Player;
+        if (!p.active) continue;
         const d = Math.hypot(p.x - b.x, p.y - b.y);
         if (d < bestD) {
           bestD = d;
@@ -213,18 +218,27 @@ export class HumanControl {
    * who takes a goal kick is never a human's, so a human of that team keeps an outfield man), every other human the outfield player
    * nearest the ball, and control stays there until `endRestart`.
    */
-  beginRestart(m: Match, taker: number, throwIn: boolean): void {
+  beginRestart(m: Match, taker: number, throwIn: boolean, defendingKeeper = -1): void {
     this.locked = true;
+    this.hold = false;
     this.gate = { index: taker, open: false };
     this.throwTaker = throwIn ? taker : -1;
+    this.aimTaker = -1;
     const takerTeam = taker < STARTERS ? 0 : 1;
     const b = m.world.ball;
     let given = false;
+    let keeperGiven = false;
     for (let h = 0; h < this.seats.length; h++) {
       const seat = this.seats[h] as HumanSeat;
       if (seat.team === takerTeam && !given && taker % STARTERS !== 0 && !this.heldByOther(h, taker)) {
         this.setControl(m, h, taker, 'restart');
         given = true;
+        continue;
+      }
+      // a penalty: the first person on the defending side keeps his goal (his tilt is the dive)
+      if (defendingKeeper >= 0 && seat.team !== takerTeam && !keeperGiven && !this.heldByOther(h, defendingKeeper)) {
+        this.setControl(m, h, defendingKeeper, 'restart');
+        keeperGiven = true;
         continue;
       }
       let best = -1;
@@ -233,6 +247,7 @@ export class HumanControl {
         const i = seat.team * STARTERS + slot;
         if (i === taker || this.heldByOther(h, i)) continue;
         const p = m.world.players[i] as Player;
+        if (!p.active) continue;
         const d = Math.hypot(p.x - b.x, p.y - b.y);
         if (d < bestD) {
           bestD = d;
@@ -248,6 +263,7 @@ export class HumanControl {
     this.locked = false;
     this.gate = null;
     this.throwTaker = -1;
+    this.aimTaker = -1;
   }
 
   private setControl(m: Match, h: number, to: number, reason: SwitchReason): void {
@@ -278,7 +294,7 @@ export class HumanControl {
     for (let i = 0; i < this.merged.length; i++) this.merged[i] = inputs[i] ?? null;
     for (let h = 0; h < this.seats.length; h++) {
       const hin = humanInputs[h] ?? NO_INPUT;
-      if (this.locked) this.holdControl(m, h, hin);
+      if (this.locked || this.hold) this.holdControl(m, h, hin);
       else this.updateControl(m, h, hin);
       this.updatePreview(m, h, hin);
       this.merged[this.ctrl[h] as number] = this.build(m, h, hin);
@@ -498,6 +514,7 @@ export class HumanControl {
     // a kick button let go on this step, with the ball his to kick: the assist chooses its direction and power
     for (const kind of KICKS) {
       if (!this.assist || !p.prev[kind] || out[kind] || !w.canKick(idx, kind)) continue;
+      if (kind === 'shoot' && idx === this.aimTaker) continue; // an aimed set-piece shot goes to the aim mark, not where the assist would put it
       const thrown = idx === this.throwTaker;
       // the target the preview showed (when he holds the ball), so what was shown is what the ball goes to
       const shown = w.ball.owner === idx && kind !== 'shoot' ? (this.previews[h] as PassPreview)[thrown ? 'pass' : (kind as (typeof PREVIEW_KINDS)[number])] : undefined;

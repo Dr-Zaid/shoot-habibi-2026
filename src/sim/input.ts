@@ -1,12 +1,16 @@
 import { BTN } from '../net/protocol';
-import type { PadState } from '../net/protocol';
+import type { PadAim, PadState } from '../net/protocol';
 import type { SimInput } from './world';
 
-/** Turns a state packet into what the simulation reads. Pure. */
-export function inputFromPad(s: PadState): SimInput {
+/**
+ * Turns a state packet into what the simulation reads. Pure. `aim` is the phone's newest aiming packet (Milestone 4, step 3), when it
+ * sent one: its tilt becomes `SimInput.aim`, which a match reads for a penalty or a free kick being aimed and for a goalkeeper's dive.
+ * Left out (a keyboard, an old phone, no motion): the input has no `aim` and the stick aims instead.
+ */
+export function inputFromPad(s: PadState, aim?: PadAim | null): SimInput {
   const tilt = s.tilt;
   const buttonSprint = (s.buttons & BTN.sprint) !== 0;
-  return {
+  const base: SimInput = {
     x: s.stickX / 127,
     y: s.stickY / 127,
     pass: (s.buttons & BTN.pass) !== 0,
@@ -16,4 +20,7 @@ export function inputFromPad(s: PadState): SimInput {
     sprint: buttonSprint ? 1 : tilt > 0 ? tilt / 127 : 0,
     close: tilt < 0 ? -tilt / 127 : 0,
   };
+  const a = aim === undefined ? s.aim : aim;
+  if (a) base.aim = { x: a.lateral, y: a.pitch, twist: a.twist };
+  return base;
 }

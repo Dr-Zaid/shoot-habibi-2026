@@ -32,6 +32,8 @@ export interface Sample {
   /** How far the team's deepest and most advanced outfield players are from the ball along the pitch, in the team's attacking direction (m). */
   deepestFromBall: number;
   frontFromBall: number;
+  /** The match step the sample was taken at (Milestone 4, step 5: to tell what was measured before and after a sending-off). */
+  step: number;
 }
 
 export interface RunResult {
@@ -112,7 +114,7 @@ export function runScripted(o: RunOptions): RunResult {
       let bestD = kind === 'far' ? -Infinity : Infinity;
       for (let i = 0; i < w.players.length; i++) {
         const p = w.players[i]!;
-        if (p.team === owner.team) continue;
+        if (p.team === owner.team || !p.active) continue; // (a man sent off is parked far off the pitch: he is nobody's opponent)
         if (i % 11 === 0) continue; // not the keeper
         const d = Math.hypot(p.x - owner.x, p.y - owner.y);
         if (kind === 'interception' && d < 10) continue;
@@ -126,7 +128,7 @@ export function runScripted(o: RunOptions): RunResult {
         let near = Infinity;
         for (let i = 0; i < w.players.length; i++) {
           const q = w.players[i]!;
-          if (q.team !== p.team) near = Math.min(near, Math.hypot(q.x - p.x, q.y - p.y));
+          if (q.team !== p.team && q.active) near = Math.min(near, Math.hypot(q.x - p.x, q.y - p.y));
         }
         const t: Turnover = { step: n, carrier: best, nearestAtReceive: near, secondsToContact: Infinity, kind, pressers: -1, covers: -1 };
         turnovers.push(t);
@@ -145,6 +147,7 @@ export function runScripted(o: RunOptions): RunResult {
         let vmax = -Infinity;
         for (let s = 1; s < 11; s++) {
           const p = w.players[team * 11 + s]!;
+          if (!p.active) continue; // a man sent off is not part of the shape (Milestone 4, step 5)
           const u = p.x * m.attackDir[team];
           umin = Math.min(umin, u);
           umax = Math.max(umax, u);
@@ -152,7 +155,7 @@ export function runScripted(o: RunOptions): RunResult {
           vmax = Math.max(vmax, p.y);
         }
         const bu = w.ball.x * m.attackDir[team];
-        samples.push({ team, attack: holder === team, length: umax - umin, width: vmax - vmin, deepestFromBall: umin - bu, frontFromBall: umax - bu });
+        samples.push({ team, attack: holder === team, length: umax - umin, width: vmax - vmin, deepestFromBall: umin - bu, frontFromBall: umax - bu, step: n });
       }
     }
     o.each?.(m, n);

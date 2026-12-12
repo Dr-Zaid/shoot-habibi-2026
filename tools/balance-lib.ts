@@ -58,6 +58,9 @@ export interface BalanceReport {
   longestLoose: number;
   /** Fouls the referee called (Milestone 4, step 1), the cards shown (a second yellow counts as a red), the slides started, and the fair challenges. */
   fouls: number;
+  /** Offsides called (Milestone 4, step 4; refEvents of kind 'offside', not counted as fouls) and offside judgements made (a teammate played the ball with a man in an offside position). */
+  offsides: number;
+  offsideChecks: number;
   /** Yellow cards shown (a first caution), second yellows (shown as a red), straight reds, and what advantage came of the fouls. */
   yellows: number;
   secondYellows: number;
@@ -65,6 +68,12 @@ export interface BalanceReport {
   advPlayed: number;
   advKept: number;
   advCalledBack: number;
+  /** Men sent off (a straight red or a second yellow), and the changes made (Milestone 4, steps 5 and 6). */
+  sentOff: number;
+  subs: number;
+  /** Added time of each half in whole match minutes as shown ("+N"), and the match seconds the stoppages cost (the Law 7 tally the minutes come from); 0 when added time is off. */
+  addedMinutes: [number, number];
+  addedSeconds: [number, number];
   slides: number;
   clean: number;
   /** Restarts set up (Milestone 4, step 2) by kind, and how they ended: taken, late (the countdown ran out), abandoned (play went on from the spot); and how many came from a keeper's 8-second hold or a disallowed goal. */
@@ -72,6 +81,12 @@ export interface BalanceReport {
   goalKicks: number;
   corners: number;
   droppedBalls: number;
+  /** Free kicks and penalties (Milestone 4, step 3), the free kicks with a wall and the quick ones, and the penalties that scored (the ball in the net within 5 s of the kick). */
+  freeKicks: number;
+  penalties: number;
+  freeKickWalls: number;
+  freeKickQuick: number;
+  penaltyGoals: number;
   lateRestarts: number;
   abandoned: number;
   keeperHoldCorners: number;
@@ -130,18 +145,29 @@ export function playBalanced(seed: number, opts: Partial<MatchOptions> = {}): Ba
     longestStuck: 0,
     longestLoose: 0,
     fouls: 0,
+    offsides: 0,
+    offsideChecks: 0,
     yellows: 0,
     secondYellows: 0,
     reds: 0,
     advPlayed: 0,
     advKept: 0,
     advCalledBack: 0,
+    sentOff: 0,
+    subs: 0,
+    addedMinutes: [0, 0],
+    addedSeconds: [0, 0],
     slides: 0,
     clean: 0,
     throwIns: 0,
     goalKicks: 0,
     corners: 0,
     droppedBalls: 0,
+    freeKicks: 0,
+    penalties: 0,
+    freeKickWalls: 0,
+    freeKickQuick: 0,
+    penaltyGoals: 0,
     lateRestarts: 0,
     abandoned: 0,
     keeperHoldCorners: 0,
@@ -181,6 +207,7 @@ export function playBalanced(seed: number, opts: Partial<MatchOptions> = {}): Ba
     while (!m.finished) {
       m.step();
       const step = m.steps;
+      if (m.inAddedTime) r.addedMinutes[m.half - 1] = m.addedMinutes;
       w.players.forEach((p, i) => {
         if (p.slide.active && !sliding[i]) r.slides++;
         sliding[i] = p.slide.active;
@@ -234,6 +261,8 @@ export function playBalanced(seed: number, opts: Partial<MatchOptions> = {}): Ba
       if (ev.goal >= 0) {
         r.goals++;
         endSpell(step);
+        const lastSp = m.setPieceLog[m.setPieceLog.length - 1];
+        if (lastSp && lastSp.kind === 'penalty' && lastSp.takenStep >= 0 && step - lastSp.takenStep < 5 * SPS) r.penaltyGoals++;
       }
       if (ev.restart) endSpell(step);
 
@@ -265,6 +294,7 @@ export function playBalanced(seed: number, opts: Partial<MatchOptions> = {}): Ba
           let vmax = -Infinity;
           for (let s = 1; s < 11; s++) {
             const p = w.players[team * 11 + s]!;
+            if (!p.active) continue; // a man sent off is not part of the shape
             const u = p.x * (m.attackDir[team] as number);
             umin = Math.min(umin, u);
             umax = Math.max(umax, u);
@@ -284,8 +314,13 @@ export function playBalanced(seed: number, opts: Partial<MatchOptions> = {}): Ba
       }
     }
     endSpell(m.steps);
-    r.fouls = m.refEvents.length;
+    r.fouls = m.foulCount;
+    r.offsides = m.offsideCount;
+    r.offsideChecks = m.offsideWatch.judgements;
     r.clean = m.cleanChallenges;
+    r.sentOff = m.squads.dismissals.length;
+    r.subs = m.squads.book.made.length;
+    r.addedSeconds = [m.squads.added.lost[0], m.squads.added.lost[1]];
     for (const e of m.refEvents) {
       if (e.card === 'yellow') r.yellows++;
       else if (e.card === 'red') {
@@ -300,6 +335,11 @@ export function playBalanced(seed: number, opts: Partial<MatchOptions> = {}): Ba
       if (sp.kind === 'throwIn') r.throwIns++;
       else if (sp.kind === 'goalKick') r.goalKicks++;
       else if (sp.kind === 'corner') r.corners++;
+      else if (sp.kind === 'freeKick') {
+        r.freeKicks++;
+        if (sp.wall.length > 0) r.freeKickWalls++;
+        if (sp.quick) r.freeKickQuick++;
+      } else if (sp.kind === 'penalty') r.penalties++;
       else r.droppedBalls++;
       if (sp.outcome === 'late') r.lateRestarts++;
       if (sp.outcome === 'abandoned') r.abandoned++;

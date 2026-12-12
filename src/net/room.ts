@@ -3,7 +3,7 @@
  * no PeerJS, no browser APIs, so it is tested with fake links in Node.
  */
 import { DelayEstimator, MAX_CONTROLLERS, RateCounter, SeqTracker } from './protocol';
-import type { PadMessage, PadState, Possession } from './protocol';
+import type { PadAim, PadMessage, PadState, Possession } from './protocol';
 import type { CandidateType, ChannelKind, ControllerLink } from './transport';
 
 export const PING_INTERVAL_MS = 1000;
@@ -41,6 +41,9 @@ interface Slot {
   link: ControllerLink | null;
   state: PadState | null;
   lastStateAt: number;
+  /** The newest aiming packet (Milestone 4, step 3) and when it came; null until the phone sends one (an old phone never does). */
+  aim: PadAim | null;
+  lastAimAt: number;
   calibrated: boolean;
   tracker: SeqTracker;
   delay: DelayEstimator;
@@ -77,6 +80,8 @@ export class Room {
         link: null,
         state: null,
         lastStateAt: 0,
+        aim: null,
+        lastAimAt: 0,
         calibrated: false,
         tracker: new SeqTracker(),
         delay: new DelayEstimator(5),
@@ -146,6 +151,7 @@ export class Room {
       if (old && old !== link) {
         old.onClose = () => {};
         old.onState = () => {};
+        old.onAim = undefined;
         old.onMessage = () => {};
         old.close();
       }
@@ -163,6 +169,8 @@ export class Room {
     slot.link = link;
     slot.state = null;
     slot.lastStateAt = 0;
+    slot.aim = null;
+    slot.lastAimAt = 0;
     slot.calibrated = reconnect ? slot.calibrated : false;
     slot.tracker.reset();
     slot.delay.reset();
@@ -176,6 +184,11 @@ export class Room {
       slot.state = s;
       slot.lastStateAt = this.now();
       slot.rate.tick();
+    };
+    link.onAim = (a) => {
+      if (slot.link !== link) return;
+      slot.aim = a;
+      slot.lastAimAt = this.now();
     };
     link.sendControl({ t: 'welcome', player: idx, reconnect });
     this.events.onJoin(idx, reconnect);
@@ -194,6 +207,7 @@ export class Room {
     if (!slot || !slot.link) return;
     slot.link = null;
     slot.state = null;
+    slot.aim = null;
     slot.droppedAt = this.now();
     slot.possession = null;
     this.events.onDrop(idx);
@@ -281,7 +295,20 @@ export class Room {
     const slot = this.slots[player];
     if (!slot || !slot.link || !slot.state) return null;
     if (this.now() - slot.lastStateAt > STALE_INPUT_MS) return null;
+    // a fresh aiming packet rides along (the host hands the state to `inputFromPad`, which reads it)
+    if (slot.aim && this.now() - slot.lastAimAt <= STALE_INPUT_MS) return { ...slot.state, aim: slot.aim };
     return slot.state;
+  }
+
+  /**
+   * The newest aiming packet for a player (the phone's tilt for penalties, free kicks and the goalkeeper's dive), or null when the phone
+   * is gone, silent, or an older one that never sends it. For `inputFromPad`.
+   */
+  getAim(player: number): PadAim | null {
+    const slot = this.slots[player];
+    if (!slot || !slot.link || !slot.aim) return null;
+    if (this.now() - slot.lastAimAt > STALE_INPUT_MS) return null;
+    return slot.aim;
   }
 
   isConnected(player: number): boolean {

@@ -15,8 +15,10 @@
 import { STARTERS } from '../../data/team';
 import { SIM } from '../config';
 import { FORMATIONS } from '../formations';
+import { FK, goalGeometry, planWall, pushFromPoints, wallSize } from '../rules/freekick';
 import { RESTART, inPenaltyArea, type RestartKind, type SetPiece } from '../rules/restarts';
 import type { Player, SimInput } from '../world';
+import { chooseKicker } from './freekick';
 import { keeperSpot } from './keeper';
 import { setMove } from './steer';
 import type { AiMatch } from './team';
@@ -42,6 +44,7 @@ const MATE_CLEAR = 3;
 export function chooseTaker(m: AiMatch, kind: RestartKind, team: 0 | 1, x: number, y: number, avoid: (i: number) => boolean = () => false): number {
   const base = team * STARTERS;
   if (kind === 'goalKick') return base;
+  if (kind === 'freeKick' || kind === 'penalty') return chooseKicker(m, kind, team, x, y, avoid);
   let best = -1;
   let bestD = Infinity;
   for (let slot = 1; slot < STARTERS; slot++) {
@@ -59,13 +62,12 @@ export function chooseTaker(m: AiMatch, kind: RestartKind, team: 0 | 1, x: numbe
 }
 
 /** Where slot `slot` of a team in `formation` stands for a block built round a ball at (ballU, ballV) in the team's own terms (the shape of `TeamBrain.plan`, without the smoothing). */
-function shapeSpot(formation: keyof typeof FORMATIONS, slot: number, dir: number, ballU: number, ballV: number, attack: boolean): Pt {
+function shapeSpot(s: { depth: number; wide: number }, dir: number, ballU: number, ballV: number, attack: boolean): Pt {
   const T = AI.shape;
   const len = attack ? T.lengthIn : T.lengthOut;
   const half = (attack ? T.widthIn : T.widthOut) / 2;
   const b = clamp(attack ? ballU - T.attackBallShare * len : T.defendFollow * ballU + T.defendFrontAhead - len, T.backLimit, T.frontLimit - len);
   const shift = clamp(T.sideShift * ballV, -T.sideShiftMax, T.sideShiftMax);
-  const s = FORMATIONS[formation].play[slot] as { depth: number; wide: number };
   const vLimit = W / 2 - T.sideInset;
   const u = b + s.depth * len;
   const v = clamp(s.wide * half + shift, -vLimit, vLimit);
@@ -117,6 +119,69 @@ function takeNearest(pool: number[], players: readonly Player[], at: Pt): number
 }
 
 /**
+ * A free kick (Milestone 4, step 3): a direct kick near enough to goal (and not taken quickly) gets a wall of the defending side's
+ * nearest men, set across the way to the near post 9.15 m from the ball, with the keeper covering the open side; the attackers'
+ * places keep 1 m from it (the legality pass below). Without a wall the opponents simply keep their distance. Fills `sp.wall` and `sp.keeper`.
+ */
+function planFreeKickRoles(m: AiMatch, sp: SetPiece, targets: Array<Pt | null>, foes: number[]): void {
+  const attackSide = m.attackDir[sp.team] as -1 | 1;
+  const opp = 1 - sp.team;
+  const g = goalGeometry(sp.x, sp.y, attackSide);
+  sp.wall = [];
+  sp.keeper = -1;
+  const kIdx = opp * STARTERS;
+  if (!(sp.direct && !sp.quick && g.dist <= FK.wallRange)) {
+    // no wall: a keeper the ball is within 9.15 m of stands on his line, where the law lets him
+    const kt = targets[kIdx] as Pt;
+    if (Math.hypot(kt.x - sp.x, kt.y - sp.y) < RESTART.freeKickDistance + RESTART.margin) {
+      targets[kIdx] = { x: attackSide * (L / 2 - RESTART.keeperLineSlack * 0.5), y: clamp(sp.y * 0.3, -SIM.goal.width / 2 + 0.8, SIM.goal.width / 2 - 0.8) };
+      sp.keeper = kIdx;
+    }
+    return;
+  }
+  const plan = planWall(sp.x, sp.y, attackSide, wallSize(g.dist, g.angle));
+  const pool = foes.slice();
+  for (const pt of plan.pts) {
+    const j = takeNearest(pool, m.world.players, pt);
+    if (j < 0) break;
+    targets[j] = pt;
+    sp.wall.push(j);
+  }
+  targets[kIdx] = plan.keeper;
+  sp.keeper = kIdx;
+}
+
+/**
+ * A penalty (Law 14): the defending keeper on his line, the others outside the area and the arc and behind the mark: two of each side
+ * on the arc's edge for the rebound, everybody else well back, in a staggered line.
+ */
+function planPenaltyRoles(m: AiMatch, sp: SetPiece, targets: Array<Pt | null>, mates: number[], foes: number[]): void {
+  const side = sp.side as -1 | 1;
+  const goalX = side * (L / 2);
+  const depthX = (d: number) => goalX - side * d;
+  const kIdx = (1 - sp.team) * STARTERS;
+  sp.keeper = kIdx;
+  targets[kIdx] = { x: goalX - side * 0.3, y: 0 };
+  const w = m.world;
+  const spread = (pool: number[], edge: readonly Pt[]) => {
+    for (const r of edge) {
+      const i = takeNearest(pool, w.players, r);
+      if (i < 0) break;
+      targets[i] = r;
+    }
+    let k = 0;
+    for (const i of pool) {
+      const t = targets[i] as Pt;
+      targets[i] = { x: depthX(FK.penaltyOthersDepth + (k % 3) * 1.4), y: clamp(t.y, -W / 2 + 2, W / 2 - 2) };
+      k++;
+    }
+  };
+  const edge = (y: number): Pt => ({ x: depthX(FK.penaltyArcDepth), y });
+  spread(mates.slice(), [edge(FK.penaltyArcWidth), edge(-FK.penaltyArcWidth)]);
+  spread(foes.slice(), [edge(12.5), edge(-12.5)]);
+}
+
+/**
  * Fills `sp.targets` for every player of the set-up: the taker, the teammates' places and the opponents' places, all legal. The
  * taker has already been chosen (`sp.taker`). Deterministic: no random numbers.
  */
@@ -127,8 +192,10 @@ export function planSetPiece(m: AiMatch, sp: SetPiece): void {
   const opp = (1 - team) as 0 | 1;
   const dirT = m.attackDir[team] as number;
   const dirO = m.attackDir[opp] as number;
-  const fT = m.teams[team].formation;
-  const fO = m.teams[opp].formation;
+  // the places in the shape of each side: its formation's own, or (after a sending-off) the shape for the men it has left
+  m.brains?.teams[team].sync(w);
+  m.brains?.teams[opp].sync(w);
+  const spotsOf = (t: 0 | 1, slot: number) => m.brains?.teams[t].spots[slot] ?? (FORMATIONS[m.teams[t].formation].play[slot] as { depth: number; wide: number });
   const targets: Array<Pt | null> = new Array<Pt | null>(2 * STARTERS).fill(null);
   const baseOf = (t: number) => t * STARTERS;
 
@@ -142,9 +209,9 @@ export function planSetPiece(m: AiMatch, sp: SetPiece): void {
   const bvT = spot.y * dirT;
   const bvO = spot.y * dirO;
   for (let s = 1; s < STARTERS; s++) {
-    // the side taking the restart is in its attacking phase, the other defends
-    targets[baseOf(team) + s] = shapeSpot(fT, s, dirT, ballUT, bvT, true);
-    targets[baseOf(opp) + s] = shapeSpot(fO, s, dirO, ballUO, bvO, false);
+    // the side taking the restart is in its attacking phase, the other defends (a man who is off the pitch has no place)
+    if ((w.players[baseOf(team) + s] as Player).active) targets[baseOf(team) + s] = shapeSpot(spotsOf(team, s), dirT, ballUT, bvT, true);
+    if ((w.players[baseOf(opp) + s] as Player).active) targets[baseOf(opp) + s] = shapeSpot(spotsOf(opp, s), dirO, ballUO, bvO, false);
   }
   // keepers: where the keeper's brain would put them for this ball
   const keeperTarget = (t: 0 | 1): Pt => {
@@ -157,8 +224,8 @@ export function planSetPiece(m: AiMatch, sp: SetPiece): void {
   const mates: number[] = [];
   const foes: number[] = [];
   for (let s = 1; s < STARTERS; s++) {
-    if (baseOf(team) + s !== sp.taker) mates.push(baseOf(team) + s);
-    foes.push(baseOf(opp) + s);
+    if (baseOf(team) + s !== sp.taker && (w.players[baseOf(team) + s] as Player).active) mates.push(baseOf(team) + s);
+    if ((w.players[baseOf(opp) + s] as Player).active) foes.push(baseOf(opp) + s);
   }
 
   // ---- the roles
@@ -217,6 +284,10 @@ export function planSetPiece(m: AiMatch, sp: SetPiece): void {
       const l = Math.hypot(toGoalX, toGoalY) || 1;
       targets[j] = { x: r.x + (toGoalX / l) * 1.2, y: r.y + (toGoalY / l) * 1.2 };
     }
+  } else if (sp.kind === 'freeKick') {
+    planFreeKickRoles(m, sp, targets, foes);
+  } else if (sp.kind === 'penalty') {
+    planPenaltyRoles(m, sp, targets, mates, foes);
   } else if (sp.kind === 'droppedBall') {
     // nothing special: the shape
   }
@@ -244,6 +315,19 @@ export function planSetPiece(m: AiMatch, sp: SetPiece): void {
     let t = targets[i];
     if (!t || i === sp.taker) continue;
     const isMate = i < STARTERS === (team === 0);
+    if (sp.kind === 'penalty') continue; // every place was made legal when it was planned
+    if (sp.kind === 'freeKick') {
+      if (sp.wall.includes(i) || i === sp.keeper) continue;
+      if (isMate) {
+        t = pushFrom(t, spot.x, spot.y, MATE_CLEAR);
+        if (sp.wall.length >= 3) t = pushFromPoints(t, sp.wall.map((j) => targets[j] as Pt), FK.attackerClear);
+      } else {
+        t = pushFrom(t, spot.x, spot.y, RESTART.freeKickDistance + RESTART.margin);
+        if (i % STARTERS !== 0 && sp.side !== 0) t = pushOutOfArea(t, sp.side);
+      }
+      targets[i] = t;
+      continue;
+    }
     if (sp.kind === 'throwIn') t = isMate ? pushFrom(t, spot.x, spot.y, MATE_CLEAR) : pushFrom(t, spot.x, spot.y, RESTART.throwInDistance + RESTART.margin);
     else if (sp.kind === 'corner') t = isMate ? pushFrom(t, spot.x, spot.y, MATE_CLEAR) : pushFrom(t, spot.x, spot.y, RESTART.cornerDistance + RESTART.margin);
     else if (sp.kind === 'droppedBall') t = pushFrom(t, spot.x, spot.y, RESTART.droppedDistance + RESTART.margin);

@@ -2,7 +2,7 @@
  * The phone page: connect, calibrate, stick, buttons, tilt, sounds, settings.
  */
 import { isValidRoomCode, normaliseRoomCode } from '../net/protocol';
-import type { HostMessage, PadState, Possession } from '../net/protocol';
+import type { HostMessage, PadAim, PadState, Possession } from '../net/protocol';
 import { PeerPadTransport } from '../net/transport';
 import type { PadLink } from '../net/transport';
 import { TiltProcessor, landscapeSideFromAngle } from '../input/tilt';
@@ -82,11 +82,12 @@ let calibrated = false;
 let inPlay = false;
 let reconnecting = false;
 let seq = 0;
+let aimSeq = 0;
 let possession: Possession = 'attack';
 const labels = new ButtonLabels();
 let tiltValue = 0;
 let rawTilt = 0;
-let lastTiltOut = { value: 0, rawTilt: 0 };
+let lastTiltOut = { value: 0, rawTilt: 0, lateral: 0, pitch: 0, twist: 0 };
 const stick = { x: 0, y: 0 };
 let buttons = 0;
 let audioCtx: AudioContext | null = null;
@@ -155,8 +156,10 @@ function onDeviceMotion(ev: DeviceMotionEvent): void {
     return;
   }
   if (motion === 'pending' || motion === 'unsupported') setMotion('granted');
+  const rr = ev.rotationRate;
+  tilt.setRotation(rr?.beta, rr?.gamma, rr?.alpha);
   const out = tilt.update(g.x, g.y, g.z, performance.now());
-  lastTiltOut = { value: out.value, rawTilt: out.rawTilt };
+  lastTiltOut = { value: out.value, rawTilt: out.rawTilt, lateral: out.aimLateral, pitch: out.aimPitch, twist: out.aimTwist };
   if (out.feint !== 0 && settings.tiltOn && inPlay) {
     const dir = (settings.twistFlipped ? -out.feint : out.feint) as -1 | 1;
     link?.sendControl({ t: 'feint', dir });
@@ -387,11 +390,20 @@ function currentState(): PadState {
   };
 }
 
+/**
+ * The aiming packet (Milestone 4, step 3): the tilt from the neutral set at pairing, for aiming a penalty or a free kick and for a
+ * goalkeeper's dive. Sent beside every state packet while the motion is on; a phone without motion sends none (the stick aims then).
+ */
+function currentAim(): PadAim {
+  return { seq: aimSeq++ & 0xff, lateral: lastTiltOut.lateral, pitch: lastTiltOut.pitch, twist: lastTiltOut.twist, clock: Math.round(performance.now()) & 0xffff };
+}
+
 function startSending(): void {
   if (sendTimer !== undefined) return;
   sendTimer = window.setInterval(() => {
     if (!link || !link.open) return;
     link.sendState(currentState());
+    if (settings.tiltOn && motion === 'granted' && calibrated) link.sendAim?.(currentAim());
     updateTiltBar();
   }, SEND_INTERVAL_MS);
 }

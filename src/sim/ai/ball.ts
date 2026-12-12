@@ -39,6 +39,7 @@ import {
   type Body,
   type KickPlan,
 } from './kickmath';
+import { receiverOffside } from './onside';
 import { setMove } from './steer';
 import type { AiMatch, KickAct, PlayerBrain, TeamBrain } from './team';
 import { AI, DIFFICULTY, type DifficultyValues } from './tuning';
@@ -204,6 +205,8 @@ function evalPass(ctx: Ctx, mi: number, rng: Rng, loft: boolean): Action | null 
   if (!plan.feasible) return null;
   const D = plan.distance;
   if (D < B.passMin || D > (loft ? B.longMax : B.passMax)) return null;
+  // offside (Milestone 4, step 4): he does not play the ball to a teammate who would be offside when it leaves his foot
+  if (receiverOffside(ctx.m, ctx.t, mate, plan.steps * SIM.dt)) return null;
 
   const rating = ratingOf(ctx.me, 'passing');
   const rel = atRelease(ctx.me, wrapPi(Math.atan2(plan.dy, plan.dx) - ctx.me.heading), plan.steps);
@@ -511,6 +514,7 @@ export function chooseRestart(ctx: Ctx, pb: PlayerBrain, rng: Rng, kind: 'throwI
       const a = evalThrow(ctx, mi, rng);
       if (a && (!best || a.score > best.score)) best = a;
     }
+    if (!best && mates.length === 0) return chooseAction(ctx, pb, rng, false); // nobody else is left on the pitch (a team of two): no throw
     if (!best) {
       // nobody can be reached: the nearest teammate, with the strongest throw that still lands short of him or the weakest that carries
       const mate = w.players[mates[0] as number] as Player;
@@ -608,15 +612,15 @@ export function carrierDecide(t: TeamBrain, pb: PlayerBrain, index: number, m: A
     if (Number.isNaN(pb.dribbleDir)) pb.dribbleDir = Math.atan2(ctx.me.y * -0.5, (L / 2) * ctx.dir - ctx.me.x);
   }
   const sp = m.setPiece;
-  if (sp && sp.taker === index && (sp.kind === 'throwIn' || sp.kind === 'corner')) {
-    // the taker of a throw-in or a corner: he looks up, stands still, then plays his throw or his cross (no dribbling off with the ball)
+  if (sp && sp.taker === index && (sp.kind === 'throwIn' || sp.kind === 'corner' || sp.kind === 'freeKick')) {
+    // the taker of a throw-in, a corner or a free kick he does not shoot: he looks up, stands still, then plays his throw or his cross or pass (no dribbling off with the ball)
     if (m.steps < pb.heldSince + Math.round(Math.min(ctx.diff.thinkSeconds, B.restartThink) / SIM.dt)) {
       pb.speedCmd = 0;
       pb.tx = ctx.me.x;
       pb.ty = ctx.me.y;
       return;
     }
-    startAction(ctx, pb, chooseRestart(ctx, pb, rng, sp.kind));
+    startAction(ctx, pb, chooseRestart(ctx, pb, rng, sp.kind === 'throwIn' ? 'throwIn' : 'corner'));
     return;
   }
   const a = chooseAction(ctx, pb, rng, m.steps < pb.thinkUntil);
@@ -772,7 +776,7 @@ function wantsSlide(m: AiMatch, t: TeamBrain, pb: PlayerBrain, me: Player, index
   }
   const aim = Math.atan2(ball.y + ball.vy * 0.12 - me.y, ball.x + ball.vx * 0.12 - me.x);
   if (me.speed > sc.freeTurnSpeed && Math.abs(wrapPi(aim - me.heading)) > (S.facing * Math.PI) / 180) return false;
-  let go = pb.rash;
+  let go = pb.rash && owner.speed >= S.rashCarrierSpeed && Math.abs(wrapPi(Math.atan2(me.y - owner.y, me.x - owner.x) - owner.heading)) <= (S.rashAngle * Math.PI) / 180;
   if (!go) {
     if (!pb.tackleGate) {
       pb.slideSince = -1;
