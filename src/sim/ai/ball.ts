@@ -514,6 +514,7 @@ export function chooseRestart(ctx: Ctx, pb: PlayerBrain, rng: Rng, kind: 'throwI
       const a = evalThrow(ctx, mi, rng);
       if (a && (!best || a.score > best.score)) best = a;
     }
+    if (!best && mates.length === 0) return chooseAction(ctx, pb, rng, false); // nobody else is left on the pitch (a team of two): no throw
     if (!best) {
       // nobody can be reached: the nearest teammate, with the strongest throw that still lands short of him or the weakest that carries
       const mate = w.players[mates[0] as number] as Player;
@@ -775,7 +776,7 @@ function wantsSlide(m: AiMatch, t: TeamBrain, pb: PlayerBrain, me: Player, index
   }
   const aim = Math.atan2(ball.y + ball.vy * 0.12 - me.y, ball.x + ball.vx * 0.12 - me.x);
   if (me.speed > sc.freeTurnSpeed && Math.abs(wrapPi(aim - me.heading)) > (S.facing * Math.PI) / 180) return false;
-  let go = pb.rash;
+  let go = pb.rash && owner.speed >= S.rashCarrierSpeed && Math.abs(wrapPi(Math.atan2(me.y - owner.y, me.x - owner.x) - owner.heading)) <= (S.rashAngle * Math.PI) / 180;
   if (!go) {
     if (!pb.tackleGate) {
       pb.slideSince = -1;

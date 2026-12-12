@@ -62,13 +62,12 @@ export function chooseTaker(m: AiMatch, kind: RestartKind, team: 0 | 1, x: numbe
 }
 
 /** Where slot `slot` of a team in `formation` stands for a block built round a ball at (ballU, ballV) in the team's own terms (the shape of `TeamBrain.plan`, without the smoothing). */
-function shapeSpot(formation: keyof typeof FORMATIONS, slot: number, dir: number, ballU: number, ballV: number, attack: boolean): Pt {
+function shapeSpot(s: { depth: number; wide: number }, dir: number, ballU: number, ballV: number, attack: boolean): Pt {
   const T = AI.shape;
   const len = attack ? T.lengthIn : T.lengthOut;
   const half = (attack ? T.widthIn : T.widthOut) / 2;
   const b = clamp(attack ? ballU - T.attackBallShare * len : T.defendFollow * ballU + T.defendFrontAhead - len, T.backLimit, T.frontLimit - len);
   const shift = clamp(T.sideShift * ballV, -T.sideShiftMax, T.sideShiftMax);
-  const s = FORMATIONS[formation].play[slot] as { depth: number; wide: number };
   const vLimit = W / 2 - T.sideInset;
   const u = b + s.depth * len;
   const v = clamp(s.wide * half + shift, -vLimit, vLimit);
@@ -193,8 +192,10 @@ export function planSetPiece(m: AiMatch, sp: SetPiece): void {
   const opp = (1 - team) as 0 | 1;
   const dirT = m.attackDir[team] as number;
   const dirO = m.attackDir[opp] as number;
-  const fT = m.teams[team].formation;
-  const fO = m.teams[opp].formation;
+  // the places in the shape of each side: its formation's own, or (after a sending-off) the shape for the men it has left
+  m.brains?.teams[team].sync(w);
+  m.brains?.teams[opp].sync(w);
+  const spotsOf = (t: 0 | 1, slot: number) => m.brains?.teams[t].spots[slot] ?? (FORMATIONS[m.teams[t].formation].play[slot] as { depth: number; wide: number });
   const targets: Array<Pt | null> = new Array<Pt | null>(2 * STARTERS).fill(null);
   const baseOf = (t: number) => t * STARTERS;
 
@@ -208,9 +209,9 @@ export function planSetPiece(m: AiMatch, sp: SetPiece): void {
   const bvT = spot.y * dirT;
   const bvO = spot.y * dirO;
   for (let s = 1; s < STARTERS; s++) {
-    // the side taking the restart is in its attacking phase, the other defends
-    targets[baseOf(team) + s] = shapeSpot(fT, s, dirT, ballUT, bvT, true);
-    targets[baseOf(opp) + s] = shapeSpot(fO, s, dirO, ballUO, bvO, false);
+    // the side taking the restart is in its attacking phase, the other defends (a man who is off the pitch has no place)
+    if ((w.players[baseOf(team) + s] as Player).active) targets[baseOf(team) + s] = shapeSpot(spotsOf(team, s), dirT, ballUT, bvT, true);
+    if ((w.players[baseOf(opp) + s] as Player).active) targets[baseOf(opp) + s] = shapeSpot(spotsOf(opp, s), dirO, ballUO, bvO, false);
   }
   // keepers: where the keeper's brain would put them for this ball
   const keeperTarget = (t: 0 | 1): Pt => {
@@ -223,8 +224,8 @@ export function planSetPiece(m: AiMatch, sp: SetPiece): void {
   const mates: number[] = [];
   const foes: number[] = [];
   for (let s = 1; s < STARTERS; s++) {
-    if (baseOf(team) + s !== sp.taker) mates.push(baseOf(team) + s);
-    foes.push(baseOf(opp) + s);
+    if (baseOf(team) + s !== sp.taker && (w.players[baseOf(team) + s] as Player).active) mates.push(baseOf(team) + s);
+    if ((w.players[baseOf(opp) + s] as Player).active) foes.push(baseOf(opp) + s);
   }
 
   // ---- the roles

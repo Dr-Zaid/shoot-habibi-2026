@@ -19,6 +19,7 @@ import { ModeTracker, type Holder } from '../sim/mode';
 import type { SimInput } from '../sim/world';
 import { NO_INPUT, World } from '../sim/world';
 import { MatchHud } from './hud';
+import { PadNav, PauseMenu, type PauseKey } from './pause';
 
 const $ = <T extends HTMLElement>(id: string): T => {
   const el = document.getElementById(id);
@@ -60,6 +61,10 @@ let manual = false;
 /** The match is held (half-time) until this time (ms). */
 let holdUntil = 0;
 let paused = false;
+/** The pause menu (Milestone 4, step 6): substitutions. Open while a person has paused a match; the human who paused it (0 or 1) drives it. */
+let pauseMenu: PauseMenu | null = null;
+let pauseHuman = 0;
+const padNav = [new PadNav(), new PadNav()];
 let lobbyHidden = false;
 let roomCode = '';
 let pad = '';
@@ -80,6 +85,7 @@ const room = new Room(
       dropped[player] = false;
       if (reconnect && paused) {
         paused = false;
+        pauseMenu?.close();
         room.broadcastPause(false);
         hud.say('', 0, performance.now());
       }
@@ -104,14 +110,33 @@ const room = new Room(
         if (idx >= 0) world.feint(idx, dir);
       } else world.feint(player, dir);
     },
-    onPause: () => {
-      paused = !paused;
-      room.broadcastPause(paused);
-    },
+    onPause: (player) => setPaused(!paused, player),
     onCalibrated: () => renderPills(),
   },
   () => performance.now(),
 );
+
+/**
+ * Pauses or resumes the match (the phone's Pause button, or Escape on the computer). A person's pause during a match also opens the pause
+ * menu for his team: substitutions, queued for the next stoppage. A pause the page makes by itself (a phone dropped) shows no menu.
+ */
+function setPaused(on: boolean, human = 0): void {
+  paused = on;
+  room.broadcastPause(paused);
+  if (!on) {
+    pauseMenu?.close();
+    padNav[0]?.reset();
+    padNav[1]?.reset();
+    return;
+  }
+  if (mode === 'match' && started && match && !match.finished && pauseMenu) {
+    pauseHuman = Math.min(human, Math.max(0, (match.control?.seats.length ?? 1) - 1));
+    const seat = match.control?.seats[pauseHuman];
+    pauseMenu.open(seat ? (seat.team as 0 | 1) : 0);
+    const st = room.isConnected(pauseHuman) ? room.getInput(pauseHuman) : null;
+    padNav[pauseHuman]?.reset(st ? st.buttons : 0);
+  }
+}
 
 // ------------------------------------------------------------------ lobby
 
@@ -198,6 +223,8 @@ function rebuildMatch(seedOverride?: number): void {
     seed,
     halfMinutes,
     difficulty,
+    addedTime: true,
+    computerSubs: true,
     humans: seatsNow(),
     ...(urlKickoff !== null ? { kickoffTeam: urlKickoff } : {}),
   });
@@ -207,7 +234,9 @@ function rebuildMatch(seedOverride?: number): void {
   fullTimeAt = 0;
   prevKick[0] = prevKick[1] = false;
   refSeen = 0;
+  subsSeen = 0;
   refKeys.length = 0;
+  pauseMenu?.close();
   hud.hideResult();
   hud.say('', 0, 0);
   stage?.afterStep(world, true); // the 22 bodies stand at the kick-off before the first step
@@ -227,6 +256,7 @@ function setMode(next: Mode): void {
   url.searchParams.set('mode', mode);
   history.replaceState(null, '', url);
   paused = false;
+  pauseMenu?.close();
   acc = 0;
   if (mode === 'match') {
     stage?.setPlayers(matchLooks(HOME_TEST, AWAY_TEST));
@@ -264,11 +294,12 @@ function playAgain(): void {
 /** The referee's calls already shown: how many fouls, and each one's last (card, advantage) so a change is shown once. */
 let refSeen = 0;
 const refKeys: string[] = [];
+/** The substitutions already shown in the caption. */
+let subsSeen = 0;
 
 /** A shirt number for the caption: the player's place in his team's list. */
 function shirtNumber(m: Match, index: number): number | undefined {
-  const team = TEAMS[m.teamOf(index)];
-  return team.players[index % 11]?.number;
+  return m.squads.playerOf(index)?.number ?? TEAMS[m.teamOf(index)].players[index % 11]?.number;
 }
 
 /**
@@ -303,6 +334,12 @@ function stepMatchOnce(inputs: (SimInput | null)[], feed: boolean, now: number):
   const ev = m.lastEvents;
   if (feed) stage?.afterStep(m.world, ev.restart === 'kickoff');
   refereeCaptions(m, now);
+  while (subsSeen < m.squads.book.made.length) {
+    const c = m.squads.book.made[subsSeen++]!;
+    const on = TEAMS[c.team].players[c.bench]?.number;
+    const off = TEAMS[c.team].players[c.off]?.number;
+    hud.say(`Substitution ${TEAMS[c.team].shortName}: #${on ?? '?'} on for #${off ?? '?'}`, 3000, now, { priority: 1 });
+  }
   if (ev.goal >= 0) hud.say(`Goal ${TEAMS[ev.goal === 1 ? 1 : 0].shortName}`, 3500, now);
   if (ev.halfTime) {
     hud.say('Half time. The sides change ends', 3500, now);
@@ -442,6 +479,11 @@ function frame(nowMs: number): void {
   if (mode === 'match') {
     // the keyboard or a phone's stick closes the lobby and kicks off; nothing runs before that, and not while paused or held
     const humanIn = readHumanInputs(nowMs);
+    if (paused && pauseMenu?.isOpen && room.isConnected(pauseHuman)) {
+      // the phone's stick and Pass drive the pause menu (Shoot goes back)
+      const st = room.getInput(pauseHuman);
+      if (st) for (const k of (padNav[pauseHuman] as PadNav).read(st.stickX, st.stickY, st.buttons, nowMs)) pauseMenu.key(k);
+    }
     if (started && !paused && nowMs >= holdUntil) {
       acc += frameDt;
       while (acc >= SIM.dt) {
@@ -512,6 +554,17 @@ function matchSummary() {
 
 function boot(): void {
   hud = new MatchHud();
+  pauseMenu = new PauseMenu({
+    view: (team) => (match as Match).squads.view(team),
+    request: (team, slot, bench) => {
+      const r = (match as Match).requestSubstitution(team, slot, bench);
+      return r.ok ? r : { ok: false, reason: r.reason };
+    },
+    cancel: (team, slot) => {
+      match?.squads.cancel(team, slot);
+    },
+    close: () => setPaused(false),
+  });
   hud.setTeams(HOME_TEST, AWAY_TEST);
   try {
     stage = new Stage($<HTMLCanvasElement>('scene'), mode === 'match' ? matchLooks(HOME_TEST, AWAY_TEST) : PLAYER_LOOKS);
@@ -530,6 +583,23 @@ function boot(): void {
   window.addEventListener('keydown', (e) => {
     // The plan says "D", but D is also "move right" on the keyboard controller, so the toggle is the ` key.
     if (e.code === 'Backquote' && !e.repeat) $('overlay').classList.toggle('hidden');
+    // Escape pauses the match and opens the substitutions menu (match mode, after kick-off); with the menu open the arrows, Enter and Escape drive it
+    if (e.code === 'Escape' && !e.repeat) {
+      if (pauseMenu?.isOpen) pauseMenu.key('back');
+      else if (paused) setPaused(false);
+      else if (mode === 'match' && started && match && !match.finished) setPaused(true, 0);
+      e.preventDefault();
+      return;
+    }
+    if (pauseMenu?.isOpen) {
+      const keys: Record<string, PauseKey> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'confirm', NumpadEnter: 'confirm' };
+      const k = keys[e.code];
+      if (k) {
+        if (!e.repeat || k === 'up' || k === 'down') pauseMenu.key(k);
+        e.preventDefault();
+        return;
+      }
+    }
     if ((e.code === 'Enter' || e.code === 'NumpadEnter') && !e.repeat && mode === 'match') {
       if (match?.finished) playAgain();
       else kickOff();

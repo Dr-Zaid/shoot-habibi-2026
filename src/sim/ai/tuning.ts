@@ -392,7 +392,11 @@ export const AI = {
     /** He must be running at the ball: the ball within this angle (degrees) of where he faces. */
     facing: 50,
     /** A rash defender slides in a chance per decision (while the carrier is within slide range), by difficulty. */
-    rash: { easy: 0.012, normal: 0.006, hard: 0.003, legend: 0.0015 },
+    rash: { easy: 0.024, normal: 0.012, hard: 0.006, legend: 0.003 },
+    /** A rash defender still does not go in from further round the carrier's back than this angle (degrees from the carrier's front; 180 is any angle). Most rash fouls came from behind at the slide's own speed, which is a yellow every time (Milestone 4, step 5). */
+    rashAngle: 125,
+    /** ... and only at a carrier who is moving at least this fast (m/s): a rash defender slides at a runner, not at a man standing with the ball. */
+    rashCarrierSpeed: 2,
     /** After a slide he waits this many steps before trying another (the world keeps him down for a second anyway). */
     cooldownSteps: 90,
   },

@@ -24,6 +24,8 @@ import { AdvantagePlay, cardAfterAdvantage, contextFor, judge, offersAdvantage, 
 import { FK, nearGoal, penaltyMark, restartForFoul, wallGapShort } from './rules/freekick';
 import { OffsideWatch, offsideLine, type OffsideCall } from './rules/offside';
 import { RESTART, cornerFor, goalKickFor, inPenaltyArea, restartForBallOut, shortBy, type RestartKind, type SetPiece } from './rules/restarts';
+import { Squads } from './rules/squads';
+import { ADDED } from './rules/stoppage';
 import { NO_INPUT, World, type ChallengeEvent, type PlayerSpec, type SimInput } from './world';
 
 export const PLAYERS_PER_TEAM = STARTERS;
@@ -82,15 +84,29 @@ export interface MatchOptions {
    * (`restarts: 'laws'`), off otherwise, so the older scripted tests, which move players about by hand, are not disturbed.
    */
   offside?: boolean;
+  /**
+   * Added (injury) time (Milestone 4, step 5): a half runs on for the minutes the stoppages cost (goals, fouls, cards, substitutions, slow
+   * restarts) and ends after them. Left out: off, so every match built without it ends at exactly 45:00 and 90:00 (the older tests count steps).
+   * The host page and the balance tool turn it on; the clock then stops at 45:00 and 90:00 while the added time runs, and `addedMinutes` (the
+   * "+N" of the display) says how long.
+   */
+  addedTime?: boolean;
+  /**
+   * The computer changes the players of a team nobody plays (Milestone 4, step 6): tired men from about the 55th minute, a forward for a
+   * defender when it is losing late. Left out: off (a match built without it changes nobody, as before). The host page and the balance tool turn it
+   * on. A person's own changes (`requestSubstitution`) always work.
+   */
+  computerSubs?: boolean;
 }
 
 /**
  * 'play': the ball is live. 'goal': the ball is in the net and the goal is shown, until the restart. 'foul': the referee has
  * stopped play for a foul (Milestone 4, step 1) and the restart comes in about a second and a half. 'setPiece': a throw-in, goal kick,
  * corner or dropped ball is being set up (Milestone 4, step 2): the taker walks to the ball and the others take their places; the clock
- * runs. 'fullTime': over; `step` does nothing.
+ * runs. 'stoppage': play is stopped while a man sent off or a man replaced walks off the pitch (steps 5 and 6) and the restart that
+ * was coming waits for him; the clock runs. 'fullTime': over; `step` does nothing.
  */
-export type MatchState = 'play' | 'goal' | 'foul' | 'setPiece' | 'fullTime';
+export type MatchState = 'play' | 'goal' | 'foul' | 'setPiece' | 'stoppage' | 'fullTime';
 
 /** One foul the referee called (Milestone 4, step 1): when, who, what grade, which card (after advantage), and what advantage came of it. */
 export interface RefereeEvent {
@@ -108,6 +124,8 @@ export interface RefereeEvent {
   x: number;
   y: number;
   offence: Offence;
+  /** The referee's severity score of the challenge (see `severity` in rules/referee.ts). */
+  severity: number;
   /** The card shown: 'none' while advantage is still being played. A second yellow shows as a red with `secondYellow`. */
   card: Card;
   cardReason: CardReason;
@@ -179,6 +197,12 @@ export class Match {
   readonly yellowCards: number[] = new Array<number>(2 * PLAYERS_PER_TEAM).fill(0);
   readonly redCards: boolean[] = new Array<boolean>(2 * PLAYERS_PER_TEAM).fill(false);
 
+  /** The two squads: who is on the pitch, the men sent off, the substitutions and the added time (Milestone 4, steps 5 and 6). */
+  readonly squads: Squads;
+  /** Added time and the computer's substitutions are on (see `MatchOptions`). */
+  readonly addedTime: boolean;
+  readonly computerSubs: boolean;
+
   /** 1 or 2. */
   half: 1 | 2 = 1;
   /** Steps played in this half. */
@@ -193,6 +217,10 @@ export class Match {
   readonly firstKickoffTeam: 0 | 1;
 
   private restartIn = 0;
+  /** What happens when the men walking off have gone (the restart that was waiting), while the state is 'stoppage'. */
+  private afterStoppage: (() => void) | null = null;
+  private skipDefer = false;
+  private readonly stopPlan: Array<SimInput | null | undefined> = [];
   private concedingTeam: 0 | 1 = 0;
   /** Advantage being played, if any: the clock of it, the foul it belongs to, and what the referee judged. */
   private advantage: { play: AdvantagePlay; event: RefereeEvent; decision: Decision; fouledTeam: 0 | 1; shot: boolean } | null = null;
@@ -234,9 +262,12 @@ export class Match {
     this.restarts = opts.restarts ?? (brains && this.ballPlay ? 'laws' : 'standIn');
     this.offsideOn = opts.offside ?? this.restarts === 'laws';
     this.offsideWatch = new OffsideWatch(2 * PLAYERS_PER_TEAM);
+    this.addedTime = opts.addedTime ?? false;
+    this.computerSubs = opts.computerSubs ?? false;
     for (let i = 0; i < 2 * PLAYERS_PER_TEAM; i++) {
       this.dirIn.push({ ...NO_INPUT });
       this.plan.push(null);
+      this.stopPlan.push(null);
     }
     this.halfSteps = Math.round((halfMinutes * 60) / SIM.dt);
     this.teams = [home, away];
@@ -263,6 +294,7 @@ export class Match {
         this.world.setActive(index, true);
       });
     });
+    this.squads = new Squads(this, opts.seed ?? 1);
     this.setUpKickoff(this.kickoffTeam);
     if (brains) this.brains = new Brains(this, this.rng);
   }
@@ -279,7 +311,8 @@ export class Match {
 
   /** Match seconds played: 0 to 5400, running 45 match minutes per half whatever the half's real length. */
   get matchSeconds(): number {
-    const inHalf = Math.floor((this.stepInHalf * MATCH_MINUTES_PER_HALF * 60) / this.halfSteps);
+    // (the clock stops at the end of regular time while the added time runs: 45:00 or 90:00)
+    const inHalf = Math.min(MATCH_MINUTES_PER_HALF * 60, Math.floor((this.stepInHalf * MATCH_MINUTES_PER_HALF * 60) / this.halfSteps));
     return (this.half === 2 ? MATCH_MINUTES_PER_HALF * 60 : 0) + inHalf;
   }
 
@@ -322,6 +355,13 @@ export class Match {
     ev.taken = null;
     ev.foul = false;
     if (this.state === 'fullTime') return;
+    this.squads.tick();
+
+    if (this.state === 'stoppage') {
+      this.stepStoppage();
+      this.tickClock();
+      return;
+    }
 
     if (this.state === 'setPiece') {
       this.stepSetPiece(inputs, humanInputs);
@@ -363,17 +403,91 @@ export class Match {
       }
     } else if (this.state === 'goal') {
       this.restartIn--;
-      if (this.restartIn <= 0) this.setUpKickoff(this.concedingTeam);
+      if (this.restartIn <= 0 && !this.deferForDepartures(() => this.setUpKickoff(this.concedingTeam))) this.setUpKickoff(this.concedingTeam);
     }
     this.tickClock();
+  }
+
+  // ------------------------------------------------------------------ the stoppage: men leaving the pitch (Milestone 4, steps 5 and 6)
+
+  /**
+   * Called where a restart is about to be set up (a throw-in, a free kick, the kick-off after a goal): if a man sent off or a man to be
+   * replaced has to leave first, play stays stopped (state 'stoppage') while he walks off, and `next` is run when he is gone. Returns true
+   * when it waits (the caller must do nothing more), false when nothing was in the way (the caller goes on).
+   */
+  private deferForDepartures(next: () => void): boolean {
+    if (this.skipDefer || this.state === 'fullTime') return false;
+    if (!this.squads.begin(false)) return false;
+    this.afterStoppage = next;
+    this.state = 'stoppage';
+    this.world.setDead(true);
+    return true;
+  }
+
+  private stepStoppage(): void {
+    const plan = this.stopPlan;
+    plan.fill(null);
+    this.squads.inputs(plan);
+    const walkers = this.world.walkers;
+    for (let i = 0; i < 2 * PLAYERS_PER_TEAM; i++) walkers[i] = plan[i] != null;
+    this.world.step(plan);
+    this.steps++;
+    this.squads.afterStep();
+    if (this.squads.departures.length === 0) {
+      walkers.fill(false);
+      const next = this.afterStoppage;
+      this.afterStoppage = null;
+      this.state = 'play';
+      this.world.setDead(false);
+      this.skipDefer = true;
+      try {
+        next?.();
+      } finally {
+        this.skipDefer = false;
+      }
+    }
+  }
+
+  /** The nearest the squads have to a count of what is still to walk off (for the tests and the display). */
+  get leaving(): number {
+    return this.squads.departures.length;
+  }
+
+  /** A fresh seed for a goalkeeper's own generator (a substitute or a new keeper: see `setUpKickoff`). */
+  nextKeeperSeed(): number {
+    return this.keeperSeeds.int(0x7fffffff);
+  }
+
+  /**
+   * A person asks for a substitution: the man in `slot` of `team` comes off and bench man `bench` (a team-file index from 11 to 17) comes on at
+   * the next stoppage. Up to five changes in three stoppages plus half-time; refused with the reason when the limits say no.
+   */
+  requestSubstitution(team: 0 | 1, slot: number, bench: number) {
+    return this.squads.request(team, slot, bench);
+  }
+
+  /** The added time of the half being played, in whole match minutes as the board shows them: 0 while nothing has been lost. */
+  get addedMinutes(): number {
+    return this.addedTime ? this.squads.added.minutes(this.half) : 0;
+  }
+
+  /** The regular time of this half is over and the match is playing on for the added time. */
+  get inAddedTime(): boolean {
+    return this.addedTime && this.state !== 'fullTime' && this.stepInHalf >= this.halfSteps && this.addedMinutes > 0;
+  }
+
+  /** The steps this half is added to: its added minutes as match time, turned into real time by the clock speed. */
+  private addedSteps(): number {
+    return Math.round((this.addedMinutes * 60) / this.clockSpeed / SIM.dt);
   }
 
   /** The clock: one more step of the half; at the end of the half the sides change, at the end of the second the match is over. */
   private tickClock(): void {
     const ev = this.lastEvents;
     this.stepInHalf++;
-    if (this.stepInHalf >= this.halfSteps) {
+    if (this.stepInHalf >= this.halfSteps + (this.addedTime ? this.addedSteps() : 0)) {
       if (this.half === 1) {
+        this.squads.begin(true);
         this.half = 2;
         this.stepInHalf = 0;
         this.world.recoverStamina(); // the break: part of the bar is back
@@ -383,6 +497,8 @@ export class Match {
         ev.halfTime = true;
       } else {
         this.finishAdvantage('kept', false);
+        this.squads.finishNow();
+        this.world.walkers.fill(false);
         this.world.setDead(false);
         this.clearSetPiece();
         this.foulRestart = null;
@@ -399,6 +515,7 @@ export class Match {
     this.offsideWatch.clear(this.world);
     this.finishAdvantage('kept', scorer === this.advantage?.fouledTeam);
     this.score[scorer]++;
+    this.squads.added.add(this.half, ADDED.goal);
     this.concedingTeam = scorer === 0 ? 1 : 0;
     this.state = 'goal';
     this.restartIn = Math.max(1, Math.round(SIM.ball.goalResetSeconds / SIM.dt));
@@ -448,6 +565,7 @@ export class Match {
       x: c.x,
       y: c.y,
       offence: d.offence,
+      severity: d.severity,
       card: 'none',
       cardReason: 'none',
       secondYellow: false,
@@ -519,7 +637,7 @@ export class Match {
     }
   }
 
-  /** The card book: a yellow, a second yellow (which is a red) or a red. Recorded only; sending off is step 5. */
+  /** The card book: a yellow, a second yellow (which is a red) or a red. A red sends the man off at the next stoppage (`Squads.noteRed`), and a card adds to the added time. */
   private giveCard(event: RefereeEvent, card: Card, reason: CardReason): void {
     if (card === 'none') return;
     const p = event.tackler;
@@ -527,14 +645,19 @@ export class Match {
     if (card === 'yellow') {
       this.yellowCards[p] = (this.yellowCards[p] as number) + 1;
       event.card = 'yellow';
+      this.squads.added.add(this.half, ADDED.yellow);
       if ((this.yellowCards[p] as number) >= 2) {
         event.card = 'red';
         event.secondYellow = true;
         this.redCards[p] = true;
+        this.squads.noteRed(p, true);
+        this.squads.added.add(this.half, ADDED.red - ADDED.yellow);
       }
     } else {
       event.card = 'red';
       this.redCards[p] = true;
+      this.squads.noteRed(p, false);
+      this.squads.added.add(this.half, ADDED.red);
     }
   }
 
@@ -584,6 +707,7 @@ export class Match {
     this.restartIn = Math.max(1, Math.round(FOUL_PAUSE_SECONDS / SIM.dt));
     this.wasOut = false;
     this.lastEvents.foul = true;
+    this.squads.added.add(this.half, ADDED.foul);
   }
 
   /**
@@ -592,6 +716,8 @@ export class Match {
    * at the spot, play on, the computer players thinking afresh.
    */
   private restartAfterFoul(): void {
+    // a man sent off, or to be replaced, leaves first
+    if (this.deferForDepartures(() => this.restartAfterFoul())) return;
     const r = this.foulRestart;
     this.foulRestart = null;
     this.world.setDead(false);
@@ -641,6 +767,8 @@ export class Match {
   }
 
   private restartOutOfPlay(): void {
+    // a man sent off, or to be replaced, leaves first
+    if (this.deferForDepartures(() => this.restartOutOfPlay())) return;
     this.placeRestart(this.outX, this.outY, this.outTouchTeam === 0 ? 1 : 0);
     this.lastEvents.restart = 'outOfPlay';
   }
@@ -662,6 +790,7 @@ export class Match {
     for (let slot = 1; slot < PLAYERS_PER_TEAM; slot++) {
       const i = team * PLAYERS_PER_TEAM + slot;
       const p = w.players[i]!;
+      if (!p.active) continue;
       const d = Math.hypot(p.x - sx, p.y - sy);
       if (d < best) {
         best = d;
@@ -681,7 +810,7 @@ export class Match {
     w.placePlayer(taker, sx - ix * 0.5, sy - iy * 0.5, Math.atan2(iy, ix));
     // nobody else stands within reach of the ball, so the taker is the one who gets it
     w.players.forEach((p, i) => {
-      if (i === taker) return;
+      if (i === taker || !p.active) return;
       const dx = p.x - sx;
       const dy = p.y - sy;
       const d = Math.hypot(dx, dy);
@@ -705,16 +834,21 @@ export class Match {
     this.foulRestart = null;
     this.keeperWatch = null;
     if (this.control) this.control.hold = false;
+    this.afterStoppage = null;
+    w.walkers.fill(false);
     this.state = 'play';
     this.wasOut = false;
     w.placeBall(0, 0);
     for (let t = 0; t < 2; t++) {
       const dir = this.attackDir[t] as number;
       const shape = FORMATIONS[this.teams[t]!.formation];
+      // the kick-off takers are the two most advanced men on the pitch when the slots of the formation's own takers are empty (a sending-off)
+      const takers = t === team ? this.kickoffTakers(t, shape.kickoffTaker) : [];
       for (let slot = 0; slot < PLAYERS_PER_TEAM; slot++) {
+        if (!w.players[t * PLAYERS_PER_TEAM + slot]!.active) continue;
         let spot = shape.kickoff[slot]!;
         if (t === team) {
-          const taker = shape.kickoffTaker.find(([s]) => s === slot);
+          const taker = takers.find(([s]) => s === slot);
           if (taker) spot = taker[1];
         }
         w.placePlayer(t * PLAYERS_PER_TEAM + slot, spot.x * dir, spot.y * dir, dir > 0 ? 0 : Math.PI);
@@ -731,6 +865,38 @@ export class Match {
     this.control?.refocus(this);
   }
 
+
+  /** The kick-off takers of a team: its formation's own slots, or, when one of them was sent off, the most advanced man left takes his place. */
+  private kickoffTakers(team: number, own: ReadonlyArray<readonly [number, { x: number; y: number }]>): Array<readonly [number, { x: number; y: number }]> {
+    const w = this.world;
+    const on = (slot: number) => w.players[team * PLAYERS_PER_TEAM + slot]!.active;
+    const out: Array<readonly [number, { x: number; y: number }]> = [];
+    const used = new Set<number>();
+    const brain = this.brains?.teams[team];
+    for (const [slot, spot] of own) {
+      if (on(slot)) {
+        out.push([slot, spot]);
+        used.add(slot);
+        continue;
+      }
+      // the most advanced man left (by his place in the shape, then the higher slot)
+      let best = -1;
+      let bestDepth = -Infinity;
+      for (let s = PLAYERS_PER_TEAM - 1; s >= 1; s--) {
+        if (!on(s) || used.has(s) || own.some(([o]) => o === s && on(o))) continue;
+        const depth = brain ? (brain.spots[s]?.depth ?? 0) : s;
+        if (depth > bestDepth) {
+          bestDepth = depth;
+          best = s;
+        }
+      }
+      if (best >= 0) {
+        out.push([best, spot]);
+        used.add(best);
+      }
+    }
+    return out;
+  }
 
   // ------------------------------------------------------------------ restarts (Milestone 4, step 2)
 
@@ -781,6 +947,9 @@ export class Match {
   }
 
   private beginSetPiece(kind: RestartKind, team: 0 | 1, x: number, y: number, side: -1 | 0 | 1, cornerSide: -1 | 1, cause: SetPiece['cause'] = 'awarded', opts: { direct?: boolean; taker?: number } = {}): void {
+    // a man sent off, or to be replaced, leaves first (Milestone 4, steps 5 and 6)
+    if (this.deferForDepartures(() => this.beginSetPiece(kind, team, x, y, side, cornerSide, cause, opts))) return;
+    if (kind === 'throwIn' || kind === 'goalKick' || kind === 'corner') this.squads.added.add(this.half, ADDED.restart);
     const w = this.world;
     const keeperGets = kind === 'droppedBall' && (inPenaltyArea(-1, x, y) || inPenaltyArea(1, x, y));
     const taker = opts.taker ?? (keeperGets ? team * PLAYERS_PER_TEAM : chooseTaker(this, kind, team, x, y));
@@ -870,6 +1039,7 @@ export class Match {
     const wall = sp.kind === 'freeKick' && sp.wall.length >= 3 ? sp.wall.map((j) => ps[j] as (typeof ps)[number]) : null;
     for (let i = 0; i < ps.length; i++) {
       const p = ps[i] as (typeof ps)[number];
+      if (!p.active) continue;
       if (shortBy(sp, i, this.teamOf(i), p.x, p.y) > 1e-6) return false;
       if (wall && this.teamOf(i) === sp.team && i !== sp.taker && wallGapShort(wall, p.x, p.y) > 1e-6) return false;
     }
@@ -1129,6 +1299,9 @@ export class Match {
     const sp = this.setPiece as SetPiece;
     const w = this.world;
     sp.outcome = outcome;
+    // a set-up that took longer than a few seconds adds the rest to the half
+    const took = (this.steps - sp.startStep) * SIM.dt;
+    if (took > ADDED.setupGrace) this.squads.added.add(this.half, (took - ADDED.setupGrace) * this.clockSpeed);
     if (outcome === 'taken') {
       sp.takenStep = this.steps;
       this.lastEvents.taken = sp.kind;
@@ -1229,6 +1402,17 @@ export class Match {
       referee: { fouls: this.foulCount, clean: this.cleanChallenges, yellows: this.yellowCards.slice(), reds: this.redCards.slice() },
       /** The aim mark of a penalty or free kick being aimed (null otherwise): where it is across and up the goal, and whether the phone's tilt moves it. */
       aim: this.aim ? this.aim.snapshot(this.world.players[this.aim.taker]?.power ?? 0) : null,
+      /** Added time (Milestone 4, step 5): the whole minutes the half runs on for (the "+N" of the display), whether regular time is over, and the match seconds lost in each half. */
+      added: { minutes: this.addedMinutes, inAddedTime: this.inAddedTime, lost: [this.squads.added.lost[0], this.squads.added.lost[1]] as [number, number] },
+      /** Who is on the pitch (Milestone 4, steps 5 and 6): the men sent off, the changes made, the windows used, and each place's team-file index (-1 empty). */
+      squads: {
+        onPitch: [this.squads.roster[0].slice(), this.squads.roster[1].slice()],
+        sentOff: this.squads.dismissals.map((d) => ({ team: d.team, roster: d.roster, step: d.step })),
+        changes: [this.squads.book.changes[0], this.squads.book.changes[1]] as [number, number],
+        windows: [this.squads.book.windows[0], this.squads.book.windows[1]] as [number, number],
+        queued: [this.squads.book.queue[0].length, this.squads.book.queue[1].length] as [number, number],
+        leaving: this.squads.departures.length,
+      },
       setPiece: this.setPiece ? { kind: this.setPiece.kind, team: this.setPiece.team, taker: this.setPiece.taker, startStep: this.setPiece.startStep, readyStep: this.setPiece.readyStep, goStep: this.setPiece.goStep, direct: this.setPiece.direct, quick: this.setPiece.quick, wall: this.setPiece.wall.slice() } : null,
       setPieces: this.setPieceLog.length,
       world: this.world.snapshot(),

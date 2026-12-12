@@ -17,6 +17,8 @@ export class MatchHud {
   private readonly root = el('hud');
   private readonly score = el('hudScore');
   private readonly clock = el('hudClock');
+  /** The added time, "+3", next to the clock while the half plays on (Milestone 4, step 5). Made here so the page needs no new markup. */
+  private readonly added = HudAdded.make(this.clock);
   private readonly caption = el('hudCaption');
   private readonly result = el('result');
   private readonly resultScore = el('resultScore');
@@ -24,6 +26,7 @@ export class MatchHud {
   private priority = 0;
   private lastScore = '';
   private lastClock = '';
+  private lastAdded = '';
   private lastCaption = '';
   private resultOn = false;
 
@@ -80,6 +83,11 @@ export class MatchHud {
       this.lastClock = clock;
       this.clock.textContent = clock;
     }
+    const added = match.inAddedTime && match.addedMinutes > 0 ? `+${match.addedMinutes}` : '';
+    if (added !== this.lastAdded) {
+      this.lastAdded = added;
+      this.added.textContent = added;
+    }
     if (this.captionUntil > 0 && now >= this.captionUntil) {
       this.captionUntil = 0;
       this.setCaption('');
@@ -97,3 +105,14 @@ export class MatchHud {
     this.result.classList.remove('on');
   }
 }
+
+/** The little "+N" next to the clock. */
+const HudAdded = {
+  make(clock: HTMLElement): HTMLElement {
+    const span = document.createElement('span');
+    span.id = 'hudAdded';
+    span.style.cssText = 'color:#f4c61c;margin-left:4px;';
+    clock.after(span);
+    return span;
+  },
+};
