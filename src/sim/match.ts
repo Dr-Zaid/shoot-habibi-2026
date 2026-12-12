@@ -323,6 +323,7 @@ export class Match {
       if (this.half === 1) {
         this.half = 2;
         this.stepInHalf = 0;
+        this.world.recoverStamina(); // the break: part of the bar is back
         this.attackDir[0] = -1;
         this.attackDir[1] = 1;
         this.setUpKickoff(this.firstKickoffTeam === 0 ? 1 : 0);

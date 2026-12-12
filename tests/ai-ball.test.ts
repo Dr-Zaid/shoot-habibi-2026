@@ -445,6 +445,8 @@ describe('defending: tackle only when the chance is good', () => {
     s.w.placePlayer(21, 2, 3, Math.PI);
     s.w.placePlayer(9, -12, 0, 0);
     s.w.placeBall(-12, 0);
+    // setup change (ratings now drive the body): the three scripted players are all-75, as every player was when this was written
+    for (const i of [9, 20, 21]) s.w.players[i]!.ratings = {};
     for (let k = 0; k < 8 * SECOND; k++) {
       const merged = s.m.brains!.step(s.m, s.inputs);
       for (const i of [20, 21]) {
