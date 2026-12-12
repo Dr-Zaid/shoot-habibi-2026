@@ -71,7 +71,7 @@ If an item cannot move without one of these, park it with the question.
 ## Leave the machine tidy
 
 - Stop every server and process you started, by its process id. Check with `lsof -nP -iTCP -sTCP:LISTEN` that these ports are free: 5173 (`npm run dev`), 5183 (the pairing test) and 5193 (`tools/shots.mjs`).
-- The one exception: the preview server on port **4173** may be left running so Zaid can test. Say so in `FOR-ZAID.md`. To refresh it: find the old one with `lsof -nP -iTCP:4173 -sTCP:LISTEN` and stop that process id (only if it is a `node` process serving this project), then `npm run build`, start `npm run preview` in the background, and run `node tools/check-preview.mjs`.
+- Zaid tests on the public test link, so normally nothing is left running. If a local test is needed, the preview server on port **4173** is the one exception and may be left running. Say so in `FOR-ZAID.md`. To refresh it: find the old one with `lsof -nP -iTCP:4173 -sTCP:LISTEN` and stop that process id (only if it is a `node` process serving this project), then `npm run build`, start `npm run preview` in the background, and run `node tools/check-preview.mjs`.
 
 ## When to stop
 
@@ -91,7 +91,9 @@ The summary says: what was finished, what is parked and why, what he should open
 | `npm run verify:fast` | Type check and unit tests. Seconds. Offline. |
 | `npm run verify` | Type check, unit tests, build, and the headless pairing test. Minutes. Needs internet. |
 | `node tools/shots.mjs <folder>` | Headless screenshots of every screen into a folder. |
-| `node tools/check-preview.mjs` | Confirms the test server is up and the QR code is right. |
+| `node tools/check-preview.mjs` | Confirms the local test server is up and the QR code is right. |
+| `bash tools/publish-test-link.sh` | Updates the public test link (https://dr-zaid.github.io/shoot-habibi-2026/) with the current build. Approved by Zaid. Run it after a `done` item that changes what he can see or play. |
+| `node tools/check-test-link.mjs` | Pairs a simulated phone through the public link with certificate checking on. Run it after publishing; GitHub can take a minute to serve a new build. |
 
 ## Models
 

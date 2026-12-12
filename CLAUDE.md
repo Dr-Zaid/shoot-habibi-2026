@@ -88,6 +88,7 @@ Run from the project folder (quote the path: it has spaces). All were run in Mil
 - `npm run verify`: type check, unit tests, build and the headless pairing test, in that order. Minutes, needs internet. This is the check that closes a queue item.
 - `node tools/shots.mjs <folder>`: headless screenshots of every screen into a folder (uses port 5193).
 - `node tools/check-preview.mjs`: confirms the preview server is up and the QR code points at this Mac.
+- `node tools/check-test-link.mjs`: pairs a simulated phone through the public test link with certificate checking on.
 - `bash tools/publish-test-link.sh`: builds for the public test link and pushes the build to the `gh-pages` branch, then rebuilds the local version. Zaid approved this link and its updates on 2026-12-12.
 - `npm run preview`: serve `dist/` over HTTPS on port 4173. **For a phone test, always run `npm run build` first and then `npm run preview`:** the Mac's network address is written into the build, so an old build can put a dead address in the QR code. Open `https://localhost:4173` on the Mac. This is the setup used for Zaid's phone tests (no live-reload socket).
 
