@@ -538,6 +538,12 @@ Still open:
 | Call | Reason |
 | --- | --- |
 | 4th national team is Argentina | He named it in his first message. |
+| The ball leaves 0.10 s (pass) or 0.13 s (shot) after the button is let go (`SIM.kick.contact`) | So the foot can really swing to the ball. The backswing starts while the button is held. A feel change, on his list. |
+| While a kick is on its way the stick does not steer him; he turns to the aim at his normal turn rate | The body needs to face the kick; where the ball goes never changes. |
+| No heavy touch while a kick is on its way | Otherwise a back-pass at full sprint knocked the ball loose. |
+| Sprint dribble touches are longer and less often (`rhythmSwingSprint`, `pushRise`, `pushFall`): every 0.48 s, the ball up to 1.27 m ahead (was 0.30 s and 1.225 m) | So the foot visibly reaches the ball at full sprint. The mean distance is unchanged and every possession test passes. On his list with how to revert it. |
+| Players under 1.80 m carry the ball proportionally closer and take shorter ground contacts | So short players meet the same movement bars. Nothing changes at 1.80 m or taller. |
+| Players are 1.65 to 1.95 m tall | Every movement bar is proven inside that range; at 1.60 m one joint goes just over its limit. Team data must stay inside it. |
 | Cup mode is for one player. Two players is Exhibition. | The simplest version of each. |
 | Free kicks near goal use tilt aiming too | Same idea as penalties, and it gives the phone a second showpiece. |
 | A twist at release adds curl, and the goalkeeper dives with a quick tilt | They complete tilt aiming on both sides of a penalty. |

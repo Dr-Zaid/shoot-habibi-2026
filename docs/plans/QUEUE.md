@@ -42,6 +42,7 @@ The ordered list of work for the autopilot ([../AUTOPILOT.md](../AUTOPILOT.md)).
 ## Q3. Build Milestone 2
 
 - Status: `done (awaiting Zaid)`
+- Budgets (PRD section 11), checked at the end of the milestone: movement code 63,942 bytes (budget for all movement 4 MB; our own bar 100 kB), body code 20,523 bytes, 22 players' movement 0.22 ms per frame. **Not measured: 60 frames per second on Zaid's laptop.** Headless rendering has no graphics card. It is in his list (item 2: press backtick, read FPS and motion ms).
 - Plan: [m2-player-movement.md](m2-player-movement.md)
 - Needs: Q2
 - Objective bar (a test must measure each one):
@@ -79,7 +80,7 @@ The ordered list of work for the autopilot ([../AUTOPILOT.md](../AUTOPILOT.md)).
 
 - Status: `todo`
 - Needs: Q1. (It does **not** wait for Zaid's verdict on Q3. See "Calls made for Zaid" below.)
-- What: 11 against 11 in `src/sim/`: formations, the team brain, the player brain, passing, shooting, a simple goalkeeper, goals, the clock. Drawn with the simple figures that exist now.
+- What: 11 against 11 in `src/sim/`: formations, the team brain, the player brain, passing, shooting, a simple goalkeeper, goals, the clock. Drawn with the Milestone 2 bodies (step 8 put them in the game); no further work on the look in this item.
 - Plan file first: `docs/plans/m3-core-match.md`.
 - Evidence to close:
   - A full match runs computer against computer with no crash, 200 times, with different seeds.
@@ -119,3 +120,9 @@ Milestone 6 (stadium, light, crowd), 7 (the 144 invented players and their names
 | The queue stops at Milestone 5 | Everything after it needs his eyes and approvals. |
 | Three attempts, then park | So one stubborn problem cannot burn a whole night. |
 | Two more ways to lose the ball than he named | He said a kick, a tackle or a pass. The build also knocks the ball loose when the player reverses at full sprint (`SIM.possession` `heavy*` values in `src/sim/config.ts`), and lets an opponent take it from a player who stands still for over a second. A thumb sliding back through the centre of the stick at a sprint could trigger the first by accident. It is the first thing in his morning list. If he says no, remove both. |
+| The ball leaves 0.10 s (pass) or 0.13 s (shot) after the button is let go (`SIM.kick.contact`) | So the foot can really swing to the ball. The backswing starts while the button is held. A feel change, on his list. |
+| While a kick is on its way the stick does not steer him; he turns to the aim at his normal turn rate | The body needs to face the kick; where the ball goes never changes. |
+| No heavy touch while a kick is on its way | Otherwise a back-pass at full sprint knocked the ball loose. |
+| Sprint dribble touches are longer and less often (`rhythmSwingSprint`, `pushRise`, `pushFall`): every 0.48 s, the ball up to 1.27 m ahead (was 0.30 s and 1.225 m) | So the foot visibly reaches the ball at full sprint. The mean distance is unchanged and every possession test passes. On his list with how to revert it. |
+| Players under 1.80 m carry the ball proportionally closer and take shorter ground contacts | So short players meet the same movement bars. Nothing changes at 1.80 m or taller. |
+| Players are 1.65 to 1.95 m tall | Every movement bar is proven inside that range; at 1.60 m one joint goes just over its limit. Team data must stay inside it. |
