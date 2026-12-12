@@ -104,4 +104,17 @@ Kept (all in `src/sim/ai/tuning.ts`):
 
 Final table above (written by the tool, 200 seeds): goals 2.70, shots 17.6, on target 42.4 %, conversion 15.4 %, passes completed 84.2 %, fouls 5.1, lofted passes to a teammate 1.5, longest stuck 3.7 s (worst match 6.0 s), no crash. `ball.missValue` took the shots from 21.1 to about 19; the computer's long-shot error took them to 17.6 (the fewer speculative shots are not taken once they are expected to miss).
 
-Tests made robust in the same step (a larger sample, the same bars): `tests/ai-shape.test.ts` (12 matches for the shape bars, 8 for the pressing receipts, in place of 2 each), `tests/match-fast.test.ts` (5-minute halves in place of 3). Measured values against the bars are in the queue log.
+Tests made robust in the same step (a larger sample, the same bars). Measured value against the bar:
+
+| Test | Bar | Before the sample change | After |
+| --- | --- | --- | --- |
+| `ai-shape` in possession, length and width both inside the range (+-5 m) | at least 90 % | 89.7 % (2 matches); per match 87.4 to 94.1 % over seeds 11 to 22 | 91.2 % (12 matches). The mean itself is 1.2 points above the bar: more seeds shrank the scatter but there is no more margin than that |
+| `ai-shape` 10 to 25 m: the nearest defender is on the carrier within 3 s | at least 70 % of receipts | 69.2 % (26 receipts) | 86 % (92 receipts); 85.5 and 87.2 % over 10 seeds |
+| `ai-shape` receipts within 10 m: nearest opponent within 2 m within 3 s | every receipt | slowest 2.77 s on the default seeds; one seed gave a receipt that never got there (after the pace change to the data, tried and reverted) | slowest 2.77 s of 370 receipts. It is a maximum: more matches can only make it stricter; 0 of 464 failed over 10 seeds |
+| `ai-shape` one second after a change of possession exactly one presses and one covers | every receipt | 2 pressers or covers in 3 of 778 receipts over 10 seeds (a man who had just lost the role still showed his old state until his next decision tick, at most 0.1 s) | 0 of 778, because `team.ts` now sets the press and cover states at the moment the roles are given out (the targets still follow at the next decision tick) |
+| `match-fast` shape samples a match | more than 300 | 356 to 420 (3-minute halves, 8 seeds); 268 to 338 before the restarts were counted | 630 to 720 (5-minute halves). The absolute bar of 300 is the same, but a match is now 10 minutes, so the bar per minute fell from 50 to 30 |
+| `ai-support` free-lane passes counted | more than 150 | 148 (a sample-size check; the arrival rate was 97.3 %, bar 85 %) | 164 with the final settings (thin: 14 over the bar), arrival 98.2 % |
+
+The tests' own checks of the support work, final: the three supporters 9.7, 11.4 and 13.1 m from the carrier after 4 s (bar: more than 9.5 m, under 26 m; the nearest, the ahead role, is a man who had to come back from the far side), 100 % of samples with two or more open teammates (bar 80 %), free-lane passes 161 of 164 arrived (98.2 %), pressured 73.8 % (bar 30 %), the preview named the receiver in 99.3 % (bar 95 %).
+
+The pace cap of 88 in the two team files exists only because the restart test bounded a step at 9.1 m/s; that bar is now per player. Raising the fastest players to 91 to 94 (and taking the same total off two midfielders per team, so the starters' sums stay equal) was tried twice. Both times the only test it broke was `tests/ai-support.test.ts` "free lanes", on its sample-size precondition (141, then 149 free-lane passes against more than 150; arrival 96.6 %): the match trajectory changes with any rating. The data are left as they were; no test enforces the cap any more.

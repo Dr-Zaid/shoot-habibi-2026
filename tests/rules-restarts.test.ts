@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { AWAY_TEST, HOME_TEST } from '../src/data/teams';
-import { bodyOf } from '../src/sim/body';
 import { SIM } from '../src/sim/config';
 import { Match, type MatchOptions } from '../src/sim/match';
 import { RESTART, inPenaltyArea, type RestartKind, type SetPiece } from '../src/sim/rules/restarts';
@@ -41,7 +40,7 @@ interface Watch {
   atTaken: Array<{ x: number; y: number }>;
   /** The ball one step after the taker played it. */
   ballAfter: { x: number; y: number; z: number; speed: number };
-  /** The biggest distance (m) any player moved in one step from the set-up to the ball played. */
+  /** The biggest distance (m) by which any player's step, from the set-up to the ball played, went beyond a sprint step at HIS OWN top speed (a negative number: nobody got near it). */
   maxStep: number;
   /** Steps from the set-up to the ball played. */
   steps: number;
@@ -65,11 +64,11 @@ function watch(m: Match, max = 60 * SPS, inputs?: (m: Match) => Array<SimInput |
   if (m.state !== 'setPiece') return null;
   const sp = m.setPiece as SetPiece;
   prev = snap(m);
-  const w: Watch = { sp, before, atGo: [], atTaken: [], ballAfter: { x: 0, y: 0, z: 0, speed: 0 }, maxStep: 0, steps: 0, lastKickKind: '', lastKickPlayer: -1, takenKind: null, stateAfter: '' };
+  const w: Watch = { sp, before, atGo: [], atTaken: [], ballAfter: { x: 0, y: 0, z: 0, speed: 0 }, maxStep: -Infinity, steps: 0, lastKickKind: '', lastKickPlayer: -1, takenKind: null, stateAfter: '' };
   for (let s = 0; s < max; s++) {
     m.step(inputs ? inputs(m) : []);
     const now = snap(m);
-    for (let i = 0; i < now.length; i++) w.maxStep = Math.max(w.maxStep, Math.hypot(now[i]!.x - prev[i]!.x, now[i]!.y - prev[i]!.y));
+    for (let i = 0; i < now.length; i++) w.maxStep = Math.max(w.maxStep, Math.hypot(now[i]!.x - prev[i]!.x, now[i]!.y - prev[i]!.y) - m.world.bodyOf(m.world.players[i]!).top * SIM.dt);
     prev = now;
     if (sp.goStep === m.steps && w.atGo.length === 0) w.atGo = now;
     if (m.lastEvents.taken) {
@@ -103,9 +102,9 @@ function attack(m: Match, team: 0 | 1, side: -1 | 1): void {
   }
 }
 
-/** The most a player can move in a step by his own legs: a sprint step (8.5 m/s at 60 steps a second), and a hair for rounding. */
+/** The most a player's step may exceed a sprint step at his own top speed (see `Watch.maxStep`): a hair for rounding. */
 // ratings (2026-12-12): each player's own top speed, not one speed for all
-const MAX_LEG_STEP = Math.max(...[...HOME_TEST.players, ...AWAY_TEST.players].map((p) => bodyOf(p.ratings).top)) * SIM.dt + 0.01;
+const MAX_LEG_STEP = 0.01;
 
 const teamOfIdx = (i: number) => (i < 11 ? 0 : 1);
 const distTo = (p: { x: number; y: number }, x: number, y: number) => Math.hypot(p.x - x, p.y - y);
