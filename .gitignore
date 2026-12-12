@@ -1,0 +1,11 @@
+node_modules
+dist
+.DS_Store
+.env
+.env.*
+.claude/settings.local.json
+*.local
+# Working study of an existing game, kept on the author's machine only.
+docs/gameplay-analysis.md
+# Private making-of material for the video. Never published.
+making-of/

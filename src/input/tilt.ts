@@ -1,0 +1,214 @@
+/**
+ * Tilt maths. Pure: no browser APIs and no clock. The caller passes a timestamp in ms.
+ *
+ * Input is the gravity vector from `devicemotion.accelerationIncludingGravity`
+ * (device axes: x to the right of the portrait screen, y towards its top, z out of the screen).
+ * It is NOT computed from deviceorientation beta/gamma: held in landscape, gamma hits its
+ * plus or minus 90 limit and flips exactly in the "lift towards you" range.
+ *
+ * Flatness = 0 with the screen upright, 90 with the phone flat on a table. Taking absolute
+ * values makes it the same on iPhone and Android (opposite signs) and in either landscape.
+ */
+
+export type Sensitivity = 'low' | 'normal' | 'high';
+
+/** Every threshold lives here. These are starting values: Milestone 1 exists to find the right ones. */
+export const TILT_CONFIG = {
+  /** Time constant of the gravity smoothing, ms. */
+  smoothMs: 90,
+  /** Faster smoothing used only for the roll angle (twist), ms. */
+  rollSmoothMs: 30,
+  /** Sprint switches on past this many degrees flatter than neutral, off under `sprintStop`. */
+  sprintStart: 8,
+  sprintStop: 6,
+  /** Degrees past neutral for full sprint, by sensitivity. */
+  fullSprintAt: { low: 35, normal: 25, high: 18 } as Record<Sensitivity, number>,
+  /** Close control switches on when delta passes this (negative), off above `closeStop`. */
+  closeStart: -10,
+  closeStop: -8,
+  /** Degrees beyond `closeStart` for full close control. */
+  closeRange: 15,
+  /** A neutral flatter than this leaves no room to sprint. */
+  maxNeutral: 70,
+  twist: {
+    /** Roll change that counts as a twist, within `withinMs`. */
+    degrees: 18,
+    withinMs: 200,
+    cooldownMs: 500,
+    /** Below this horizontal gravity (m/s^2) the phone is nearly flat and roll is noise. */
+    minPlanar: 3,
+    /** Multiplies the feint direction by the landscape side, as the plan says. Set false if the phone test shows it is wrong. */
+    useLandscapeSide: true,
+    /** Flip this to reverse the feint direction without touching the maths. */
+    sign: 1 as 1 | -1,
+  },
+};
+
+export type TiltConfig = typeof TILT_CONFIG;
+
+export interface TiltOutput {
+  /** Smoothed flatness in degrees, 0..90. */
+  flatness: number;
+  /** Flatness minus neutral. Positive is flatter. */
+  delta: number;
+  /** 0..1 */
+  sprint: number;
+  /** 0..1 */
+  close: number;
+  /** -127..127 for byte 4 of the packet. */
+  value: number;
+  /** delta rounded and clamped to -90..90, for byte 5. */
+  rawTilt: number;
+  /** -1, 1, or 0 when no twist fired on this sample. */
+  feint: -1 | 0 | 1;
+}
+
+const RAD = 180 / Math.PI;
+const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
+const wrap180 = (d: number) => {
+  let x = d % 360;
+  if (x > 180) x -= 360;
+  else if (x < -180) x += 360;
+  return x;
+};
+
+/** +1 or -1 for the two landscape directions, from `screen.orientation.angle` or `window.orientation`. */
+export function landscapeSideFromAngle(angle: number): 1 | -1 {
+  const a = ((Math.round(angle) % 360) + 360) % 360;
+  return a === 270 ? -1 : 1;
+}
+
+export function flatnessOf(gx: number, gy: number, gz: number): number {
+  return Math.atan2(Math.abs(gz), Math.sqrt(gx * gx + gy * gy)) * RAD;
+}
+
+export class TiltProcessor {
+  sensitivity: Sensitivity = 'normal';
+  landscapeSide: 1 | -1 = 1;
+  neutral = 0;
+
+  private sx = 0;
+  private sy = 0;
+  private sz = 0;
+  private fx = 0;
+  private fy = 0;
+  private lastT = -1;
+  private sprinting = false;
+  private closing = false;
+
+  private rollPrev = 0;
+  private rollUnwrapped = 0;
+  private rollHaveSample = false;
+  private rollHistory: { t: number; roll: number }[] = [];
+  private lastFeintAt = -Infinity;
+
+  constructor(readonly config: TiltConfig = TILT_CONFIG) {}
+
+  get ready(): boolean {
+    return this.lastT >= 0;
+  }
+
+  /** Smoothed flatness right now, degrees. */
+  get flatness(): number {
+    return flatnessOf(this.sx, this.sy, this.sz);
+  }
+
+  /**
+   * The current smoothed flatness becomes neutral. Returns false (and changes nothing)
+   * when it is over `maxNeutral`: the phone is nearly flat and there is no room left to sprint.
+   */
+  setNeutral(): { ok: boolean; neutral: number } {
+    const f = this.flatness;
+    if (f > this.config.maxNeutral) return { ok: false, neutral: f };
+    this.neutral = f;
+    this.sprinting = false;
+    this.closing = false;
+    return { ok: true, neutral: f };
+  }
+
+  update(gx: number, gy: number, gz: number, tMs: number): TiltOutput {
+    const c = this.config;
+    if (this.lastT < 0) {
+      this.sx = gx;
+      this.sy = gy;
+      this.sz = gz;
+      this.fx = gx;
+      this.fy = gy;
+    } else {
+      const dt = Math.max(0, tMs - this.lastT);
+      const a = 1 - Math.exp(-dt / c.smoothMs);
+      this.sx += (gx - this.sx) * a;
+      this.sy += (gy - this.sy) * a;
+      this.sz += (gz - this.sz) * a;
+      const af = 1 - Math.exp(-dt / c.rollSmoothMs);
+      this.fx += (gx - this.fx) * af;
+      this.fy += (gy - this.fy) * af;
+    }
+    this.lastT = tMs;
+
+    const flatness = flatnessOf(this.sx, this.sy, this.sz);
+    const delta = flatness - this.neutral;
+
+    // Sprint: on past sprintStart, off under sprintStop.
+    const full = c.fullSprintAt[this.sensitivity];
+    if (!this.sprinting && delta > c.sprintStart) this.sprinting = true;
+    else if (this.sprinting && delta < c.sprintStop) this.sprinting = false;
+    const sprint = this.sprinting ? clamp((delta - c.sprintStart) / (full - c.sprintStart), 0, 1) : 0;
+
+    // Close control: on past closeStart, off above closeStop.
+    if (!this.closing && delta < c.closeStart) this.closing = true;
+    else if (this.closing && delta > c.closeStop) this.closing = false;
+    const close = this.closing ? clamp((-delta + c.closeStart) / c.closeRange, 0, 1) : 0;
+
+    let value = 0;
+    if (this.sprinting) value = Math.max(1, Math.round(sprint * 127));
+    else if (this.closing) value = -Math.max(1, Math.round(close * 127));
+
+    return {
+      flatness,
+      delta,
+      sprint,
+      close,
+      value,
+      rawTilt: clamp(Math.round(delta), -90, 90),
+      feint: this.detectTwist(tMs),
+    };
+  }
+
+  private detectTwist(tMs: number): -1 | 0 | 1 {
+    const tw = this.config.twist;
+    const planar = Math.hypot(this.fx, this.fy);
+    if (planar < tw.minPlanar) {
+      this.rollHaveSample = false;
+      this.rollHistory.length = 0;
+      return 0;
+    }
+    const roll = Math.atan2(this.fy, this.fx) * RAD;
+    if (!this.rollHaveSample) {
+      this.rollHaveSample = true;
+      this.rollUnwrapped = roll;
+    } else {
+      this.rollUnwrapped += wrap180(roll - this.rollPrev);
+    }
+    this.rollPrev = roll;
+
+    this.rollHistory.push({ t: tMs, roll: this.rollUnwrapped });
+    while (this.rollHistory.length > 0 && tMs - (this.rollHistory[0]?.t ?? tMs) > tw.withinMs) {
+      this.rollHistory.shift();
+    }
+    if (tMs - this.lastFeintAt < tw.cooldownMs) return 0;
+
+    let best = 0;
+    for (const h of this.rollHistory) {
+      const d = this.rollUnwrapped - h.roll;
+      if (Math.abs(d) > Math.abs(best)) best = d;
+    }
+    if (Math.abs(best) <= tw.degrees) return 0;
+
+    this.lastFeintAt = tMs;
+    this.rollHistory.length = 0;
+    this.rollHistory.push({ t: tMs, roll: this.rollUnwrapped });
+    const side = tw.useLandscapeSide ? this.landscapeSide : 1;
+    return (Math.sign(best) * side * tw.sign) as -1 | 1;
+  }
+}

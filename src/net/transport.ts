@@ -1,0 +1,364 @@
+/**
+ * Everything that touches the phone link sits here, behind two small interfaces.
+ * The game only sees `HostTransport` and `ControllerLink`. PeerJS is one adapter.
+ *
+ * Two channels per phone:
+ *  - control: the PeerJS DataConnection, reliable, JSON
+ *  - input: a second NEGOTIATED data channel (id 50, unordered, maxRetransmits 0) made on
+ *    `conn.peerConnection` by both sides. PeerJS's own channel always retransmits, so
+ *    the fast 60 Hz input cannot ride on it without queueing behind lost packets.
+ */
+import { Peer } from 'peerjs';
+import type { DataConnection } from 'peerjs';
+import {
+  INPUT_CHANNEL,
+  decodeState,
+  hostPeerId,
+  isHostMessage,
+  isPadMessage,
+  makeRoomCode,
+  stateFromArray,
+  stateToArray,
+  encodeState,
+} from './protocol';
+import type { HostMessage, PadMessage, PadState } from './protocol';
+
+/** What the packets really arrived on, not what was created. */
+export type ChannelKind = 'none' | 'unreliable' | 'fallback';
+
+export type CandidateType = 'host' | 'srflx' | 'prflx' | 'relay' | 'unknown';
+
+// ---------------------------------------------------------------- interfaces
+
+export interface ControllerLink {
+  /** The phone's peer id on the broker. */
+  readonly id: string;
+  readonly open: boolean;
+  /** Which channel the newest input packet came in on. */
+  readonly channelKind: ChannelKind;
+  onMessage: (m: PadMessage) => void;
+  onState: (s: PadState) => void;
+  onClose: () => void;
+  sendControl(m: HostMessage): void;
+  candidateType(): Promise<CandidateType>;
+  close(): void;
+}
+
+export interface HostTransport {
+  /** Registers a room on the broker. Resolves with the room code. */
+  open(): Promise<string>;
+  onLink: (link: ControllerLink) => void;
+  onError: (message: string) => void;
+  close(): void;
+}
+
+export interface PadLink {
+  readonly open: boolean;
+  /** The input channel type in use. */
+  readonly channelKind: ChannelKind;
+  onMessage: (m: HostMessage) => void;
+  onClose: () => void;
+  sendControl(m: PadMessage): void;
+  /** Sends on the fast channel, or on the control channel as a fallback. Old packets are never queued. */
+  sendState(s: PadState): void;
+  close(): void;
+}
+
+export interface PadTransport {
+  connect(room: string, hello: PadMessage): Promise<PadLink>;
+}
+
+// ---------------------------------------------------------------- shared helpers
+
+function makeInputChannel(pc: RTCPeerConnection): RTCDataChannel | null {
+  try {
+    const ch = pc.createDataChannel(INPUT_CHANNEL.label, {
+      negotiated: true,
+      id: INPUT_CHANNEL.id,
+      ordered: false,
+      maxRetransmits: 0,
+    });
+    ch.binaryType = 'arraybuffer';
+    return ch;
+  } catch (err) {
+    console.warn('input channel could not be created, falling back to the control channel', err);
+    return null;
+  }
+}
+
+async function selectedCandidateType(pc: RTCPeerConnection): Promise<CandidateType> {
+  try {
+    const stats = await pc.getStats();
+    const byId = new Map<string, Record<string, unknown>>();
+    stats.forEach((r: Record<string, unknown>) => byId.set(String(r.id), r));
+    let pairId: string | undefined;
+    byId.forEach((r) => {
+      if (r.type === 'transport' && typeof r.selectedCandidatePairId === 'string') {
+        pairId = r.selectedCandidatePairId;
+      }
+    });
+    let pair = pairId ? byId.get(pairId) : undefined;
+    if (!pair) {
+      byId.forEach((r) => {
+        if (r.type === 'candidate-pair' && (r.selected === true || (r.nominated === true && r.state === 'succeeded'))) {
+          pair = r;
+        }
+      });
+    }
+    const local = pair ? byId.get(String(pair.localCandidateId)) : undefined;
+    const t = local?.candidateType;
+    if (t === 'host' || t === 'srflx' || t === 'prflx' || t === 'relay') return t;
+  } catch {
+    // fall through
+  }
+  return 'unknown';
+}
+
+// ---------------------------------------------------------------- host side
+
+class PeerControllerLink implements ControllerLink {
+  readonly id: string;
+  channelKind: ChannelKind = 'none';
+  onMessage: (m: PadMessage) => void = () => {};
+  onState: (s: PadState) => void = () => {};
+  onClose: () => void = () => {};
+  private input: RTCDataChannel | null;
+  private closed = false;
+
+  constructor(private readonly conn: DataConnection) {
+    this.id = conn.peer;
+    this.input = makeInputChannel(conn.peerConnection);
+    if (this.input) {
+      this.input.onmessage = (ev: MessageEvent) => {
+        const s = decodeState(ev.data as ArrayBuffer);
+        if (!s) return;
+        this.channelKind = 'unreliable';
+        this.onState(s);
+      };
+    }
+    conn.on('data', (data: unknown) => {
+      if (!isPadMessage(data)) return;
+      if (data.t === 'state') {
+        const s = stateFromArray(data.a);
+        if (s) {
+          this.channelKind = 'fallback';
+          this.onState(s);
+        }
+        return;
+      }
+      this.onMessage(data);
+    });
+    const finish = () => {
+      if (this.closed) return;
+      this.closed = true;
+      this.onClose();
+    };
+    conn.on('close', finish);
+    conn.on('error', finish);
+    conn.on('iceStateChanged', (st) => {
+      if (st === 'failed' || st === 'closed') finish();
+    });
+  }
+
+  get open(): boolean {
+    return !this.closed && this.conn.open;
+  }
+
+  sendControl(m: HostMessage): void {
+    if (!this.conn.open) return;
+    void this.conn.send(m);
+  }
+
+  candidateType(): Promise<CandidateType> {
+    return selectedCandidateType(this.conn.peerConnection);
+  }
+
+  close(): void {
+    if (!this.closed) {
+      this.closed = true;
+    }
+    try {
+      this.input?.close();
+      this.conn.close();
+    } catch {
+      // already closed
+    }
+  }
+}
+
+export class PeerHostTransport implements HostTransport {
+  onLink: (link: ControllerLink) => void = () => {};
+  onError: (message: string) => void = () => {};
+  private peer: Peer | null = null;
+
+  constructor(private readonly makeCode: () => string = makeRoomCode) {}
+
+  async open(): Promise<string> {
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const code = this.makeCode();
+      const result = await this.tryRegister(code);
+      if (result === 'ok') return code;
+      if (result !== 'taken') throw new Error(result);
+    }
+    throw new Error('Could not find a free room code. Reload the page.');
+  }
+
+  private tryRegister(code: string): Promise<'ok' | 'taken' | string> {
+    return new Promise((resolve) => {
+      const peer = new Peer(hostPeerId(code), { debug: 1 });
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        peer.destroy();
+        resolve('The pairing broker did not answer in 15 seconds. Check the internet connection and reload.');
+      }, 15000);
+      peer.on('open', () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        this.peer = peer;
+        peer.on('connection', (conn) => {
+          conn.on('open', () => this.onLink(new PeerControllerLink(conn)));
+        });
+        peer.on('disconnected', () => {
+          // The broker connection dropped. Existing phone links keep working; try to get the room code back.
+          if (!peer.destroyed) {
+            try {
+              peer.reconnect();
+            } catch {
+              // ignore
+            }
+          }
+        });
+        resolve('ok');
+      });
+      peer.on('error', (err) => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          peer.destroy();
+          resolve(err.type === 'unavailable-id' ? 'taken' : `Broker error (${err.type}): ${err.message}`);
+          return;
+        }
+        this.onError(`Broker error (${err.type}): ${err.message}`);
+      });
+    });
+  }
+
+  close(): void {
+    this.peer?.destroy();
+    this.peer = null;
+  }
+}
+
+// ---------------------------------------------------------------- pad side
+
+class PeerPadLink implements PadLink {
+  channelKind: ChannelKind = 'none';
+  onMessage: (m: HostMessage) => void = () => {};
+  onClose: () => void = () => {};
+  private input: RTCDataChannel | null;
+  private closed = false;
+  private readonly sendBuf = new ArrayBuffer(8);
+
+  constructor(
+    private readonly conn: DataConnection,
+    private readonly peer: Peer,
+  ) {
+    this.input = makeInputChannel(conn.peerConnection);
+    if (this.input) {
+      this.input.onopen = () => {
+        this.channelKind = 'unreliable';
+      };
+      if (this.input.readyState === 'open') this.channelKind = 'unreliable';
+    } else {
+      this.channelKind = 'fallback';
+    }
+    conn.on('data', (data: unknown) => {
+      if (isHostMessage(data)) this.onMessage(data);
+    });
+    const finish = () => {
+      if (this.closed) return;
+      this.closed = true;
+      this.onClose();
+    };
+    conn.on('close', finish);
+    conn.on('error', finish);
+    conn.on('iceStateChanged', (st) => {
+      if (st === 'failed' || st === 'closed') finish();
+    });
+  }
+
+  get open(): boolean {
+    return !this.closed && this.conn.open;
+  }
+
+  sendControl(m: PadMessage): void {
+    if (!this.conn.open) return;
+    void this.conn.send(m);
+  }
+
+  sendState(s: PadState): void {
+    if (!this.conn.open) return;
+    const ch = this.input;
+    if (ch && ch.readyState === 'open') {
+      if (ch.bufferedAmount > 512) return; // never queue: drop this one, the next is newer
+      encodeState(s, this.sendBuf);
+      ch.send(this.sendBuf);
+      this.channelKind = 'unreliable';
+    } else {
+      this.channelKind = 'fallback';
+      void this.conn.send({ t: 'state', a: stateToArray(s) } satisfies PadMessage);
+    }
+  }
+
+  close(): void {
+    this.closed = true;
+    try {
+      this.input?.close();
+      this.conn.close();
+      this.peer.destroy();
+    } catch {
+      // already closed
+    }
+  }
+}
+
+export class PeerPadTransport implements PadTransport {
+  connect(room: string, hello: PadMessage): Promise<PadLink> {
+    return new Promise((resolve, reject) => {
+      const peer = new Peer({ debug: 1 });
+      let settled = false;
+      const fail = (msg: string) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        try {
+          peer.destroy();
+        } catch {
+          // ignore
+        }
+        reject(new Error(msg));
+      };
+      const timer = setTimeout(() => fail('No answer from the computer in 20 seconds. Is the game page still open?'), 20000);
+      peer.on('error', (err) => {
+        if (err.type === 'peer-unavailable') fail('That room was not found. Check the code on the computer screen.');
+        else fail(`Link error (${err.type}): ${err.message}`);
+      });
+      peer.on('open', () => {
+        const conn = peer.connect(hostPeerId(room), { reliable: true, serialization: 'json' });
+        conn.on('open', () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          const link = new PeerPadLink(conn, peer);
+          link.sendControl(hello);
+          resolve(link);
+        });
+        conn.on('error', (err) => fail(`Link error (${err.type}): ${err.message}`));
+        conn.on('close', () => fail('The computer closed the link.'));
+      });
+    });
+  }
+}

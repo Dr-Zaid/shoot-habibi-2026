@@ -1,0 +1,268 @@
+/**
+ * Packet format and control messages shared by the phone and the computer.
+ * Pure: no three.js, no browser APIs. Runs under vitest in Node.
+ */
+
+export const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+export const ROOM_CODE_LENGTH = 4;
+export const PEER_PREFIX = 'shoothabibi26-';
+export const MAX_CONTROLLERS = 2;
+export const INPUT_CHANNEL = { label: 'input', id: 50 } as const;
+
+/** Button bits, byte 3 of the state packet. */
+export const BTN = {
+  pass: 1 << 0,
+  shoot: 1 << 1,
+  through: 1 << 2,
+  long: 1 << 3,
+  sprint: 1 << 4,
+} as const;
+
+export const PACKET_BYTES = 8;
+
+export interface PadState {
+  seq: number;
+  /** -127..127, right is positive. */
+  stickX: number;
+  /** -127..127, up on the phone screen is positive. */
+  stickY: number;
+  buttons: number;
+  /** 1..127 sprint amount, -1..-127 close control amount, 0 neutral. */
+  tilt: number;
+  /** Raw tilt in degrees from neutral, -90..90. */
+  rawTilt: number;
+  /** Pad clock in ms, low 16 bits. */
+  clock: number;
+}
+
+const clampInt = (v: number, lo: number, hi: number): number => {
+  const r = Math.round(v);
+  return r < lo ? lo : r > hi ? hi : r;
+};
+
+export function encodeState(s: PadState, out: ArrayBuffer = new ArrayBuffer(PACKET_BYTES)): ArrayBuffer {
+  const dv = new DataView(out);
+  dv.setUint8(0, s.seq & 0xff);
+  dv.setInt8(1, clampInt(s.stickX, -127, 127));
+  dv.setInt8(2, clampInt(s.stickY, -127, 127));
+  dv.setUint8(3, s.buttons & 0xff);
+  dv.setInt8(4, clampInt(s.tilt, -127, 127));
+  dv.setInt8(5, clampInt(s.rawTilt, -90, 90));
+  dv.setUint16(6, s.clock & 0xffff, true);
+  return out;
+}
+
+export function decodeState(buf: ArrayBuffer | ArrayBufferView): PadState | null {
+  if (buf.byteLength !== PACKET_BYTES) return null;
+  const dv = ArrayBuffer.isView(buf)
+    ? new DataView(buf.buffer, buf.byteOffset, buf.byteLength)
+    : new DataView(buf);
+  return {
+    seq: dv.getUint8(0),
+    stickX: dv.getInt8(1),
+    stickY: dv.getInt8(2),
+    buttons: dv.getUint8(3),
+    tilt: dv.getInt8(4),
+    rawTilt: dv.getInt8(5),
+    clock: dv.getUint16(6, true),
+  };
+}
+
+/** Fallback encoding: the same 8 bytes as a plain number array, for the JSON control channel. */
+export function stateToArray(s: PadState): number[] {
+  return Array.from(new Uint8Array(encodeState(s)));
+}
+
+export function stateFromArray(a: unknown): PadState | null {
+  if (!Array.isArray(a) || a.length !== PACKET_BYTES) return null;
+  const u8 = new Uint8Array(PACKET_BYTES);
+  for (let i = 0; i < PACKET_BYTES; i++) {
+    const v: unknown = a[i];
+    if (typeof v !== 'number') return null;
+    u8[i] = v & 0xff;
+  }
+  return decodeState(u8.buffer);
+}
+
+/** True when sequence number a is newer than b, with 8-bit wrap. */
+export function seqNewer(a: number, b: number): boolean {
+  const d = (a - b) & 0xff;
+  return d !== 0 && d < 128;
+}
+
+/**
+ * Keeps only the newest packet and counts what arrives and what is lost.
+ * Lost = sequence numbers skipped over. Older and duplicate packets are dropped.
+ */
+export class SeqTracker {
+  last = -1;
+  received = 0;
+  lost = 0;
+  dropped = 0;
+
+  /** Returns true when the packet is newer and should be used. */
+  accept(seq: number): boolean {
+    if (this.last < 0) {
+      this.last = seq;
+      this.received++;
+      return true;
+    }
+    if (!seqNewer(seq, this.last)) {
+      this.dropped++;
+      return false;
+    }
+    const gap = ((seq - this.last) & 0xff) - 1;
+    this.lost += gap;
+    this.received++;
+    this.last = seq;
+    return true;
+  }
+
+  get lostPercent(): number {
+    const total = this.received + this.lost;
+    return total === 0 ? 0 : (this.lost / total) * 100;
+  }
+
+  reset(): void {
+    this.last = -1;
+    this.received = 0;
+    this.lost = 0;
+    this.dropped = 0;
+  }
+}
+
+/** Network delay = round trip / 2, smoothed over the last 5 samples. */
+export class DelayEstimator {
+  private samples: number[] = [];
+
+  constructor(private readonly window = 5) {}
+
+  addRoundTrip(rttMs: number): void {
+    this.samples.push(rttMs / 2);
+    if (this.samples.length > this.window) this.samples.shift();
+  }
+
+  get delayMs(): number | null {
+    if (this.samples.length === 0) return null;
+    return this.samples.reduce((a, b) => a + b, 0) / this.samples.length;
+  }
+
+  reset(): void {
+    this.samples = [];
+  }
+}
+
+/** Counts events and reports a per-second rate when sampled. */
+export class RateCounter {
+  private count = 0;
+  private lastT = -1;
+  rate = 0;
+
+  tick(): void {
+    this.count++;
+  }
+
+  sample(nowMs: number): number {
+    if (this.lastT < 0) {
+      this.lastT = nowMs;
+      this.count = 0;
+      return this.rate;
+    }
+    const dt = nowMs - this.lastT;
+    if (dt >= 1000) {
+      this.rate = (this.count * 1000) / dt;
+      this.count = 0;
+      this.lastT = nowMs;
+    }
+    return this.rate;
+  }
+}
+
+// ---------------------------------------------------------------- control messages
+
+export type Possession = 'attack' | 'defence';
+
+/** Pad to host, on the reliable control channel. */
+export type PadMessage =
+  | { t: 'hello'; token: string; name?: string }
+  | { t: 'pong'; id: number }
+  | { t: 'calibrated' }
+  | { t: 'feint'; dir: -1 | 1 }
+  | { t: 'pause' }
+  | { t: 'state'; a: number[] }; // fallback only: the 8 state bytes as numbers
+
+/** Host to pad, on the reliable control channel. */
+export type HostMessage =
+  | { t: 'welcome'; player: number; reconnect: boolean }
+  | { t: 'full' }
+  | { t: 'ping'; id: number }
+  | { t: 'possession'; v: Possession }
+  | { t: 'pause'; paused: boolean };
+
+export function isPadMessage(m: unknown): m is PadMessage {
+  if (typeof m !== 'object' || m === null) return false;
+  const o = m as Record<string, unknown>;
+  switch (o.t) {
+    case 'hello':
+      return typeof o.token === 'string';
+    case 'pong':
+      return typeof o.id === 'number';
+    case 'calibrated':
+    case 'pause':
+      return true;
+    case 'feint':
+      return o.dir === -1 || o.dir === 1;
+    case 'state':
+      return Array.isArray(o.a);
+    default:
+      return false;
+  }
+}
+
+export function isHostMessage(m: unknown): m is HostMessage {
+  if (typeof m !== 'object' || m === null) return false;
+  const o = m as Record<string, unknown>;
+  switch (o.t) {
+    case 'welcome':
+      return typeof o.player === 'number';
+    case 'full':
+      return true;
+    case 'ping':
+      return typeof o.id === 'number';
+    case 'possession':
+      return o.v === 'attack' || o.v === 'defence';
+    case 'pause':
+      return typeof o.paused === 'boolean';
+    default:
+      return false;
+  }
+}
+
+// ---------------------------------------------------------------- rooms
+
+/** A room code of 4 letters. `rand` returns a number in [0, 1); pass a seeded one in tests. */
+export function makeRoomCode(rand: () => number = Math.random): string {
+  let s = '';
+  for (let i = 0; i < ROOM_CODE_LENGTH; i++) {
+    s += ROOM_ALPHABET[Math.floor(rand() * ROOM_ALPHABET.length)] ?? 'A';
+  }
+  return s;
+}
+
+export function normaliseRoomCode(input: string): string {
+  return input.toUpperCase().replace(/[^A-Z]/g, '').slice(0, ROOM_CODE_LENGTH);
+}
+
+export function isValidRoomCode(code: string): boolean {
+  if (code.length !== ROOM_CODE_LENGTH) return false;
+  for (const ch of code) if (!ROOM_ALPHABET.includes(ch)) return false;
+  return true;
+}
+
+export function hostPeerId(code: string): string {
+  return PEER_PREFIX + code;
+}
+
+export function padUrl(origin: string, code: string): string {
+  return `${origin.replace(/\/$/, '')}/pad/?room=${code}`;
+}
