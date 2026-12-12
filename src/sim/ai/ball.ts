@@ -891,12 +891,25 @@ export function interceptPoint(m: AiMatch, me: Player): { x: number; y: number; 
   const tLand = air ? (b.vz + Math.sqrt(Math.max(0, b.vz * b.vz + 2 * g * (b.z - r)))) / g : 0;
   const accel = SIM.player.accel;
   const top = SIM.player.sprintSpeed;
-  const dAcc = (top * top) / (2 * accel);
-  const reachTime = (d: number) => (d <= 0 ? 0 : d < dAcc ? Math.sqrt((2 * d) / accel) : top / accel + (d - dAcc) / top);
+  // the seconds to cover `d` metres from a running start of `v0` m/s towards it (accelerating to the top speed): a player already
+  // running at the ball is not counted from a standstill, which put him a step behind every ball he could in fact have met
+  const reachTime = (d: number, v0: number) => {
+    if (d <= 0) return 0;
+    const tTop = Math.max(0, (top - v0) / accel);
+    const dTop = v0 * tTop + 0.5 * accel * tTop * tTop;
+    if (d <= dTop) return (-v0 + Math.sqrt(v0 * v0 + 2 * accel * d)) / accel;
+    return tTop + (d - dTop) / top;
+  };
+  const mvx = Math.cos(me.heading) * me.speed;
+  const mvy = Math.sin(me.heading) * me.speed;
   let px = b.x;
   let py = b.y;
   let found = false;
   let tFound = 4;
+  // when he can meet it nowhere: the place on its path where he comes nearest to being in time (he catches the ball as it slows)
+  let bx = b.x;
+  let by = b.y;
+  let bSlack = Infinity;
   for (let k = 1; k <= 40; k++) {
     const t = k * 0.1;
     // step 5: a ball in the air cannot be taken in the air (the world gives it to a foot only below 0.6 m): the receiver runs to where it comes
@@ -912,11 +925,25 @@ export function interceptPoint(m: AiMatch, me: Player): { x: number; y: number; 
     }
     px = b.x + ux * s;
     py = b.y + uy * s;
-    if (reachTime(Math.max(0, Math.hypot(px - me.x, py - me.y) - 0.5)) <= t) {
+    const dx = px - me.x;
+    const dy = py - me.y;
+    const dd = Math.hypot(dx, dy);
+    const along = dd > 1e-6 ? Math.min(top, Math.max(0, (mvx * dx + mvy * dy) / dd)) : 0;
+    const slack = reachTime(Math.max(0, dd - 0.5), along) - t;
+    if (slack <= 0) {
       found = true;
       tFound = t;
       break;
     }
+    if (slack < bSlack) {
+      bSlack = slack;
+      bx = px;
+      by = py;
+    }
+  }
+  if (!found) {
+    px = bx;
+    py = by;
   }
   return { x: clamp(px, -L / 2 - 1, L / 2 + 1), y: clamp(py, -W / 2 - 1, W / 2 + 1), t: tFound, ok: found };
 }

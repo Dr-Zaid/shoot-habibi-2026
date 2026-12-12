@@ -15,7 +15,7 @@ import { SIM } from './config';
 import { Brains, type Difficulty } from './ai';
 import { chooseTaker, planSetPiece, walkInput } from './ai/setpiece';
 import { FORMATIONS } from './formations';
-import { HumanControl, type HumanSeat } from './human';
+import { HumanControl, type HumanSeat, type PassPreview } from './human';
 import { Rng } from './rng';
 import { AdvantagePlay, cardAfterAdvantage, contextFor, judge, offersAdvantage, type Card, type CardReason, type Decision, type FoulContext, type Offence } from './rules/referee';
 import { RESTART, cornerFor, goalKickFor, inPenaltyArea, restartForBallOut, shortBy, type RestartKind, type SetPiece } from './rules/restarts';
@@ -256,6 +256,15 @@ export class Match {
   /** How many times faster than real time the match clock runs: 9 at 5-minute halves. */
   get clockSpeed(): number {
     return MATCH_MINUTES_PER_HALF / this.halfMinutes;
+  }
+
+  /**
+   * Who a Pass, a Through and a Long from human `h`'s controlled player would go to if he let go now (player indices, -1 for nobody).
+   * Every step while his team has the ball and his player holds it; -1 otherwise. It is the assist's own choice, with a steadiness
+   * rule (see `HumanControl.updatePreview`), and the release uses it, so the player named is the one who gets the ball.
+   */
+  passPreview(h: number): PassPreview {
+    return this.control ? this.control.previewOf(h) : { pass: -1, through: -1, long: -1 };
   }
 
   /** The player index human `h` controls now (step 6), or -1 when the match has no such human. For the drawing and the tests. */
@@ -872,6 +881,8 @@ export class Match {
       setPieces: this.setPieceLog.length,
       world: this.world.snapshot(),
       controlled: this.control ? this.control.snapshot() : [],
+      /** For each human, who a Pass, Through and Long would go to now (player index, -1 none): the drawing marks that player. */
+      passPreview: this.control ? this.control.previewSnapshot() : [],
     };
   }
 }

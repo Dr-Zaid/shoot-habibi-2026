@@ -141,8 +141,14 @@ function hold(pb: PlayerBrain): void {
   pb.ty = pb.spotY;
 }
 
-/** Offer a pass: stand at least `minDistance` from the carrier, but never outside the block (so support cannot stretch the team). */
+/** Offer a pass: stand where the team brain's support plan put him (open lane, a sensible distance and angle: support.ts). */
 function support(t: TeamBrain, pb: PlayerBrain, carrier: Player, dir: number): void {
+  if (pb.supRole !== null) {
+    pb.state = 'support';
+    pb.tx = pb.supX;
+    pb.ty = pb.supY;
+    return;
+  }
   let dx = pb.spotX - carrier.x;
   let dy = pb.spotY - carrier.y;
   const d = Math.hypot(dx, dy);
@@ -171,6 +177,13 @@ function support(t: TeamBrain, pb: PlayerBrain, carrier: Player, dir: number): v
  */
 function makeRun(t: TeamBrain, pb: PlayerBrain, m: AiMatch, rng: Rng, dir: number): boolean {
   const R = AI.run;
+  if (pb.behind && pb.runUntil > m.steps) {
+    // a run in behind the defence (support.ts): sprint to the place the team brain found
+    pb.state = 'run';
+    pb.tx = pb.runX;
+    pb.ty = pb.runY;
+    return true;
+  }
   if (pb.runUntil <= m.steps && m.world.ball.x * dir > R.ballDepth && rng.chance(R.chance)) {
     pb.runUntil = m.steps + Math.round(rng.range(R.minSeconds, R.maxSeconds) / SIM.dt);
   }
@@ -223,7 +236,7 @@ export function steer(pb: PlayerBrain, me: Player, out: SimInput): void {
   if (me.stamina < S.tired) pb.tired = true;
   else if (me.stamina > S.rested) pb.tired = false;
 
-  const eager = pb.state === 'press' || pb.state === 'chase';
+  const eager = pb.state === 'press' || pb.state === 'chase' || (pb.state === 'run' && pb.behind);
   let speed: number;
   if (pb.state === 'carry') {
     // dribbling: at the speed he chose, but a tired player jogs, and a sharp turn is taken at a jog (at full sprint it would knock the ball loose)
@@ -234,6 +247,8 @@ export function steer(pb: PlayerBrain, me: Player, out: SimInput): void {
   else if (pb.tired) speed = SIM.player.jogSpeed;
   else speed = d >= S.sprintFrom ? SIM.player.sprintSpeed : d >= S.fastFrom ? S.fastSpeed : SIM.player.jogSpeed;
   // arrive: slow down so he can stop on the spot
-  speed = Math.min(speed, Math.sqrt(2 * S.arriveDecel * Math.max(0, d - S.stop)));
+  // (a player going for a ball does not stop on its place: he runs on through it and takes it as it comes, `chaseDecelFactor` times as hard a stop;
+  // slowing to stop on the spot put a receiver a step short of a pass that was meant to reach him)
+  speed = Math.min(speed, Math.sqrt(2 * S.arriveDecel * (pb.state === 'chase' ? S.chaseDecelFactor : 1) * Math.max(0, d - S.stop)));
   setMove(out, dx / d, dy / d, speed);
 }

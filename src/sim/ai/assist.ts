@@ -49,15 +49,42 @@ export const ASSIST = {
   maxRange: 55,
   /** Of two teammates equally lined up, how much the further one loses: score = angle / cone + this x distance / maxRange. */
   distanceWeight: 0.5,
-  /** A ground ball arrives at the receiver at a speed in this band (m/s), else the power is moved to its edge. */
-  minArrive: 4,
-  maxArrive: 18,
+  /**
+   * A ground ball arrives at the receiver at a speed in this band (m/s), else the power is moved to its edge. The slow end is 8 m/s
+   * (it was 4): a ball that creeps in takes two seconds over twenty metres and is cut out or left short; the fast end is 14 (it was 18):
+   * a receiver running onto a ball adds his own speed to it, and the world bounces anything over 22 m/s relative off him.
+   */
+  minArrive: 8,
+  maxArrive: 14,
   /** A lofted ball keeps the person's hold while it lands within this share of the distance of the receiver's place. */
   longTolerance: 0.25,
   /** How far beyond the receiver a through ball is aimed (m). */
   throughAhead: 5,
   /** The distance (m) taken for the error of a pass that goes nowhere in particular. */
   freeRange: 20,
+  /**
+   * Open players first: an opponent nearer than `laneClear` m to the line from the passer to the teammate (or standing on the teammate)
+   * adds up to `lanePenalty` to his score, so of two teammates the stick points at about equally, the open one gets the ball. A loft goes
+   * over the lane, so for a lofted ball only an opponent on the receiver himself counts.
+   */
+  laneClear: 3.5,
+  lanePenalty: 0.7,
+  /** A lofted ball is not for a teammate nearer than this (m); a through ball not for one more than `throughBehind` m behind the passer. */
+  longMinRange: 12,
+  throughBehind: 2,
+  /**
+   * The preview's steadiness (human.ts): the teammate who is the target stays the target unless another's score is better by more than
+   * `hysteresis` (the score runs about 0 to 1.5), and after the target changes it stays for at least `dwellSteps` steps (15 = a quarter of
+   * a second) unless he stops being a candidate at all. So with a steady stick the target changes at most once per quarter second.
+   */
+  hysteresis: 0.08,
+  dwellSteps: 15,
+  /**
+   * The pass assist steadies the passer's aim: a ball sent to a chosen teammate has this share of the usual angular error (the same error
+   * model, the passer's own ratings, the pressure on him, his body angle and so on all still count, the whole spread is just smaller).
+   * Without it a 60-rated passer put one pass in six more than 4 m wide of a teammate 17 m away, which no receiver can reach.
+   */
+  errorShare: 0.5,
 } as const;
 
 const DT = SIM.dt;
@@ -106,13 +133,41 @@ function nearestOpponent(m: AiMatch, me: Player): number {
   return d;
 }
 
-/** The teammate best lined up with the direction `aim` (rad) from this player, or -1. */
-export function pickReceiver(m: AiMatch, index: number, aim: number): number {
+/** A teammate the stick points at, with his score (lower is better). */
+export interface ReceiverScore {
+  index: number;
+  score: number;
+}
+
+/**
+ * The smallest distance (m) any opponent has to the line from (ox, oy) to (tx, ty), looked at from 1.5 m out (the passer's own
+ * marker is not "in the lane") to `tail` m beyond the teammate (so an opponent standing on him counts).
+ */
+export function laneClearance(m: AiMatch, team: number, ox: number, oy: number, tx: number, ty: number, tail = 1.5): number {
+  const dx = tx - ox;
+  const dy = ty - oy;
+  const D = Math.hypot(dx, dy) || 1;
+  const ux = dx / D;
+  const uy = dy / D;
+  let best = Infinity;
+  for (const p of m.world.players) {
+    if (!p.active || p.team === team) continue;
+    const rx = p.x - ox;
+    const ry = p.y - oy;
+    const s = rx * ux + ry * uy;
+    if (s < 1.5 || s > D + tail) continue;
+    best = Math.min(best, Math.hypot(rx - ux * s, ry - uy * s));
+  }
+  return best;
+}
+
+/** Every teammate the stick (or the way he faces) points at for this kind of kick, and his score: angle / cone + distance weight + a lane penalty. */
+export function receiverScores(m: AiMatch, index: number, aim: number, kind: KickKind = 'pass'): ReceiverScore[] {
   const w = m.world;
   const me = w.players[index] as Player;
   const cone = (ASSIST.coneDeg * Math.PI) / 180;
-  let best = -1;
-  let bestScore = Infinity;
+  const dir = m.attackDir[me.team] as number;
+  const out: ReceiverScore[] = [];
   const base = me.team * STARTERS;
   for (let slot = 1; slot < STARTERS; slot++) {
     const i = base + slot;
@@ -123,28 +178,65 @@ export function pickReceiver(m: AiMatch, index: number, aim: number): number {
     const dy = mate.y - me.y;
     const d = Math.hypot(dx, dy);
     if (d < ASSIST.minRange || d > ASSIST.maxRange) continue;
+    if (kind === 'long' && d < ASSIST.longMinRange) continue;
+    if (kind === 'through' && dx * dir < -ASSIST.throughBehind) continue;
     const angle = Math.abs(wrapPi(Math.atan2(dy, dx) - aim));
     if (angle > cone) continue;
-    const score = angle / cone + (ASSIST.distanceWeight * d) / ASSIST.maxRange;
-    if (score < bestScore) {
-      bestScore = score;
-      best = i;
-    }
+    // a loft is cut out only where it comes down: an opponent standing on the receiver
+    const clear = kind === 'long' ? laneClearance(m, me.team, mate.x - 3, mate.y, mate.x, mate.y, 0.5) : laneClearance(m, me.team, me.x, me.y, mate.x, mate.y);
+    const blocked = clear >= ASSIST.laneClear ? 0 : 1 - clear / ASSIST.laneClear;
+    out.push({ index: i, score: angle / cone + (ASSIST.distanceWeight * d) / ASSIST.maxRange + ASSIST.lanePenalty * blocked });
   }
+  return out;
+}
+
+/**
+ * The teammate this kick would go to, or -1: the best score among the teammates inside the cone round `aim`. `incumbent` is the
+ * teammate who is the target now (the preview's state): he keeps it unless another is better by `ASSIST.hysteresis`, and with
+ * `hold` he keeps it whatever (the dwell time after a change), as long as he is still a candidate.
+ */
+export function pickReceiver(m: AiMatch, index: number, aim: number, kind: KickKind = 'pass', incumbent = -1, hold = false): number {
+  const all = receiverScores(m, index, aim, kind);
+  let best = -1;
+  let bestScore = Infinity;
+  let inc = Infinity;
+  for (const c of all) {
+    if (c.score < bestScore) {
+      bestScore = c.score;
+      best = c.index;
+    }
+    if (c.index === incumbent) inc = c.score;
+  }
+  if (incumbent >= 0 && Number.isFinite(inc) && (hold || bestScore > inc - ASSIST.hysteresis)) return incumbent;
   return best;
+}
+
+/** The direction (rad) a kick is aimed along: the stick, or the way he faces when it is at rest. */
+export function aimOf(me: Player, stickX: number, stickY: number): number {
+  return Math.hypot(stickX, stickY) > SIM.player.stickDeadzone ? Math.atan2(stickY, stickX) : me.heading;
+}
+
+/** Where a teammate will be in `t` seconds: running on the way he runs, but no further than the place a computer teammate is heading for. */
+function mateAt(m: AiMatch, index: number, mate: Player, t: number): { x: number; y: number } {
+  if (mate.speed <= 1.2) return { x: mate.x, y: mate.y };
+  let travel = mate.speed * t;
+  const brain = m.brains?.teams[mate.team as 0 | 1].players[index % STARTERS];
+  if (brain && brain.moving && (m.control?.humanOf(index) ?? -1) < 0 && index % STARTERS !== 0) {
+    travel = Math.min(travel, Math.hypot(brain.tx - mate.x, brain.ty - mate.y));
+  }
+  return { x: mate.x + Math.cos(mate.heading) * travel, y: mate.y + Math.sin(mate.heading) * travel };
 }
 
 /**
  * What happens to a kick the player at `index` lets go of. `stickX`/`stickY` is his stick at that moment, `power` the power
  * his hold gave. The random numbers come from `rng`, drawn in a fixed order (two for the error).
  */
-export function assistKick(m: AiMatch, index: number, kindIn: KickKind, stickX: number, stickY: number, power: number, rng: Rng, throwIn = false): KickAssist {
+export function assistKick(m: AiMatch, index: number, kindIn: KickKind, stickX: number, stickY: number, power: number, rng: Rng, throwIn = false, forced?: number): KickAssist {
   // a throw-in's throw: whatever button he used, it is a pass, aimed at the teammate best lined up, with the throw's own flight
   const kind: KickKind = throwIn ? 'pass' : kindIn;
   const w = m.world;
   const me = w.players[index] as Player;
-  const stick = Math.hypot(stickX, stickY);
-  const aim = stick > SIM.player.stickDeadzone ? Math.atan2(stickY, stickX) : me.heading;
+  const aim = aimOf(me, stickX, stickY);
   const body: Body = { x: me.x, y: me.y, heading: me.heading, speed: me.speed, strongFoot: me.strongFoot };
   const out: KickAssist = { dx: Math.cos(aim), dy: Math.sin(aim), power, receiver: -1, ax: Number.NaN, ay: Number.NaN, eta: 0 };
   let range: number = ASSIST.freeRange;
@@ -153,14 +245,15 @@ export function assistKick(m: AiMatch, index: number, kindIn: KickKind, stickX: 
     const dir = m.attackDir[me.team] as number;
     range = Math.hypot((L / 2) * dir - me.x, me.y);
   } else {
-    const r = pickReceiver(m, index, aim);
+    // `forced`: the target the preview showed (human.ts), so what was shown is what the ball goes to
+    const r = forced !== undefined ? forced : pickReceiver(m, index, aim, kind);
     if (r >= 0) {
       out.receiver = r;
       range = throwIn ? planAssistedThrow(body, w.players[r] as Player, power, out) : planAssisted(m, body, kind, r, power, out);
     }
   }
 
-  const sigma = errorSigma({
+  const sigma = (out.receiver >= 0 ? ASSIST.errorShare : 1) * errorSigma({
     kind,
     rating: ratingOf(me, kind === 'shoot' ? 'shooting' : 'passing'),
     bodyAngle: Math.abs(wrapPi(Math.atan2(out.dy, out.dx) - me.heading)),
@@ -187,10 +280,10 @@ function planAssisted(m: AiMatch, body: Body, kind: KickKind, r: number, power: 
   const vx = moving ? ux * mate.speed : 0;
   const vy = moving ? uy * mate.speed : 0;
   const ahead = kind === 'through' ? ASSIST.throughAhead : 0;
-  const lead = (t: number) => ({
-    x: clamp(mate.x + vx * t + ux * ahead, -L / 2 - 1, L / 2 + 1),
-    y: clamp(mate.y + vy * t + uy * ahead, -W / 2 - 1, W / 2 + 1),
-  });
+  const lead = (t: number) => {
+    const at = mateAt(m, r, mate, t);
+    return { x: clamp(at.x + ux * ahead, -L / 2 - 1, L / 2 + 1), y: clamp(at.y + uy * ahead, -W / 2 - 1, W / 2 + 1) };
+  };
 
   if (kind === 'long') return planAssistedLong(body, mate, vx, vy, power, out);
 

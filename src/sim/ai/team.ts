@@ -15,6 +15,10 @@ import type { SimInput, World } from '../world';
 import { AI, type Difficulty } from './tuning';
 import type { KickKind } from '../world';
 import { keeperSpot } from './keeper';
+import { planSupport } from './support';
+
+/** What a supporting teammate offers the carrier: a forward option, a square one across, a safe one behind. */
+export type SupportRole = 'ahead' | 'square' | 'back';
 
 export type PlayerState = 'hold' | 'support' | 'run' | 'mark' | 'press' | 'cover' | 'carry' | 'chase' | 'keeper';
 
@@ -32,6 +36,10 @@ export interface AiMatch {
   /** Step 3's ball play (passing, shooting, tackling, receiving) is on (the default of `Match` since step 5). Off: the carrier runs the step-2 stand-in dribble and nobody tackles. */
   readonly ballPlay?: boolean;
   /** The restart being set up (Milestone 4, step 2), or null in open play. Its taker chooses his kick by the restart's own rules (no dribble, a throw for a throw-in). */
+  /** The humans' control (Match has it): who plays each seat, so the brains can tell a teammate a person drives. */
+  readonly control?: { humanOf(index: number): number } | null;
+  /** The computer players' brains (Match has them), so the human's pass assist can read where a computer teammate is heading. */
+  readonly brains?: { readonly teams: readonly [TeamBrain, TeamBrain] } | null;
   readonly setPiece?: { readonly kind: 'throwIn' | 'goalKick' | 'corner' | 'droppedBall'; readonly taker: number } | null;
 }
 
@@ -105,6 +113,16 @@ export class PlayerBrain {
   /** Where his place in the shape is this update (world). */
   spotX = 0;
   spotY = 0;
+  /** Support play (support.ts): the role he has this update (null: none) and the one he had at the update before, where he is to stand (world), and whether he is checking towards the ball (a marked supporter). */
+  supRole: SupportRole | null = null;
+  supRoleLast: SupportRole | null = null;
+  supX = 0;
+  supY = 0;
+  checking = false;
+  /** A run in behind the defence: where to (world), and whether the current run is one of these (he sprints it). */
+  runX = 0;
+  runY = 0;
+  behind = false;
 
   // ---- on the ball (step 3)
   /** He held the ball at his last decision (so the thinking time starts when he gets it). */
@@ -163,6 +181,11 @@ export class TeamBrain {
   /** A human holds Call help: until this match step the keeper comes out towards an opponent's ball (see `keeperDecide`). */
   keeperOutUntil = -1;
   readonly supports: boolean[] = [];
+  /** Where each of the three support roles stood at the last update (world), so a spot keeps its place unless another is clearly better. */
+  readonly supLast: Array<{ x: number; y: number } | null> = [null, null, null];
+  /** The striker making a run in behind the defence (slot, -1 none), and the step before which no new run is sent. */
+  runnerSlot = -1;
+  runRestUntil = 0;
   /** For each slot, the opponent (world index) he marks, or -1. */
   readonly marks: number[] = [];
 
@@ -201,7 +224,7 @@ export class TeamBrain {
   }
 
   /** A player can be given a role: he is an outfield player, on the pitch, and no human has him. */
-  private eligible(slot: number, human: HumanInputs): boolean {
+  eligible(slot: number, human: HumanInputs): boolean {
     if (slot < 1) return false;
     const i = this.base + slot;
     return human[i] == null;
@@ -290,23 +313,8 @@ export class TeamBrain {
     }
     const owner = w.players[ball.owner]!;
     if (owner.team === this.team) {
-      // we have it: the three places nearest the carrier offer themselves, at a distance
-      const carrierSlot = ball.owner - this.base;
-      for (let k = 0; k < AI.support.count; k++) {
-        let best = -1;
-        let bestD = Infinity;
-        for (let s = 1; s < STARTERS; s++) {
-          if (this.supports[s] || s === carrierSlot || !this.eligible(s, human) || (this.players[s] as PlayerBrain).runUntil > m.steps) continue;
-          const pb = this.players[s] as PlayerBrain;
-          const d = Math.hypot(pb.spotX - owner.x, pb.spotY - owner.y);
-          if (d < bestD) {
-            bestD = d;
-            best = s;
-          }
-        }
-        if (best < 0) break;
-        this.supports[best] = true;
-      }
+      // we have it: three teammates offer an option each (support.ts), a striker may run in behind
+      planSupport(this, m, owner, human);
       return;
     }
 
