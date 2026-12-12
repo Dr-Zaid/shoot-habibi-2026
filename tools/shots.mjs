@@ -178,6 +178,29 @@ try {
       await page.evaluate(() => window.__game.advance(162, { draw: 1 }));
       await shot('14-ribbon-later');
     }
+    if (process.env.SHOTS_DETAIL === 'net') {
+      const depths = [];
+      for (const [frame, advance] of [0, 8, 5, 12, 28, 52].entries()) {
+        const shift = await page.evaluate(n => {
+          window.view = { eye: [47.5, 2.9, 7.5], target: [53.5, 1.25, 0] };
+          const game = window.__game;
+          if (!n) {
+            game.world.placeBall(51.86, -2.3);
+            Object.assign(game.world.ball, { z: .92, vx: 26, vz: 2 });
+          }
+          game.advance(n, { draw: 1 });
+          const net = window.capture.scene.getObjectsByProperty('name', 'net').find(m => m.parent.position.x > 0);
+          const p = net.geometry.attributes.position;
+          let max = 0;
+          for (let i=0; i<p.count; i++) max = Math.max(max,p.getX(i));
+          return max - 2;
+        }, advance);
+        depths.push(shift);
+        await shot((frame + 13) + '-net');
+      }
+      console.log('net displacement in m', depths);
+      if (depths[0] !== 0 || Math.max(...depths) < .2 || Math.abs(depths.at(-1)) > .09) throw Error('net response');
+    }
     if (errors.length) throw Error(errors.join('\n'));
   }
   if (PART === 'practice') {

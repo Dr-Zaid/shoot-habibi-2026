@@ -56,3 +56,9 @@ Reviewed `making-of/stages/06-graphics/shots/06-crowd/` (match 03–06, wide 07�
 Generated 32 alternating panels with a moving light sweep, a diagonal colour change and filtered LED dots. Only YOUR AD HERE is displayed. Checked readability at midfield and animation across captures 13 and 14.
 
 Reviewed `making-of/stages/06-graphics/shots/07-boards/` (match 03–06, wide 07–10, pitch level 11). SwiftShader ms/frame — Low 433.30   Medium 574.95   High 833.20   Ultra 1149.90. `verify:fast` passed (511 + 2), Vite build passed (large chunk warning), size checks passed. Movement 89335 B, body 20588 B, all files 1,045,160 B.
+
+### 08-net · Simulate net impacts across a pinned spring lattice
+
+Both goals now have shared knots at the seams, supporting rails and a sagging roof. Reviewed 13–18 on a 26 m/s strike. Maximum sampled displacement was 0.677 m, falling to 0.006 m by step 105. The ball and scoring remain authoritative in the simulation.
+
+Reviewed `making-of/stages/06-graphics/shots/08-net/` (match 03–06, wide 07–10, pitch level 11). SwiftShader ms/frame — Low 541.65   Medium 799.95   High 883.30   Ultra 1549.90. `verify:fast` passed (511 + 2), Vite build passed (large chunk warning), size checks passed. Movement 89335 B, body 20588 B, all files 1,046,092 B.

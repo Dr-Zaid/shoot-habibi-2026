@@ -3,6 +3,7 @@
  * The players are the Milestone 2 bodies (src/render/players.ts); the rings at their feet and the ball stay simple shapes.
  */
 import * as THREE from 'three';
+import { GoalNet } from './stadium/net';
 import { addBoards } from './stadium/boards';
 import { Crowd } from './stadium/crowd';
 import { turf, grassBlades } from './stadium/turf';
@@ -122,6 +123,7 @@ const MARK_IN = 0.86;
 const MARK_OUT = 1.16;
 
 export class Stage {
+  private readonly nets = [new GoalNet(-1), new GoalNet(1)] as const;
   private readonly boards: ReturnType<typeof addBoards>;
   private readonly crowd: Crowd;
   private readonly blades: ReturnType<typeof grassBlades>;
@@ -177,7 +179,7 @@ export class Stage {
     pitch.rotation.x = -Math.PI / 2;
     this.scene.add(pitch);
 
-    this.scene.add(buildGoal(-1), buildGoal(1));
+    this.scene.add(buildGoal(-1, this.nets[0]), buildGoal(1, this.nets[1]));
 
     for (let i = 0; i < 2; i++) this.figures.push(this.buildFigure());
     this.bodies = new PlayerBodies(this.scene, looks);
@@ -427,6 +429,7 @@ export class Stage {
   /** Call after every simulation step: feeds the movement solvers from the simulation. */
   afterStep(world: World, restarted = false): void {
     this.bodies.step(world, restarted);
+    for (const net of this.nets) net.step(world.ball, restarted);
   }
 
   /** How far player `i`'s arms-wide celebration is in, 0..1. */
