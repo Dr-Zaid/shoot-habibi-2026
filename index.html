@@ -17,7 +17,7 @@
     h1 { margin:0 0 6px; font-size:34px; letter-spacing:0.02em; }
     .sub { color:var(--dim); margin:6px 0 10px; }
     #qr { background:#fff; padding:14px; border-radius:12px; display:inline-block; line-height:0; }
-    #qr svg { width:min(30vh, 250px); height:min(30vh, 250px); display:block; }
+    #qr svg { width:clamp(140px, 98vh - 578px, 250px); height:clamp(140px, 98vh - 578px, 250px); display:block; }
     #roomCode { font:700 38px/1 ui-monospace, Menlo, monospace; letter-spacing:0.25em; margin:12px 0 4px; }
     #padUrl { color:var(--dim); font:14px ui-monospace, Menlo, monospace; word-break:break-all; margin-bottom:8px; }
     .players { display:flex; gap:12px; justify-content:center; margin:10px 0; }
@@ -32,6 +32,7 @@
       padding:10px 14px; font:12px/1.5 ui-monospace, Menlo, monospace; white-space:pre; color:var(--text); max-width:calc(100vw - 24px); overflow:auto;
     }
     #overlay.hidden { display:none; }
+    #overlay::after { content:attr(data-graphics); color:var(--accent); }
     #overlay .h { color:var(--dim); }
     #overlay .p1 { color:#7db0ff; } #overlay .p2 { color:#ff8f86; }
     #overlay .bad { color:var(--bad); }
@@ -78,6 +79,9 @@
         <div class="opts"><span>Half length</span><span class="seg" id="halfSeg"><button data-half="3">3 min</button><button data-half="5" class="on">5 min</button><button data-half="8">8 min</button></span></div>
         <div class="opts"><span>Computer</span><span class="seg" id="diffSeg"><button data-diff="easy">Easy</button><button data-diff="normal" class="on">Normal</button><button data-diff="hard">Hard</button><button data-diff="legend">Legend</button></span></div>
       </div>
+      <div class="opts"><span>Graphics</span><span class="seg" id="graphicsSeg" role="group" aria-label="Graphics">
+        <button value="Auto">Auto</button><button value="Low">Low</button><button value="Medium">Medium</button><button value="High">High</button>
+      </span></div>
       <p class="sub">Scan with your phone camera to use it as the controller</p>
       <div id="qr"></div>
       <div id="roomCode">----</div>

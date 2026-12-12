@@ -10,6 +10,8 @@
 //   rules (Milestone 4 drawing): the match page, no phone, stepped with `__game.advance`: the pass-target mark before a pass, the stamina ring
 //     after a sprint, a slide tackle, a player knocked down, the foul caption, a throw-in being taken (held behind the head, and the
 //     throw). Each waits for the state it shoots (a slide active, a player knocked, a caption on, a set piece ready), never a step count.
+//   graphics: after vite build, capture Auto timings, debug overlay and each level at the same match frame.
+//     Uses the production preview. Set SHOTS_DIST if the build used a custom --outDir.
 // The frame rate shown in these pictures is from a browser with no graphics card. It is not the real frame rate.
 import { createRequire } from 'node:module';
 import { spawn, execFileSync } from 'node:child_process';
@@ -23,7 +25,7 @@ const OUT = process.argv[2];
 const PART = process.argv[3] ?? 'practice';
 /** An optional fourth argument is put before the extension of every match picture (a second run never overwrites the first). */
 const TAG = process.argv[4] ?? '';
-if (!OUT || !['practice', 'match', 'rules'].includes(PART)) { console.error("usage: node tools/shots.mjs <output folder> [practice|match|rules]"); process.exit(2); }
+if (!OUT || !['practice', 'match', 'rules', 'graphics'].includes(PART)) { console.error("usage: node tools/shots.mjs <output folder> [practice|match|rules|graphics]"); process.exit(2); }
 const PORT = Number(process.env.SHOTS_PORT || 5193); // another agent can take its own port: SHOTS_PORT=5293
 const BASE = `https://localhost:${PORT}`;
 const require = createRequire(join(PROJECT, 'package.json'));
@@ -45,14 +47,60 @@ async function waitFor(fn, ms, what) {
   throw new Error('timeout: ' + what);
 }
 
-const server = spawn('npx', ['vite', '--port', String(PORT), '--strictPort'], { cwd: PROJECT, stdio: ['ignore', 'pipe', 'pipe'] });
+const preview = PART === 'graphics' ? ['preview', '--host', 'localhost', '--outDir', process.env.SHOTS_DIST || 'dist'] : [];
+const server = spawn('npx', ['vite', ...preview, '--port', String(PORT), '--strictPort'], { cwd: PROJECT, stdio: ['ignore', 'pipe', 'pipe'] });
 let browser;
 try {
   await waitFor(async () => { try { const r = await fetch(`http://localhost:${PORT}`).catch(() => null); return true; } catch { return false; } }, 3000, 'boot').catch(() => {});
   await sleep(2500);
   browser = await chromium.launch({ executablePath: findChromium(), headless: true,
-    args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--disable-features=WebRtcHideLocalIpsWithMdns'] });
+    args: [
+      '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist',
+      ...(PART === 'graphics'
+        ? ['--single-process', '--in-process-gpu', '--disable-gpu-compositing', '--disable-gpu-rasterization']
+        : ['--disable-features=WebRtcHideLocalIpsWithMdns']),
+    ] });
 
+  if (PART === 'graphics') {
+    const page = await browser.newPage({ ignoreHTTPSErrors: true, viewport: { width: 1440, height: 810 }, deviceScaleFactor: 2 });
+    page.on('pageerror', e => console.error(e.message));
+    await page.goto(`${BASE}/?seed=1&kickoff=0&difficulty=easy`);
+    await page.waitForFunction(() => !!window.__game?.match);
+    console.log(await page.evaluate(() => {
+      if (window.__game.stageError) throw Error(window.__game.stageError);
+      const gl = document.querySelector('#scene').getContext('webgl2');
+      const ext = gl.getExtension('WEBGL_debug_renderer_info');
+      return ext && gl.getParameter(ext.UNMASKED_RENDERER_WEBGL);
+    }));
+    const shot = async name => {
+      const path = join(OUT, name + '.png');
+      if (existsSync(path)) throw Error('already exists: ' + path);
+      await page.screenshot({ path });
+    };
+    await page.waitForFunction(() => document.querySelector('#overlay').dataset.graphics?.includes('Auto →'), null, { timeout: 60000 });
+    const timing = await page.locator('#overlay').getAttribute('data-graphics');
+    if (!timing || timing.includes('—')) throw Error('missing graphics timing');
+    console.log(timing);
+    await shot('01-lobby');
+    await page.keyboard.press('Backquote');
+    await page.waitForSelector('#overlay:not(.hidden)');
+    await shot('02-frame-times');
+    await page.keyboard.press('Backquote');
+    await page.click('#graphicsSeg [value=Medium]');
+    await page.reload();
+    await page.waitForSelector('#graphicsSeg [value=Medium][aria-pressed=true]');
+    console.log('Medium restored after reload');
+    await page.evaluate(() => { window.__game.manual = true; window.__game.kickOff(); });
+    for (const [i, level] of ['Low', 'Medium', 'High'].entries()) {
+      const width = await page.evaluate(level => {
+        document.querySelector('#graphicsSeg [value=' + level + ']').click();
+        window.__game.advance(0, { draw: 1 });
+        return document.querySelector('#scene').width;
+      }, level);
+      if (width !== [1440, 1800, 2880][i]) throw Error('unexpected resolution ' + width + ' for ' + level);
+      await shot('0' + (3 + i) + '-kickoff-' + level);
+    }
+  }
   if (PART === 'practice') {
     const hostCtx = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1440, height: 810 }, deviceScaleFactor: 2 });
     const host = await hostCtx.newPage();

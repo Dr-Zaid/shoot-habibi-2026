@@ -3,6 +3,7 @@
  * The players are the Milestone 2 bodies (src/render/players.ts); the rings at their feet and the ball stay simple shapes.
  */
 import * as THREE from 'three';
+import { Graphics } from '../ui/graphics';
 import { SIM } from '../sim/config';
 import type { World } from '../sim/world';
 import type { CharacterLook } from './character';
@@ -134,6 +135,7 @@ const MARK_IN = 0.86;
 const MARK_OUT = 1.16;
 
 export class Stage {
+  private readonly graphics: Graphics;
   readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
   private readonly camera: THREE.PerspectiveCamera;
@@ -167,7 +169,7 @@ export class Stage {
     looks: readonly CharacterLook[] = PLAYER_LOOKS,
   ) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.graphics = new Graphics();
     this.renderer.setClearColor(0x080b10);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -373,7 +375,15 @@ export class Stage {
     this.aimLights(cx, cz, half);
   }
 
+  private updateResolution(): void {
+    const dpr = window.devicePixelRatio || 1;
+    const level = this.graphics.level;
+    const ratio = level === 'Low' ? Math.min(1, dpr * 0.8) : Math.min(dpr, level === 'Medium' ? 1.25 : 2);
+    if (this.renderer.getPixelRatio() !== ratio) this.renderer.setPixelRatio(ratio);
+  }
+
   resize(): void {
+    this.updateResolution();
     const w = Math.max(1, window.innerWidth);
     const h = Math.max(1, window.innerHeight);
     this.renderer.setSize(w, h, false);
@@ -510,6 +520,9 @@ export class Stage {
    * and the edge markers then follow the players the humans control, not every active player.
    */
   draw(world: World, dt: number, view?: StageView): void {
+    // Manually stepped screenshot frames use a synthetic 0.25 s delta.
+    if (dt <= 0.1) this.graphics.sample(Number(document.timeline.currentTime));
+    this.updateResolution();
     this.matchView = view !== undefined;
     // who each figure (ring set, arrow, edge marker) belongs to: practice, the controller's player; a match, the human's controlled one
     const owners = this.figures.map((_, f) => (view ? (view.controlled[f] ?? -1) : (world.players[f]?.active ? f : -1)));
@@ -638,6 +651,7 @@ export class Stage {
     for (const m of this.edgeMarkers) m.remove();
     for (const a of this.arrows) a.removeFromParent();
     this.bodies.dispose();
+    this.graphics.dispose();
     this.renderer.dispose();
   }
 }
