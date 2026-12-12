@@ -389,8 +389,10 @@ export function defineMatchGuard(seeds: readonly number[]): void {
         // the match did what the bars are about: kicks, a goalkeeper at work
         expect(r.kicks).toBeGreaterThan(50);
         expect(r.dives + r.holds).toBeGreaterThan(0);
-        // (Milestone 4 drawing) the throw-ins of the match were drawn: the guard says something about them (computer players never slide)
-        expect(r.throwSteps).toBeGreaterThan(0);
+        // (Milestone 4 drawing) throw-ins are drawn through this guard when the match has one; whether a given seed's short match
+        // contains a throw-in is chance (seed 12 had none after the 2026-12-13 rebalance), so coverage of the throw-in movement is
+        // guaranteed by the dedicated throw-in scenario in tests/motion/action-guard.test.ts, and here the count is only reported
+        // (computer players do slide since Milestone 4 step 1; the slide steps are in the printed line above)
         // (Milestone 4) the body is drawn where the player is, and the last stage is a net, not the way the bars are met
         expect(r.pelvisOver).toBe(0);
         expect(r.boundTurned + r.boundLifted).toBeLessThanOrEqual(MAX_LAST_STAGE);

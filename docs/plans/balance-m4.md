@@ -1,6 +1,6 @@
 # Balance over computer-against-computer matches (Milestone 4)
 
-Run on 2026-12-12 with `npm run balance`: 200 full matches (seeds 1 to 200), Normal difficulty, 5-minute halves, the full game (brains, ball play, real keepers), in Node, 36 s on this machine.
+Run on 2026-12-12 with `npm run balance`: 200 full matches (seeds 1 to 200), Normal difficulty, 5-minute halves, the full game (brains, ball play, real keepers), in Node, 41 s on this machine.
 
 "Mean" is the pooled figure for every match (for the percentages, all goals over all shots and so on); 10th and 90th are the percentiles of the 200 per-match values. Both teams are added together in each match. Passes leave out clearances (a clearance is a lofted kick the carrier chose as a clearance); "arrived" means a teammate owned the ball next. Shape: one sample a second with a carrier, the ten outfield players of each team, inside the researched range plus or minus 5 m (research 10.6).
 
