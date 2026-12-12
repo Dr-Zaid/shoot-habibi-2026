@@ -92,7 +92,8 @@ try {
   const ctx = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1280, height: 720 } });
   const host = await ctx.newPage();
   host.on('pageerror', (e) => console.log(`[host] pageerror: ${e.message}`));
-  await host.goto(`${BASE}/?seed=1&kickoff=0&difficulty=easy`); // no mode in the address: Match is the default
+  // `gfx=minimum` (here and in the two other host pages below): test setup only; this test checks play and pairing, not graphics.
+  await host.goto(`${BASE}/?seed=1&kickoff=0&difficulty=easy&gfx=minimum`); // no mode in the address: Match is the default
   await waitFor(() => host.evaluate(() => !!window.__game?.match), 20000, 'the match page');
   const g = (fn, arg) => host.evaluate(fn, arg);
   const sum = () => g(() => window.__game.summary());
@@ -224,7 +225,7 @@ try {
   const ctxB = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1280, height: 720 } });
   const hostB = await ctxB.newPage();
   hostB.on('pageerror', (e) => console.log(`[host B] pageerror: ${e.message}`));
-  await hostB.goto(`${BASE}/?mode=match&seed=1&kickoff=0&difficulty=easy`);
+  await hostB.goto(`${BASE}/?mode=match&seed=1&kickoff=0&difficulty=easy&gfx=minimum`);
   let code = '';
   try {
     code = await waitFor(() => hostB.evaluate(() => window.__game?.roomCode || ''), 25000, 'a room code from the broker');
@@ -289,7 +290,7 @@ try {
   // ---- two phones: before kick-off the second phone takes the away team
   const hostC = await (await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1280, height: 720 } })).newPage();
   hostC.on('pageerror', (e) => console.log(`[host C] pageerror: ${e.message}`));
-  await hostC.goto(`${BASE}/?mode=match&seed=1&kickoff=0&difficulty=easy`);
+  await hostC.goto(`${BASE}/?mode=match&seed=1&kickoff=0&difficulty=easy&gfx=minimum`);
   code = await waitFor(() => hostC.evaluate(() => window.__game?.roomCode || ''), 25000, 'a second room code');
   const padA = await connect('tok-match-2a');
   const padB = await connect('tok-match-2b');

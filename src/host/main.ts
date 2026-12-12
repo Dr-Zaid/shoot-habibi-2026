@@ -392,11 +392,17 @@ function controllerLines(i: number, info: ControllerInfo, kbSlot: number): strin
   );
 }
 
+/** A warning while the simulation could not keep up with real time (the catch-up bound or the step budget was hit), for 10 seconds after. */
+function behindNote(): string {
+  if (performance.now() - behind.at > 10_000) return '';
+  return `   <span class="warn">SIM BEHIND: ${behind.lost.toFixed(1)} s dropped in ${behind.frames} frames</span>`;
+}
+
 function renderOverlay(): void {
   const el = $('overlay');
   if (el.classList.contains('hidden')) return;
   const kbSlot = keyboard.used ? keyboardSlot() : -1;
-  let text = `<span class="h">FPS</span> ${fps.toFixed(0)}   <span class="h">room</span> ${roomCode || '----'}${paused ? '   <span class="warn">PAUSED</span>' : ''}${stageError ? '   <span class="bad">3D off</span>' : ''}\n`;
+  let text = `<span class="h">FPS</span> ${fps.toFixed(0)}   <span class="h">room</span> ${roomCode || '----'}${paused ? '   <span class="warn">PAUSED</span>' : ''}${stageError ? '   <span class="bad">3D off</span>' : ''}${behindNote()}\n`;
   if (stage) {
     const m = stage.motionStats();
     const n = world.players.filter((p) => p.active).length;
@@ -417,6 +423,39 @@ let acc = 0;
 let frames = 0;
 let fpsT = last;
 
+/**
+ * The simulation keeps real time however slow drawing is: a slow frame is followed by as many fixed steps as it lasted, so a weak
+ * machine draws fewer pictures but the game does not slow down. A step costs well under a millisecond, so this bound is far above
+ * any frame a playable machine produces; it only stops a stall (a long GC pause, a throttled tab) from becoming a burst of steps.
+ */
+const MAX_CATCH_UP = 0.5;
+/** Wall time (ms) the steps of one frame may take. Past it the rest is dropped, so slow steps cannot make every frame slower. */
+const STEP_BUDGET_MS = 40;
+/** A frame longer than this is a tab that was hidden or a debugger pause, not slowness; the time is dropped without a warning. */
+const STALL = 2;
+/** Simulation time that real time ran ahead of and could not be caught up (seconds), the last time it happened, and how often. */
+const behind = { lost: 0, at: -Infinity, frames: 0 };
+
+/** Runs the fixed steps owed to `acc` (at most the wall-time budget), one `step` call each; the rest is dropped and counted. */
+function catchUp(step: () => void): void {
+  const t0 = performance.now();
+  while (acc >= SIM.dt) {
+    if (performance.now() - t0 > STEP_BUDGET_MS) {
+      noteBehind(acc);
+      acc = 0;
+      return;
+    }
+    step();
+    acc -= SIM.dt;
+  }
+}
+
+function noteBehind(seconds: number): void {
+  behind.lost += seconds;
+  behind.at = performance.now();
+  behind.frames++;
+}
+
 function drawFrame(frameDt: number): void {
   if (mode === 'match' && match) {
     const seats = match.control?.seats.length ?? 0;
@@ -431,7 +470,11 @@ function drawFrame(frameDt: number): void {
 }
 
 function frame(nowMs: number): void {
-  const frameDt = Math.min(0.1, (nowMs - last) / 1000);
+  const realDt = (nowMs - last) / 1000;
+  /** The drawing's delta stays short (camera easing, animation); the simulation gets the real one, bounded by MAX_CATCH_UP. */
+  const frameDt = Math.min(0.1, realDt);
+  const owed = Math.min(MAX_CATCH_UP, realDt);
+  if (realDt > MAX_CATCH_UP && realDt <= STALL && !paused && (mode !== 'match' || started)) noteBehind(realDt - MAX_CATCH_UP);
   last = nowMs;
   room.update();
   if (manual) {
@@ -443,11 +486,8 @@ function frame(nowMs: number): void {
     // the keyboard or a phone's stick closes the lobby and kicks off; nothing runs before that, and not while paused or held
     const humanIn = readHumanInputs(nowMs);
     if (started && !paused && nowMs >= holdUntil) {
-      acc += frameDt;
-      while (acc >= SIM.dt) {
-        stepMatchOnce(humanIn, true, nowMs);
-        acc -= SIM.dt;
-      }
+      acc += owed;
+      catchUp(() => stepMatchOnce(humanIn, true, nowMs));
     } else {
       acc = 0;
     }
@@ -460,17 +500,16 @@ function frame(nowMs: number): void {
     }
   } else {
     if (!paused) {
-      acc += frameDt;
+      acc += owed;
       const inputs = readInputs(nowMs);
-      while (acc >= SIM.dt) {
+      catchUp(() => {
         world.step(inputs);
         for (let i = 0; i < 2; i++) {
           const o = world.ball.owner;
           (practiceModes[i] as ModeTracker).update((o < 0 ? 'loose' : o === i ? 'ours' : 'theirs') satisfies Holder);
         }
         stage?.afterStep(world);
-        acc -= SIM.dt;
-      }
+      });
     } else {
       acc = 0;
     }

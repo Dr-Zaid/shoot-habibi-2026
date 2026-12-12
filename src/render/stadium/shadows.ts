@@ -93,10 +93,11 @@ export class PlayerShadows {
 
   /** After scene matrices update, so dives and raised arms are already in world space. One draw for the whole team sheet. */
   update(level: GraphicsLevel): void {
-    const count = level === 'Low' ? 1 : level === 'Medium' ? 2 : 4;
+    const count = level === 'Minimum' ? 0 : level === 'Low' ? 1 : level === 'Medium' ? 2 : 4;
     this.material.uniforms.opacity!.value = count === 4 ? 0.38 : count === 2 ? 0.33 : 0.43;
     const data = this.data.array;
     let index = 0;
+    this.mesh.visible = count > 0;
     this.contact.count = 0;
     for (const body of this.bodies) {
       if (!body.root.visible) continue;

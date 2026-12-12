@@ -147,7 +147,7 @@ export function addStadium(scene: THREE.Scene) {
   }
   scene.add(shafts);
   return (level: GraphicsLevel) => {
-    shafts.visible = level !== 'Low';
+    shafts.visible = level !== 'Minimum' && level !== 'Low';
     for (let i = 0; i < shafts.children.length; i++) shafts.children[i]!.visible = level !== 'Medium' || i % 2 === 0;
   };
 }

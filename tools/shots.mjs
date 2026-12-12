@@ -100,7 +100,8 @@ try {
     };
     await page.waitForFunction(() => document.querySelector('#overlay').dataset.graphics?.includes('Auto →'), null, { timeout: 140000 });
     const timing = await page.locator('#overlay').getAttribute('data-graphics');
-    if (!timing || timing.includes('—')) throw Error('missing graphics timing');
+    // Auto stops probing at the first level that is too slow, so a slow machine (headless software rendering) lists only some timings.
+    if (!timing) throw Error('missing graphics timing');
     console.log(timing);
     await page.evaluate(() => { window.__game.manual = true; });
     await shot('01-lobby');

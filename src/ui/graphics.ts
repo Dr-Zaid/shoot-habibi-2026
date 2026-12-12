@@ -1,12 +1,24 @@
-const levels = ['Low', 'Medium', 'High', 'Ultra'] as const;
+/**
+ * Minimum is the floor Auto drops to on a machine that cannot draw Low in time: no crowd, no lamp shadows, no bloom, no light
+ * shafts, a still net and a lower resolution. It has no button, only Auto and `?gfx=minimum` reach it.
+ */
+const levels = ['Minimum', 'Low', 'Medium', 'High', 'Ultra'] as const;
 export type GraphicsLevel = (typeof levels)[number];
 type Choice = 'Auto' | GraphicsLevel;
 const storageKey = 'shoot-habibi.graphics';
+/** Frame time (ms) a level must hold to count as smooth: 60 Hz, with one missed refresh allowed in the short sample. */
+const SMOOTH_MS = 17.1;
+/** Frame time (ms) above which a level is too slow to keep (below about 36 frames a second). */
+const SLOW_MS = 28;
 
+/** `?gfx=minimum|low|medium|high|ultra` picks a level for this page load only, and is never stored (the tests use it). */
 function preference(): Choice {
   try {
+    const asked = new URLSearchParams(location.search).get('gfx')?.toLowerCase();
+    const forced = levels.find(level => level.toLowerCase() === asked || (asked === 'min' && level === 'Minimum'));
+    if (forced) return forced;
     const value = localStorage.getItem(storageKey);
-    return levels.find(level => level === value) ?? 'Auto';
+    return levels.find(level => level === value && level !== 'Minimum') ?? 'Auto';
   } catch {
     return 'Auto';
   }
@@ -22,6 +34,7 @@ export class Graphics {
   private warmUntil = 0;
   private start = 0;
   private frames = 0;
+  private slowWindows = 0;
   level: GraphicsLevel = 'Medium';
 
   constructor() {
@@ -43,6 +56,7 @@ export class Graphics {
     this.choice = choice;
     this.probing = choice === 'Auto';
     this.level = choice === 'Auto' ? 'Low' : choice;
+    this.slowWindows = 0;
     for (const button of this.buttons) {
       button.classList.toggle('on', button.value === choice);
       button.setAttribute('aria-pressed', String(button.value === choice));
@@ -69,16 +83,32 @@ export class Graphics {
     this.frames++;
     const elapsed = now - this.start;
     if (elapsed < 800) return;
-    this.times[this.level] = elapsed / this.frames;
+    const ms = elapsed / this.frames;
+    this.times[this.level] = ms;
     if (this.probing) {
+      // Walk up from Low while each level stays smooth; stop at the first that is clearly slow, so a weak machine never
+      // spends seconds drawing Ultra. Then keep the best level that held 60 Hz; if none did, keep Low unless even that is slow.
       const next = levels[levels.indexOf(this.level) + 1];
-      // Allow one missed refresh in the short 60 Hz sample. Keep Auto saved for the next visit.
-      this.level = next ?? levels.slice().reverse().find(level => this.times[level]! <= 17.1) ?? 'Low';
-      this.probing = !!next;
+      const goOn = next !== undefined && ms <= SLOW_MS;
+      if (goOn) {
+        this.level = next;
+      } else {
+        const smooth = levels.slice().reverse().find(level => (this.times[level] ?? Infinity) <= SMOOTH_MS);
+        this.level = smooth ?? ((this.times.Low ?? Infinity) <= SLOW_MS ? 'Low' : 'Minimum');
+        this.probing = false;
+      }
       this.resetSample();
     } else {
-      this.start = now;
-      this.frames = 0;
+      // Auto keeps watching: a level that stays slow for two windows in a row (a busy match, a hot laptop) is dropped one step.
+      this.slowWindows = this.choice === 'Auto' && ms > SLOW_MS ? this.slowWindows + 1 : 0;
+      if (this.slowWindows >= 2 && this.level !== 'Minimum') {
+        this.level = levels[levels.indexOf(this.level) - 1]!;
+        this.slowWindows = 0;
+        this.resetSample();
+      } else {
+        this.start = now;
+        this.frames = 0;
+      }
     }
     this.report();
   }

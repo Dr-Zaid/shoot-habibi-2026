@@ -124,6 +124,7 @@ const MARK_OUT = 1.16;
 
 export class Stage {
   private readonly nets = [new GoalNet(-1), new GoalNet(1)] as const;
+  private netsStill = false;
   private readonly boards: ReturnType<typeof addBoards>;
   private readonly crowd: Crowd;
   private readonly blades: ReturnType<typeof grassBlades>;
@@ -304,7 +305,7 @@ export class Stage {
   private updateResolution(): void {
     const dpr = window.devicePixelRatio || 1;
     const level = this.graphics.level;
-    const ratio = level === 'Low' ? Math.min(0.9, dpr * 0.8) : Math.min(dpr, level === 'Medium' ? 1.125 : level === 'High' ? 1.5 : 2);
+    const ratio = level === 'Minimum' ? Math.min(0.7, dpr * 0.7) : level === 'Low' ? Math.min(0.9, dpr * 0.8) : Math.min(dpr, level === 'Medium' ? 1.125 : level === 'High' ? 1.5 : 2);
     if (this.renderer.getPixelRatio() !== ratio) this.renderer.setPixelRatio(ratio);
   }
 
@@ -429,7 +430,11 @@ export class Stage {
   /** Call after every simulation step: feeds the movement solvers from the simulation. */
   afterStep(world: World, restarted = false): void {
     this.bodies.step(world, restarted);
-    for (const net of this.nets) net.step(world.ball, restarted);
+    // Minimum keeps the nets still (no spring lattice to step); they go back to rest the moment the level drops to it.
+    const still = this.graphics.level === 'Minimum';
+    if (still && !this.netsStill) for (const net of this.nets) net.step(world.ball, true);
+    this.netsStill = still;
+    if (!still) for (const net of this.nets) net.step(world.ball, restarted);
   }
 
   /** How far player `i`'s arms-wide celebration is in, 0..1. */

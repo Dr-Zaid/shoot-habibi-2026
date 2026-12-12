@@ -83,7 +83,7 @@ export class Film {
 
   draw(scene: THREE.Scene, camera: THREE.PerspectiveCamera, level: GraphicsLevel): void {
     const r = this.renderer;
-    if (!this.supported || level === 'Low' || level === 'Medium') {
+    if (!this.supported || level === 'Minimum' || level === 'Low' || level === 'Medium') {
       if (this.hdr.width > 1) {
         this.hdr.setSize(1, 1);
         this.glow.setSize(1, 1);

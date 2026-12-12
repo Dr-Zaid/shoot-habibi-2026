@@ -156,7 +156,8 @@ try {
   const host = await hostCtx.newPage();
   host.on('pageerror', (e) => console.log(`[host] pageerror: ${e.message}`));
   // The host page opens in match mode by default; this walk-through is the practice game (the empty pitch, two controllers), so it asks for it.
-  await host.goto(`${BASE}/?mode=practice`);
+  // `gfx=minimum`: test setup only. This test checks pairing and play, not graphics, and software rendering would otherwise make the host slow.
+  await host.goto(`${BASE}/?mode=practice&gfx=minimum`);
   let code = '';
   try {
     code = await waitFor(() => host.evaluate(() => window.__game?.roomCode || ''), 25000, 'a room code from the broker');

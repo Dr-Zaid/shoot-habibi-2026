@@ -160,6 +160,7 @@ export class Crowd {
     const roar = (side: number) => goal === side ? 1 : goal ? .03 : .08 + attack * (side * x > 0 ? .61 : .22);
     this.uniforms.noise.value.set(roar(1), roar(-1));
     this.uniforms.time.value = time;
+    this.mesh.visible = level !== 'Minimum';
     this.geometry.instanceCount = Math.floor(this.total * (level === 'Low' ? .5 : level === 'Medium' ? .75 : 1));
   }
 }
