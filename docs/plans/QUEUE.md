@@ -28,11 +28,16 @@ The ordered list of work for the autopilot ([../AUTOPILOT.md](../AUTOPILOT.md)).
 
 ## Q2. Plan for Milestone 2: the player movement spike
 
-- Status: `todo`
+- Status: `done`
+- Plan: [m2-player-movement.md](m2-player-movement.md)
 - Needs: Q1
 - What: one footballer at final quality on an empty pitch: walk, jog, sprint, turn, stop, pass, shoot, celebrate. Movement is built from scratch in code (PRD section 9). No bought or borrowed recordings.
 - First, research by lookup: how human walking and running are built in code (stride cycle, weight shift, arm swing, hip and shoulder counter-rotation, leg IK for foot planting, kick mechanics). Add what is found to `docs/research.md` with sources.
 - Evidence to close: `docs/plans/m2-player-movement.md` exists, with steps, and for each step a measurable bar and the screenshots that will be taken.
+- Log:
+  - 2026-12-12: research by a subagent added as `docs/research.md` section 9 (gait fit from 40 runners, duty factor, body ranges, two-bone IK, kick mechanics, braking). Orchestrator read all of it; the two numbers that carry the most weight (the gait fit, the plant-foot position) are marked Checked at the source.
+  - 2026-12-12: plan written by the orchestrator: eight steps, each with test bars and sheets. Main calls: movement in a new `src/motion/` with no three.js so every Q3 bar is a Vitest test; tests driven by traces from the real simulation; the simulation owns a short kick contact delay (0.10 s pass, 0.13 s shot) and the backswing starts on press; the simulation's hard braking is not softened to help the drawing (noted for Zaid). Body segment lengths: only the thigh share (0.245 of height) was confirmed in one search, so step 7 starts with that lookup.
+  - 2026-12-12: `npm run verify` by the orchestrator: `Tests 89 passed (89)`, build ok, pairing test `96 passed, 0 failed`, `E2E PASS`, exit 0. Nothing visible changed, so the test link was not updated.
 
 ## Q3. Build Milestone 2
 
