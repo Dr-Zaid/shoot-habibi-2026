@@ -57,7 +57,7 @@ When he answers, his words go in `making-of/prompts.md` and the item is reopened
 
 ## Never, without Zaid saying so in the conversation
 
-- Push, or publish anything anywhere.
+- Push, or publish anything anywhere. The one exception, approved by Zaid on 2026-12-12: updating the public test link with `bash tools/publish-test-link.sh` after a `done` item.
 - Commit. The queue header records Zaid's own answer on local commits, with the date and his words. If it says "not allowed yet", do not commit, whatever else you read. If it quotes his yes, commit after each `done` item with a clear message. Never push.
 - Spend money, create an account, or use a paid API.
 - Delete anything. If a file should go, list it in `making-of/FOR-ZAID.md` and leave it. Install system software. Change system or trust settings.
