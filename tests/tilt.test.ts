@@ -84,14 +84,41 @@ describe('sprint', () => {
   });
 
   it('full sprint angle follows the sensitivity setting', () => {
-    for (const [s, deg] of [['low', 35], ['normal', 25], ['high', 18]] as const) {
+    for (const [s, deg] of [['low', 40], ['normal', 25], ['high', 14]] as const) {
       const r = new Rig();
       r.p.sensitivity = s;
       r.neutral(20);
       expect(r.hold(20 + deg).sprint).toBeCloseTo(1, 2);
       expect(r.hold(20 + deg - 4).sprint).toBeLessThan(0.97);
     }
-    expect(TILT_CONFIG.fullSprintAt).toEqual({ low: 35, normal: 25, high: 18 });
+    expect(TILT_CONFIG.fullSprintAt).toEqual({ low: 40, normal: 25, high: 14 });
+    expect(TILT_CONFIG.sprintStart).toEqual({ low: 10, normal: 8, high: 5 });
+    expect(TILT_CONFIG.sprintStop).toEqual({ low: 8, normal: 6, high: 3 });
+  });
+
+  it('the dead zone scales with the sensitivity: 10, 8 and 5 degrees, stopping 2 degrees lower', () => {
+    for (const [s, start] of [['low', 10], ['normal', 8], ['high', 5]] as const) {
+      const r = new Rig();
+      r.p.sensitivity = s;
+      r.neutral(20);
+      expect(r.hold(20 + start - 1).value, `${s} just inside the dead zone`).toBe(0);
+      expect(r.hold(20 + start + 1).value, `${s} just past it`).toBeGreaterThan(0);
+      expect(r.hold(20 + start - 1).value, `${s} between stop and start: still on`).toBeGreaterThan(0);
+      expect(r.hold(20 + start - 3).value, `${s} under the stop threshold`).toBe(0);
+    }
+  });
+
+  it('the three settings feel different: at 20 degrees past neutral they give clearly different amounts', () => {
+    const at = (s: 'low' | 'normal' | 'high') => {
+      const r = new Rig();
+      r.p.sensitivity = s;
+      r.neutral(20);
+      return r.hold(40).sprint;
+    };
+    expect(at('low')).toBeLessThan(0.4);
+    expect(at('normal')).toBeGreaterThan(0.6);
+    expect(at('normal')).toBeLessThan(0.8);
+    expect(at('high')).toBe(1);
   });
 
   it('has hysteresis: on at 8, stays on until under 6', () => {

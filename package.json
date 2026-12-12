@@ -9,7 +9,9 @@
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "test:e2e": "node tests/e2e/pairing.mjs"
+    "test:e2e": "node tests/e2e/pairing.mjs",
+    "verify:fast": "tsc --noEmit && vitest run",
+    "verify": "tsc --noEmit && vitest run && vite build && node tests/e2e/pairing.mjs"
   },
   "dependencies": {
     "peerjs": "^1.5.5",

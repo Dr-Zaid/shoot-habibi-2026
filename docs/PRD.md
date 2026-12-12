@@ -2,12 +2,12 @@
 
 | | |
 | --- | --- |
-| Version | 0.5 |
+| Version | 0.6 |
 | Date | 2026-12-12 |
 | Owner | Zaid Fouad (tests and decides). Claude builds. |
 | Status | Milestone 1 (the controller spike) is being built: Zaid said go on 2026-12-12. All scope decisions are made (section 16). |
 
-Changes: 0.2 added what a study of a gameplay video showed. 0.3 adds Zaid's decisions: two players, Cup mode, tilt-to-aim set pieces, his own adverts on the boards, and the phone as controller only. It also proposes invented comic teams and players in place of renamed real ones. 0.4 adds his second round of answers: a bench with substitutions, player movement and physics as the first priority, open source on GitHub, and an early player movement spike. 0.5 records the name (Shoot Habibi 2026), invented comic teams, the MIT licence and public repository, and no spending on assets.
+Changes: 0.2 added what a study of a gameplay video showed. 0.3 adds Zaid's decisions: two players, Cup mode, tilt-to-aim set pieces, his own adverts on the boards, and the phone as controller only. It also proposes invented comic teams and players in place of renamed real ones. 0.4 adds his second round of answers: a bench with substitutions, player movement and physics as the first priority, open source on GitHub, and an early player movement spike. 0.5 records the name (Shoot Habibi 2026), invented comic teams, the MIT licence and public repository, and no spending on assets. 0.6 records Zaid's first test on his iPhone (2026-12-12): the ball stays with the player who has it, the stick works like a console thumbstick, and close control comes from the stick.
 
 ## 1. What this is
 
@@ -104,7 +104,7 @@ Held in landscape with two thumbs. The player looks at the big screen, not at th
 
 | Zone | What it is |
 | --- | --- |
-| Left half | A floating stick. Touch anywhere and the stick appears under the thumb. Slide to move the player. |
+| Left half | A stick like a console thumbstick. It is always visible, moves under the thumb wherever you touch, and springs back to centre. Push gently to walk with the ball tight (close control), push fully to run. |
 | Right half | Four large buttons in a 2 by 2 grid. |
 | Top centre, small | Pause, and **Set** to reset the neutral tilt. |
 
@@ -125,15 +125,15 @@ Neutral is the angle the player set at pairing.
 
 | Gesture | Action | Detail |
 | --- | --- | --- |
-| **Lay the phone flatter** (top edge away from you) | **Sprint** | Analog: the further you lay it, the faster the sprint, and the longer each dribble touch. Nothing happens in the first 8 degrees. Full sprint at 25 degrees. Sprint uses stamina. |
-| **Lift the phone towards you** | **Close control** with the ball, **jockey** without it | Slow, tight touches that keep the ball near the feet. In defence the player faces the attacker and backs off. |
+| **Lay the phone flatter** (top edge away from you) | **Sprint** | Analog: the further you lay it, the faster the sprint. Nothing happens in the first 8 degrees. Full sprint at 25 degrees. Sprint uses stamina. Tested and approved by Zaid on his iPhone 11. |
+| **Lift the phone towards you** (off by default) | **Close control** with the ball, **jockey** without it | After Zaid's first test, close control comes from pushing the stick gently, which is simpler. This gesture stays as an option in settings. |
 | **Quick twist left or right** (like a steering wheel) | **Feint** | A body feint or step-over to that side. |
 
 Tilt rules:
 
 - The reading is smoothed so a shaky hand does not flicker between sprint and jog.
 - Sprint switches on at one angle and off at a slightly smaller one, so it does not stutter at the edge.
-- Sensitivity has three settings: low, normal, high.
+- Sensitivity has three settings: low, normal, high (full sprint at 40, 25 and 14 degrees). They must feel clearly different.
 - Every tilt gesture can be switched to an on-screen button in settings.
 - All angles above are starting values. Milestone 1 exists to find the ones that feel right in Zaid's hands.
 
@@ -161,7 +161,7 @@ This is tested with Zaid until it feels right. If tilt aiming does not feel good
 | Quality | Requirement |
 | --- | --- |
 | Weight | Players speed up and slow down over time. At full sprint a sharp turn costs speed. At a jog turns are tight. |
-| A free ball | The ball has its own physics: it rolls, bounces, slows on grass, curves with spin. A dribbling player pushes it ahead with touches, and a defender can step in between touches. |
+| The ball belongs to the player who has it | A dribbling player keeps the ball at his feet, moving with small touches, until he kicks it or is tackled. (Zaid's rule from his first test: "it should be stuck with him until he gets a kick or tackle, or he passes".) A loose ball has its own physics: it rolls, bounces, slows on grass, curves with spin. |
 | Passing matters | Pass accuracy depends on the passer's rating, body angle, power and pressure. A first-time pass is quicker and less accurate. |
 | Earned goals | Shot accuracy falls with too much power, a bad angle, the weaker foot, sprinting, or a defender close by. Keepers are good. |
 | Stamina | Sprinting drains it. A tired player is slower and less accurate. It recovers a little at half-time. |
@@ -182,7 +182,9 @@ These are starting points for tuning in Milestone 3, and Zaid's hands decide the
 | Sprint with the ball | A little slower than without it. A fast forward should still be able to outrun a chasing defender. |
 | Reaching top speed | 1.8 to 2.5 seconds from standing, by the acceleration rating. |
 | Turning | Tight at a jog. At full sprint a 90 degree turn takes about 3 steps and costs about a third of the speed. |
-| Dribble touch | The ball is pushed 0.6 metres ahead in close control, about 1.2 at a jog, up to 2.5 at full sprint. Touch length follows the tilt angle. |
+| Dribbling | The ball stays in front of the feet: about 0.45 metres at a walk, 0.7 at a jog, up to 1.1 at full sprint, with a small touch rhythm in time with the stride. It swings round when he turns. |
+| Losing the ball | By kicking it, by being tackled from the front or side, or by reversing direction at full sprint, which knocks it loose. |
+| Taking a loose ball | A ball within 0.9 metres of the feet and slower than 22 metres per second is controlled. A faster one bounces off. |
 | Ground pass | Leaves the foot at 12 to 22 metres per second, by hold time. Slows on the grass and stops by itself. |
 | Shot | 20 to 33 metres per second, by hold time and the shot power rating. |
 | Bounce | The ball keeps about 60 percent of its height on each bounce on grass. |
@@ -252,7 +254,7 @@ The wide view is what makes passing a decision, so it is protected: no close "ci
 | Moment | Camera |
 | --- | --- |
 | Open play | One main camera on a high platform at the halfway line, like the main camera of a real broadcast. It turns and zooms to follow play, and slides a short way along the touchline so the far ends do not get small. 8 to 14 players on screen. Fills a wide screen edge to edge. |
-| Following | Tracks the ball with a soft lag, and looks slightly ahead in the direction of the attack. |
+| Following | Tracks the ball with a soft lag, and looks slightly ahead in the direction of the attack. A player under human control is never off screen: the camera pulls back to keep him in view. |
 | One against one | Eases in a little. Widens again for a long ball. |
 | Hard shot | A small kick of the camera on contact. The match display stays where it is. |
 | Goal | Quick cut to the scorer, then replays from low angles with slow motion. No black frames. One tap skips. |
@@ -398,7 +400,7 @@ Each milestone ends with something Zaid can test. Each gets its own plan file in
 | # | Milestone | What Zaid can do at the end | Passes when |
 | --- | --- | --- | --- |
 | 0 | Documents and workspace | Read the PRD | Done. He said go on 2026-12-12. |
-| 1 | **Controller spike** (in progress) | Scan a QR code, run one player around an empty pitch with a ball, sprint by tilting. A second phone joins. A delay number is on screen. | Pairing works first try on his iPhone 11. Delay is inside the targets. He says tilt-to-sprint feels right, or picks new angles. |
+| 1 | **Controller spike** (tested once by Zaid, fixes in progress) | Scan a QR code, run one player around an empty pitch with a ball, sprint by tilting. A second phone joins. A delay number is on screen. | Pairing works first try on his iPhone 11. Delay is inside the targets. He says tilt-to-sprint feels right, or picks new angles. |
 | 2 | **Player movement spike** | Watch and control one footballer at final quality on an empty pitch: walk, jog, sprint, turn, stop, pass, shoot, celebrate, with the ball leaving the foot. | He says the player looks right. The movement set is inside its size budget, and every recording has a licence that allows a public repository. |
 | 3 | Core match | Play 11 against 11: pass, shoot, score. Clock and score work. | A full match runs with no crash. Simulation tests pass. 60 frames per second on his laptop. Balance targets measured. |
 | 4 | Rules, goalkeeper, set pieces, substitutions | Throw-ins, corners, fouls, offside, cards, changes from the bench. Free kicks and penalties aimed by tilt. | Each rule has a passing simulation test. He says tilt aiming feels right, or it falls back to the stick. |
@@ -527,6 +529,7 @@ Still open:
 | Open source | The code goes on his GitHub as a public repository named after the game. |
 | Options | Give players a lot of options. |
 | Milestone 1 | Go. Test the controller before anything else. |
+| First phone test | Tilt-to-sprint works and feels good ("better than I thought"). The ball must stay with the player who has it. The stick should feel like a console thumbstick. Keep the game simple. |
 | The rest of the build | A new session, or Claude leading subagents. |
 
 ### Calls made for him (he can overrule any of them)

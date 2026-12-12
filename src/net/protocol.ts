@@ -263,6 +263,8 @@ export function hostPeerId(code: string): string {
   return PEER_PREFIX + code;
 }
 
-export function padUrl(origin: string, code: string): string {
-  return `${origin.replace(/\/$/, '')}/pad/?room=${code}`;
+/** `base` is the site's base path ('/' locally, '/shoot-habibi-2026/' on the public test link). */
+export function padUrl(origin: string, code: string, base = '/'): string {
+  const b = `/${base}/`.replace(/\/+/g, '/');
+  return `${origin.replace(/\/$/, '')}${b}pad/?room=${code}`;
 }

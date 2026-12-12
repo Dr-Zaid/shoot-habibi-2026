@@ -29,8 +29,8 @@ export const SIM = {
     netRollDecel: 9,
     /** Seconds outside the lines before the ball is put back. */
     outOfPlaySeconds: 1,
-    /** Seconds in the net before the spike puts the ball back on the centre spot. */
-    goalResetSeconds: 3,
+    /** Seconds the goal is shown (ball in the net) before the ball goes back to the centre spot and everyone to his start. */
+    goalResetSeconds: 2,
   },
 
   player: {
@@ -42,7 +42,11 @@ export const SIM = {
     /** m/s^2. 8.5 m/s is reached in about 2 seconds, a jog in about 1. */
     accel: 4.3,
     decel: 9,
+    /** The stick: nothing below 12 percent, a smooth rise to 92 percent, full above that. */
     stickDeadzone: 0.12,
+    stickFull: 0.92,
+    /** Up to this share of the shaped stick value is a walk (top speed `closeSpeed`); above it the speed rises to `jogSpeed`. */
+    walkBand: 0.45,
     /** Turn rate in rad/s: tight at a jog, limited at full sprint. */
     turnRateJog: 14,
     turnRateSprint: 3.5,
@@ -56,23 +60,60 @@ export const SIM = {
     staminaRecover: 0.15,
   },
 
-  dribble: {
-    /** Ball must be this close (m) to the player's feet to be played. */
-    reach: 0.55,
-    maxHeight: 0.5,
-    touchClose: 0.6,
-    touchJog: 1.2,
-    touchSprint: 2.5,
-    /** Seconds between touches. */
-    touchCooldown: 0.12,
-    /** Where the ball starts after a touch, metres in front of the player. */
-    touchStartGap: 0.42,
-    /** Ball further than this from its owner is free again. */
-    releaseDistance: 3.6,
-    /** Seconds the kicker cannot play the ball again. */
-    kickLockout: 0.4,
-    /** How far in front the ball is held when the player stands on it. */
-    carryGap: 0.45,
+  /**
+   * Held possession (feedback round 1, Fix 1). The ball is not a free body while a player has it:
+   * each step it is placed in front of his feet. Every number here can be tuned without touching the code.
+   */
+  possession: {
+    /** A loose ball within this distance (m) of a player's feet, lower than `gainMaxHeight`, is his. */
+    gainReach: 0.9,
+    gainMaxHeight: 0.6,
+    /** A ball moving faster than this (m/s) relative to the player bounces off instead of being controlled. */
+    gainMaxRelSpeed: 22,
+    /** How much of the closing speed a bounce keeps, and how long that player cannot take the ball afterwards (s). */
+    deflectRestitution: 0.4,
+    deflectLockout: 0.3,
+    /** Nobody can take control during this many seconds after their own kick. */
+    kickLockout: 0.25,
+
+    /** Distance of the held ball from the player's feet: walk, jog, full sprint, blended by his real speed. */
+    gapWalk: 0.45,
+    gapJog: 0.7,
+    gapSprint: 1.1,
+    /** The touch rhythm: the distance swings by this much (peak to peak, m) in time with his stride. */
+    rhythmSwing: 0.25,
+    /** Seconds per full stride cycle at a jog and at full sprint. */
+    rhythmPeriodJog: 0.45,
+    rhythmPeriodSprint: 0.3,
+    /** The ball swings round to his new front with this time constant (s); about 0.15 s to arrive. */
+    swingTime: 0.05,
+    /** The base distance eases to its new value with this time constant (s), so nothing teleports. */
+    gapEaseTime: 0.08,
+
+    /** Tackle: the Tackle button (the Shoot bit) held within this distance (m) of the ball. */
+    tackleReach: 1.3,
+    /** The tackler must be within this angle (rad) of the owner's front: not behind him. */
+    tackleArc: (120 * Math.PI) / 180,
+    /** After a tackle or a bump the old owner cannot take the ball or tackle for this long (s). */
+    lostLockout: 0.5,
+    /** After a change of owner the new owner cannot be tackled or bumped for this long (s). */
+    protectTime: 0.5,
+
+    /** Walking into the ball: the owner must have stood still this long (s) ... */
+    bumpStillTime: 1,
+    /** ... speed under this counts as standing still (m/s) ... */
+    stillSpeed: 0.3,
+    /** ... the other player must come from within this angle (rad) of the owner's front and move at least this fast (m/s). */
+    bumpArc: Math.PI / 2,
+    bumpMinSpeed: 0.5,
+
+    /** Heavy touch: sprinting at this share of full speed and reversing the stick by more than `heavyAngle` within `heavyWindow` s. */
+    heavyMinSpeedShare: 0.9,
+    heavyAngle: (135 * Math.PI) / 180,
+    heavyWindow: 0.3,
+    /** The ball then runs on this far (m) and is loose; that player cannot take it back for `heavyLockout` s. */
+    heavyRunOn: 1.5,
+    heavyLockout: 0.6,
   },
 
   kick: {
@@ -90,7 +131,7 @@ export const SIM = {
     /** Shot lift as a fraction of speed: grows with power. */
     shootLiftMin: 0.05,
     shootLiftMax: 0.25,
-    /** Ball within this distance can be kicked even if the player does not own it. */
+    /** A loose ball within this distance can be kicked even if the player does not hold it. A held ball can only be kicked by its holder. */
     kickReach: 1.0,
   },
 

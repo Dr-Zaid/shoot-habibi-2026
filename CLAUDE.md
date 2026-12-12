@@ -4,9 +4,11 @@ An original 3D football game for the browser. The match runs on a computer scree
 
 It is also the subject of a YouTube long-form video and an Instagram short. The video's story: Zaid built a whole football game using only Claude Code.
 
-Open source: [github.com/Dr-Zaid/shoot-habibi-2026](https://github.com/Dr-Zaid/shoot-habibi-2026), MIT licence. Everything in this folder is public, including this file and `docs/`. The local folder still has its old name; Zaid may rename it.
+Open source: [github.com/Dr-Zaid/shoot-habibi-2026](https://github.com/Dr-Zaid/shoot-habibi-2026), MIT licence. Everything git tracks here is public, including this file and `docs/`. Two things are ignored by git and stay private on Zaid's Mac: `making-of/` and `docs/gameplay-analysis.md`. The local folder still has its old name; Zaid may rename it.
 
 ## Read first
+
+**Continuing the build without Zaid watching? Start with [docs/AUTOPILOT.md](docs/AUTOPILOT.md) and [docs/plans/QUEUE.md](docs/plans/QUEUE.md).** They say what is next, what proves each item done, and what to park for him in `making-of/FOR-ZAID.md`.
 
 - [docs/PRD.md](docs/PRD.md): what is being built, the milestones, Zaid's decisions and the calls made for him (section 16).
 - [docs/research.md](docs/research.md): checked facts about iPhone Safari, the phone-to-computer link, browser 3D, and names in football games.
@@ -15,11 +17,15 @@ Open source: [github.com/Dr-Zaid/shoot-habibi-2026](https://github.com/Dr-Zaid/s
 
 ## Status
 
-2026-12-12: Milestone 1 (the controller spike) is being built from [docs/plans/m1-controller-spike.md](docs/plans/m1-controller-spike.md). Zaid said go. PRD is at version 0.4. It is not done until Zaid has tested it on his iPhone 11 and said how tilt feels.
+2026-12-12: Milestone 1 (the controller spike) is built from [docs/plans/m1-controller-spike.md](docs/plans/m1-controller-spike.md) and was published as the first commit. PRD is at version 0.6. 
 
-Next after his test: Milestone 2, the player movement spike. Movement is built from scratch in code: Zaid wants no time or money spent on licences (PRD section 14, top risk).
+Zaid tested it on his iPhone 11 the same day: pairing, motion permission and tilt-to-sprint work ("better than I thought"). He found five problems. The fixes are built from [docs/plans/m1-feedback-round-1.md](docs/plans/m1-feedback-round-1.md) and pass the full check (89 unit tests, 96 checks in the headless pairing test): the ball stays with the player who has it, nobody goes off screen, the phone page blocks zoom and resets itself, the stick works like a console thumbstick, and the sensitivity settings are further apart. **Milestone 1 is done when he has tested the fixes on his phone.** The zoom fix in particular could not be reproduced without it.
 
-How the build runs from Milestone 2: Zaid opens a new session for the heavy work, or has Claude lead and hand work to subagents. Each milestone starts from its plan file in `docs/plans/`.
+Public test link (real certificate, no warning): https://dr-zaid.github.io/shoot-habibi-2026/ . Update it with `bash tools/publish-test-link.sh` after a finished queue item.
+
+What comes next is whatever [docs/plans/QUEUE.md](docs/plans/QUEUE.md) says. In short: the player movement spike (Milestone 2), built from scratch in code because Zaid wants no time or money spent on licences (PRD section 14, top risk), and in parallel the match as a pure simulation. The simulation does not wait for his verdict on the player's look; that is a call made for him and listed in the queue.
+
+How the build runs from here: a new session leads as orchestrator and follows [docs/AUTOPILOT.md](docs/AUTOPILOT.md). It hands building to subagents, verifies everything itself, parks what only Zaid can judge in `making-of/FOR-ZAID.md`, and keeps going. The order of work is in [docs/plans/QUEUE.md](docs/plans/QUEUE.md).
 
 Update this section at the end of each milestone.
 
@@ -38,7 +44,9 @@ Update this section at the end of each milestone.
 - The name is Shoot Habibi 2026.
 - Teams and players are invented for this game, and their names are the joke (Falafelinho for Brazil, Prompt United as a club). He approves every name.
 - **No spending.** Nothing is bought: no licences, no asset packs. Built from scratch.
-- Licence and repository are Claude's to handle. Commit and push still happen only when he says so in the conversation.
+- He left the choice of licence and the first publish to Claude. That is done: MIT, public. Do not change either.
+- 2026-12-12: he approved local commits during the unattended build, and a public test link on GitHub Pages with the pushes that keep it current. His words are quoted in the header of [docs/plans/QUEUE.md](docs/plans/QUEUE.md). Any other push or publish still needs him in the conversation.
+- What he cares about, in his words: "the output and the result is a playable game."
 
 ## The line this project does not cross
 
@@ -76,6 +84,11 @@ Run from the project folder (quote the path: it has spaces). All were run in Mil
 - `npm test`: vitest, offline and fast (protocol, tilt, simulation, room). Only `tests/**/*.test.ts`.
 - `npm run test:e2e`: headless pairing test. Starts its own dev server on port 5183, drives headless Chromium from `~/Library/Caches/ms-playwright/`, and needs internet for the public PeerJS broker. Exit code 2 means the broker was unreachable. Set `E2E_SHOTS=<folder>` to save two screenshots.
 - `npm run build`: typecheck, then `vite build` into `dist/` (two pages: host and pad).
-- `npm run preview`: serve `dist/` over HTTPS on port 4173.
+- `npm run verify:fast`: type check and unit tests. Seconds, offline.
+- `npm run verify`: type check, unit tests, build and the headless pairing test, in that order. Minutes, needs internet. This is the check that closes a queue item.
+- `node tools/shots.mjs <folder>`: headless screenshots of every screen into a folder (uses port 5193).
+- `node tools/check-preview.mjs`: confirms the preview server is up and the QR code points at this Mac.
+- `bash tools/publish-test-link.sh`: builds for the public test link and pushes the build to the `gh-pages` branch, then rebuilds the local version. Zaid approved this link and its updates on 2026-12-12.
+- `npm run preview`: serve `dist/` over HTTPS on port 4173. **For a phone test, always run `npm run build` first and then `npm run preview`:** the Mac's network address is written into the build, so an old build can put a dead address in the QR code. Open `https://localhost:4173` on the Mac. This is the setup used for Zaid's phone tests (no live-reload socket).
 
 Debug overlay on the host page: press the backtick key. (The plan said D, but D is "move right" on the keyboard controller.)

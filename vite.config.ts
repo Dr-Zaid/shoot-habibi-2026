@@ -16,10 +16,15 @@ function lanAddress(): string {
   return found.find(isPrivate) ?? found[0] ?? '';
 }
 
-const lan = lanAddress();
+/** A public build must not carry this machine's network address. */
+const lan = process.env.BASE_PATH ? '' : lanAddress();
 const root = import.meta.dirname;
 
+/** '/' locally. The public test link lives under a sub-path, so its build sets BASE_PATH, e.g. BASE_PATH=/shoot-habibi-2026/ */
+const base = process.env.BASE_PATH ?? '/';
+
 export default defineConfig({
+  base,
   plugins: [basicSsl()],
   define: {
     __LAN_ADDRESS__: JSON.stringify(lan),

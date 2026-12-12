@@ -18,11 +18,14 @@ export const TILT_CONFIG = {
   smoothMs: 90,
   /** Faster smoothing used only for the roll angle (twist), ms. */
   rollSmoothMs: 30,
-  /** Sprint switches on past this many degrees flatter than neutral, off under `sprintStop`. */
-  sprintStart: 8,
-  sprintStop: 6,
+  /**
+   * Sprint switches on past this many degrees flatter than neutral (the dead zone), off under `sprintStop`,
+   * by sensitivity. The three settings are spread wide on purpose, so they can be felt (feedback round 1, Fix 5).
+   */
+  sprintStart: { low: 10, normal: 8, high: 5 } as Record<Sensitivity, number>,
+  sprintStop: { low: 8, normal: 6, high: 3 } as Record<Sensitivity, number>,
   /** Degrees past neutral for full sprint, by sensitivity. */
-  fullSprintAt: { low: 35, normal: 25, high: 18 } as Record<Sensitivity, number>,
+  fullSprintAt: { low: 40, normal: 25, high: 14 } as Record<Sensitivity, number>,
   /** Close control switches on when delta passes this (negative), off above `closeStop`. */
   closeStart: -10,
   closeStop: -8,
@@ -151,9 +154,11 @@ export class TiltProcessor {
 
     // Sprint: on past sprintStart, off under sprintStop.
     const full = c.fullSprintAt[this.sensitivity];
-    if (!this.sprinting && delta > c.sprintStart) this.sprinting = true;
-    else if (this.sprinting && delta < c.sprintStop) this.sprinting = false;
-    const sprint = this.sprinting ? clamp((delta - c.sprintStart) / (full - c.sprintStart), 0, 1) : 0;
+    const start = c.sprintStart[this.sensitivity];
+    const stop = c.sprintStop[this.sensitivity];
+    if (!this.sprinting && delta > start) this.sprinting = true;
+    else if (this.sprinting && delta < stop) this.sprinting = false;
+    const sprint = this.sprinting ? clamp((delta - start) / (full - start), 0, 1) : 0;
 
     // Close control: on past closeStart, off above closeStop.
     if (!this.closing && delta < c.closeStart) this.closing = true;

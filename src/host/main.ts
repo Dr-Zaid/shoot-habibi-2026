@@ -107,7 +107,7 @@ async function startRoom(): Promise<void> {
   transport.onError = (m) => showBanner(m);
   try {
     roomCode = await transport.open();
-    pad = padUrl(padOrigin(), roomCode);
+    pad = padUrl(padOrigin(), roomCode, import.meta.env.BASE_URL);
     $('roomCode').textContent = roomCode;
     $('padUrl').textContent = pad;
     renderQr(pad);
@@ -265,6 +265,8 @@ function boot(): void {
       return lobbyHidden;
     },
     world,
+    /** Where the ball and each active player are on the screen, in pixels (null while the 3D scene is off). For the headless test. */
+    screen: () => (stage ? stage.screenPositions(world) : null),
   };
 }
 

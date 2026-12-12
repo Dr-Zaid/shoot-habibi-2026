@@ -15,9 +15,14 @@ interface Settings {
   tiltOn: boolean;
   sound: boolean;
   twistFlipped: boolean;
+  /** "Lift the phone towards you" slows the player into close control. Off by default: the stick does that now. */
+  liftClose: boolean;
 }
 
 const STICK_RADIUS = 60;
+/** Where the stick sits at rest, as a share of the screen. */
+const STICK_HOME = { x: 0.3, y: 0.62 };
+const DOUBLE_TAP_MS = 350;
 const SEND_INTERVAL_MS = 1000 / 60;
 
 const $ = <T extends HTMLElement>(id: string): T => {
@@ -30,7 +35,7 @@ const $ = <T extends HTMLElement>(id: string): T => {
 
 const SETTINGS_KEY = 'shoothabibi-pad-settings';
 function loadSettings(): Settings {
-  const d: Settings = { sensitivity: 'normal', tiltOn: true, sound: true, twistFlipped: false };
+  const d: Settings = { sensitivity: 'normal', tiltOn: true, sound: true, twistFlipped: false, liftClose: false };
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (raw) return { ...d, ...(JSON.parse(raw) as Partial<Settings>) };
@@ -365,6 +370,8 @@ function onSetTap(): void {
 function currentState(): PadState {
   const useTilt = settings.tiltOn && motion === 'granted';
   tiltValue = useTilt ? lastTiltOut.value : 0;
+  // With "lift for close control" off, the phone sends sprint only; close control comes from how far the stick is pushed.
+  if (!settings.liftClose && tiltValue < 0) tiltValue = 0;
   rawTilt = useTilt ? lastTiltOut.rawTilt : 0;
   return {
     seq: seq++ & 0xff,
@@ -401,6 +408,27 @@ function updateTiltBar(): void {
   fill.style.background = v >= 0 ? 'var(--accent)' : 'var(--warn)';
 }
 
+// ------------------------------------------------------------------ taps
+
+/**
+ * A tap on `el`, from pointer events. The play screen cancels `touchstart`, which stops the browser from
+ * making a `click`, so every control there listens to `pointerup` instead. The press must also have started on the same element.
+ */
+function onTap(el: HTMLElement, fn: (target: HTMLElement) => void): void {
+  let armed: { id: number; target: EventTarget | null } | null = null;
+  el.addEventListener('pointerdown', (e) => {
+    armed = { id: e.pointerId, target: e.target };
+  });
+  el.addEventListener('pointercancel', () => {
+    armed = null;
+  });
+  el.addEventListener('pointerup', (e) => {
+    const a = armed;
+    armed = null;
+    if (a && a.id === e.pointerId && a.target === e.target && e.target instanceof HTMLElement) fn(e.target);
+  });
+}
+
 // ------------------------------------------------------------------ touch: stick
 
 function setupStick(): void {
@@ -411,6 +439,20 @@ function setupStick(): void {
   let ox = 0;
   let oy = 0;
 
+  const put = (el: HTMLElement, x: number, y: number) => {
+    el.style.left = `${x}px`;
+    el.style.top = `${y}px`;
+  };
+  /** At rest: base at its home position, knob in the middle of it. */
+  const goHome = (animate: boolean) => {
+    base.classList.toggle('rest', animate);
+    knob.classList.toggle('rest', animate);
+    const hx = window.innerWidth * STICK_HOME.x;
+    const hy = window.innerHeight * STICK_HOME.y;
+    put(base, hx, hy);
+    put(knob, hx, hy);
+  };
+
   const move = (e: PointerEvent) => {
     let dx = e.clientX - ox;
     let dy = e.clientY - oy;
@@ -419,17 +461,16 @@ function setupStick(): void {
       dx = (dx / len) * STICK_RADIUS;
       dy = (dy / len) * STICK_RADIUS;
     }
+    // The raw offset (0..1 of the radius). The host shapes it: dead zone 12 percent, full from 92 percent.
     stick.x = dx / STICK_RADIUS;
     stick.y = -dy / STICK_RADIUS; // up on the screen is positive
-    knob.style.left = `${ox + dx}px`;
-    knob.style.top = `${oy + dy}px`;
+    put(knob, ox + dx, oy + dy);
   };
   const release = () => {
     id = -1;
     stick.x = 0;
     stick.y = 0;
-    base.style.display = 'none';
-    knob.style.display = 'none';
+    goHome(true);
   };
 
   zone.addEventListener('pointerdown', (e) => {
@@ -439,13 +480,10 @@ function setupStick(): void {
     zone.setPointerCapture(id);
     ox = e.clientX;
     oy = e.clientY;
-    base.style.left = `${ox}px`;
-    base.style.top = `${oy}px`;
-    base.style.display = 'block';
-    knob.style.left = `${ox}px`;
-    knob.style.top = `${oy}px`;
-    knob.style.display = 'block';
-    $('stickHint').style.display = 'none';
+    base.classList.remove('rest');
+    knob.classList.remove('rest');
+    put(base, ox, oy);
+    put(knob, ox, oy);
     move(e);
   });
   zone.addEventListener('pointermove', (e) => {
@@ -460,6 +498,13 @@ function setupStick(): void {
   zone.addEventListener('pointerup', up);
   zone.addEventListener('pointercancel', up);
   zone.addEventListener('lostpointercapture', up);
+
+  goHome(false);
+  const onResize = () => {
+    if (id === -1) goHome(false);
+  };
+  window.addEventListener('resize', onResize);
+  window.addEventListener('orientationchange', onResize);
 }
 
 // ------------------------------------------------------------------ touch: buttons
@@ -504,6 +549,7 @@ function setupSettings(): void {
   const segs: Record<string, () => string> = {
     sensSeg: () => settings.sensitivity,
     tiltSeg: () => (settings.tiltOn ? 'on' : 'off'),
+    liftSeg: () => (settings.liftClose ? 'on' : 'off'),
     soundSeg: () => (settings.sound ? 'on' : 'off'),
     twistSeg: () => (settings.twistFlipped ? 'flipped' : 'normal'),
   };
@@ -514,65 +560,174 @@ function setupSettings(): void {
     tilt.sensitivity = settings.sensitivity;
     applyTiltMode();
   };
-  $('sensSeg').addEventListener('click', (e) => {
-    const v = (e.target as HTMLElement).dataset.v as Sensitivity | undefined;
+  // The panel's buttons use pointerup, like the rest of the play screen.
+  onTap($('sensSeg'), (t) => {
+    const v = t.dataset.v as Sensitivity | undefined;
     if (v) settings.sensitivity = v;
     saveSettings();
     refresh();
   });
-  $('tiltSeg').addEventListener('click', (e) => {
-    const v = (e.target as HTMLElement).dataset.v;
-    if (v) settings.tiltOn = v === 'on';
+  onTap($('tiltSeg'), (t) => {
+    if (t.dataset.v) settings.tiltOn = t.dataset.v === 'on';
     saveSettings();
     refresh();
   });
-  $('soundSeg').addEventListener('click', (e) => {
-    const v = (e.target as HTMLElement).dataset.v;
-    if (v) settings.sound = v === 'on';
+  onTap($('liftSeg'), (t) => {
+    if (t.dataset.v) settings.liftClose = t.dataset.v === 'on';
+    saveSettings();
+    refresh();
+  });
+  onTap($('soundSeg'), (t) => {
+    if (t.dataset.v) settings.sound = t.dataset.v === 'on';
     saveSettings();
     refresh();
     click();
   });
-  $('twistSeg').addEventListener('click', (e) => {
-    const v = (e.target as HTMLElement).dataset.v;
-    if (v) settings.twistFlipped = v === 'flipped';
+  onTap($('twistSeg'), (t) => {
+    if (t.dataset.v) settings.twistFlipped = t.dataset.v === 'flipped';
     saveSettings();
     refresh();
   });
-  $('gearBtn').addEventListener('click', () => panel.classList.add('on'));
-  $('closeSettings').addEventListener('click', () => panel.classList.remove('on'));
+  onTap($('gearBtn'), () => panel.classList.add('on'));
+  onTap($('closeSettings'), () => panel.classList.remove('on'));
   refresh();
+}
+
+// ------------------------------------------------------------------ zoom guard
+
+let zoomed = false;
+let zoomTimer: number | undefined;
+let lastHeal = -Infinity;
+/** Meta rewrites in this zoom episode; capped so a stuck offset cannot make the page rewrite its meta for ever. */
+let healAttempts = 0;
+const MAX_HEALS = 3;
+
+function setZoomMessage(on: boolean): void {
+  zoomed = on;
+  $('zoomMsg').classList.toggle('on', on);
+}
+
+/** Rewrite the viewport meta (a `maximum-scale=1` variant, then back) so Safari snaps back to scale 1. */
+function healViewport(): void {
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
+  if (!meta) return;
+  const original = meta.content;
+  meta.content = 'width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, viewport-fit=cover';
+  window.setTimeout(() => {
+    meta.content = original;
+  }, 80);
+}
+
+/**
+ * Safari keeps a zoom even after a refresh. If the visual viewport is scaled (or shifted), force it back to scale 1.
+ * If it is still scaled 300 ms later, tell him how to pinch out.
+ */
+function checkZoom(): void {
+  const vv = window.visualViewport;
+  if (!vv) return;
+  const scaled = vv.scale > 1.01;
+  const shifted = Math.abs(vv.offsetLeft) > 0.5 || Math.abs(vv.offsetTop) > 0.5;
+  if (!scaled && !shifted) healAttempts = 0;
+  if (!scaled) {
+    if (zoomTimer !== undefined) {
+      clearTimeout(zoomTimer);
+      zoomTimer = undefined;
+    }
+    if (zoomed) setZoomMessage(false);
+  }
+  // A shifted viewport with the keyboard open on the room input is normal: leave it alone.
+  const typing = document.activeElement instanceof HTMLInputElement;
+  if (!scaled && !(shifted && !typing)) return;
+  const now = performance.now();
+  // While the message is up he is pinching: do not fight his fingers with another rewrite.
+  if (!zoomed && now - lastHeal > 250 && healAttempts < MAX_HEALS) {
+    lastHeal = now;
+    healAttempts++;
+    healViewport();
+    window.scrollTo(0, 0);
+  }
+  if (scaled && zoomTimer === undefined && !zoomed) {
+    zoomTimer = window.setTimeout(() => {
+      zoomTimer = undefined;
+      const v = window.visualViewport;
+      if (v && v.scale > 1.01) setZoomMessage(true);
+    }, 300);
+  }
+}
+
+function setupZoomGuard(): void {
+  let lastTouchEnd = -Infinity;
+  const inText = (t: EventTarget | null) => t instanceof HTMLElement && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA');
+  const inSettings = (t: EventTarget | null) => t instanceof Element && t.closest('#settings') !== null;
+
+  // While the "screen is zoomed" message shows, every guard steps aside so a pinch can undo the zoom.
+  for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) {
+    document.addEventListener(ev, (e) => {
+      if (!zoomed) e.preventDefault();
+    });
+  }
+  document.addEventListener('contextmenu', (e) => e.preventDefault());
+  document.addEventListener('dblclick', (e) => e.preventDefault());
+  // Non-passive touchstart: on the play screen, and on any screen when more than one finger is down.
+  // Pointer events still fire; `click` does not, so the play screen's controls use pointerup.
+  document.addEventListener(
+    'touchstart',
+    (e) => {
+      if (zoomed || !e.cancelable) return;
+      if (e.touches.length > 1 || (inPlay && !inSettings(e.target))) e.preventDefault();
+    },
+    { passive: false },
+  );
+  // A second tap within 350 ms is a double-tap zoom: cancel it (not in text inputs).
+  document.addEventListener(
+    'touchend',
+    (e) => {
+      const now = performance.now();
+      if (!zoomed && e.cancelable && !inText(e.target) && now - lastTouchEnd < DOUBLE_TAP_MS) e.preventDefault();
+      lastTouchEnd = now;
+    },
+    { passive: false },
+  );
+  // No page scroll, except inside the settings panel.
+  document.addEventListener(
+    'touchmove',
+    (e) => {
+      if (zoomed) return;
+      if (!inSettings(e.target)) e.preventDefault();
+    },
+    { passive: false },
+  );
+
+  const vv = window.visualViewport;
+  vv?.addEventListener('resize', checkZoom);
+  vv?.addEventListener('scroll', checkZoom);
+  window.addEventListener('pageshow', checkZoom);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') checkZoom();
+  });
+  checkZoom(); // Safari restores the old zoom after a refresh
 }
 
 // ------------------------------------------------------------------ boot
 
 function boot(): void {
-  // No pinch zoom, no double-tap zoom, no scroll.
-  for (const ev of ['gesturestart', 'gesturechange', 'gestureend', 'contextmenu']) {
-    document.addEventListener(ev, (e) => e.preventDefault());
-  }
-  document.addEventListener(
-    'touchmove',
-    (e) => {
-      // no page scroll, except inside the settings panel
-      if (!(e.target instanceof Element && e.target.closest('#settings'))) e.preventDefault();
-    },
-    { passive: false },
-  );
+  setupZoomGuard();
 
   if (isValidRoomCode(room)) {
     $('roomLabel').textContent = `Room ${room}`;
   } else {
     $('roomRow').style.display = 'block';
   }
+  // Connect stays a plain `click`: the motion permission call must be made synchronously inside this handler,
+  // and it is the handler that is proven on the iPhone. The earlier screens do not cancel touchstart, so click works.
   $('connectBtn').addEventListener('click', onConnectTap);
-  $('setBtn').addEventListener('click', onSetTap);
-  $('recalBtn').addEventListener('click', () => {
+  onTap($('setBtn'), onSetTap);
+  onTap($('recalBtn'), () => {
     calibrated = false;
     $('calMsg').textContent = '';
     show('calibrate');
   });
-  $('pauseBtn').addEventListener('click', () => link?.sendControl({ t: 'pause' }));
+  onTap($('pauseBtn'), () => link?.sendControl({ t: 'pause' }));
   setupStick();
   setupButtons();
   setupSettings();
@@ -602,7 +757,10 @@ function boot(): void {
         tilt: tiltValue,
         rawTilt,
         neutral: tilt.neutral,
+        flatness: tilt.flatness,
         possession,
+        zoomMessage: zoomed,
+        liftClose: settings.liftClose,
       };
     },
   };

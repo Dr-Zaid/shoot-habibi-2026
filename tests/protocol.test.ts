@@ -137,6 +137,8 @@ describe('rooms and messages', () => {
   it('builds the broker id and the pad address', () => {
     expect(hostPeerId('ABCD')).toBe('shoothabibi26-ABCD');
     expect(padUrl('https://192.168.0.10:5173/', 'ABCD')).toBe('https://192.168.0.10:5173/pad/?room=ABCD');
+    expect(padUrl('https://example.github.io', 'ABCD', '/shoot-habibi-2026/')).toBe('https://example.github.io/shoot-habibi-2026/pad/?room=ABCD');
+    expect(padUrl('https://example.github.io/', 'ABCD', 'shoot-habibi-2026')).toBe('https://example.github.io/shoot-habibi-2026/pad/?room=ABCD');
   });
 
   it('validates control messages', () => {

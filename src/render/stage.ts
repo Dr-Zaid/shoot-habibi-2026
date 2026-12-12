@@ -11,6 +11,16 @@ const MARGIN = 6; // metres of grass around the lines in the texture
 const COLOURS = [0x3b82f6, 0xef4444];
 const BALL_VISUAL_SCALE = 1.6; // the real ball is too small to read from the wide camera
 
+/** The camera sits CAM_H high and CAM_D back from the point it looks at, both multiplied by the zoom (pull-back). */
+const CAM_H = 22;
+const CAM_D = 36;
+/** Everything must stay this far (share of the screen) in from each screen edge; past that the camera pulls back. */
+const SAFE_MARGIN = 0.1;
+/** The hard rule: the ball and every active player are inside the screen, always, even when the camera is catching up. */
+const HARD_MARGIN = 0.02;
+/** Weight of the ball against the players' centre in the camera target (two to one). */
+const BALL_WEIGHT = 2;
+
 function pitchTexture(): THREE.CanvasTexture {
   const L = SIM.pitch.length;
   const W = SIM.pitch.width;
@@ -115,6 +125,10 @@ export class Stage {
   private readonly staminaGeos: (THREE.RingGeometry | null)[] = new Array<THREE.RingGeometry | null>(RING_STEPS + 1).fill(null);
   private camX = 0;
   private camZ = 0;
+  private zoom = 1;
+  private zoomMax = 3;
+  private readonly tmp = new THREE.Vector3();
+  private readonly edgeMarkers: HTMLDivElement[] = [];
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -157,8 +171,23 @@ export class Stage {
     this.shadow.position.y = 0.03;
     this.scene.add(this.shadow);
 
+    for (let i = 0; i < 2; i++) this.edgeMarkers.push(this.buildEdgeMarker(COLOURS[i] ?? 0xffffff));
+
     this.resize();
     window.addEventListener('resize', () => this.resize());
+  }
+
+  /** A small arrow in the player's colour, drawn at the screen edge when he cannot be seen even at the widest camera. */
+  private buildEdgeMarker(colour: number): HTMLDivElement {
+    const el = document.createElement('div');
+    const hex = `#${colour.toString(16).padStart(6, '0')}`;
+    el.style.cssText =
+      'position:fixed;left:0;top:0;width:0;height:0;z-index:12;pointer-events:none;display:none;' +
+      `border-left:18px solid ${hex};border-top:10px solid transparent;border-bottom:10px solid transparent;` +
+      'filter:drop-shadow(0 0 3px rgba(0,0,0,0.8));';
+    el.dataset.edgeMarker = 'true';
+    document.body.appendChild(el);
+    return el;
   }
 
   private ringGeo(cache: (THREE.RingGeometry | null)[], steps: number, inner: number, outer: number): THREE.RingGeometry {
@@ -220,6 +249,114 @@ export class Stage {
     // keep the same horizontal field of view on narrow windows
     this.camera.fov = w / h < 1.6 ? 35 * (1.6 / (w / h)) ** 0.7 : 35;
     this.camera.updateProjectionMatrix();
+    this.zoomMax = this.wholePitchZoom();
+    this.zoom = Math.min(this.zoom, this.zoomMax);
+  }
+
+  // ------------------------------------------------------------------ camera fitting
+
+  private pose(tx: number, tz: number, zoom: number): void {
+    this.camera.position.set(tx, CAM_H * zoom, tz + CAM_D * zoom);
+    this.camera.lookAt(tx, 0, tz);
+    this.camera.updateMatrixWorld();
+  }
+
+  /** True when every point is inside the screen, `margin` (a share of the screen) in from each edge. */
+  private allInside(points: readonly THREE.Vector3[], margin: number): boolean {
+    const lim = 1 - 2 * margin;
+    for (const p of points) {
+      this.tmp.copy(p).project(this.camera);
+      if (this.tmp.z > 1 || Math.abs(this.tmp.x) > lim || Math.abs(this.tmp.y) > lim) return false;
+    }
+    return true;
+  }
+
+  /** The smallest zoom (1 = the normal view) at which every point is inside the frame, or `limit` when nothing fits. */
+  private zoomToFit(points: readonly THREE.Vector3[], margin: number, tx: number, tz: number, limit: number): number {
+    this.pose(tx, tz, 1);
+    if (this.allInside(points, margin)) return 1;
+    this.pose(tx, tz, limit);
+    if (!this.allInside(points, margin)) return limit;
+    let lo = 1;
+    let hi = limit;
+    for (let i = 0; i < 14; i++) {
+      const mid = (lo + hi) / 2;
+      this.pose(tx, tz, mid);
+      if (this.allInside(points, margin)) hi = mid;
+      else lo = mid;
+    }
+    return hi;
+  }
+
+  /** The widest the camera goes: the whole pitch inside the safe frame. */
+  private wholePitchZoom(): number {
+    const hl = SIM.pitch.length / 2;
+    const hw = SIM.pitch.width / 2;
+    const corners = [
+      new THREE.Vector3(-hl, 0, -hw),
+      new THREE.Vector3(hl, 0, -hw),
+      new THREE.Vector3(-hl, 0, hw),
+      new THREE.Vector3(hl, 0, hw),
+    ];
+    return Math.max(1.2, this.zoomToFit(corners, SAFE_MARGIN, 0, 0, 8));
+  }
+
+  /** Screen pixels of the ball and of every active player, for the headless test and for debugging. */
+  screenPositions(world: World): {
+    width: number;
+    height: number;
+    zoom: number;
+    zoomMax: number;
+    ball: { x: number; y: number; onScreen: boolean };
+    players: { active: boolean; x: number; y: number; onScreen: boolean }[];
+  } {
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    const to = (x: number, y: number, z: number) => {
+      this.tmp.set(x, y, z).project(this.camera);
+      const px = ((this.tmp.x + 1) / 2) * width;
+      const py = ((1 - this.tmp.y) / 2) * height;
+      const onScreen = this.tmp.z <= 1 && px >= 0 && px <= width && py >= 0 && py <= height;
+      return { x: px, y: py, onScreen };
+    };
+    const b = world.ball;
+    return {
+      width,
+      height,
+      zoom: this.zoom,
+      zoomMax: this.zoomMax,
+      ball: to(b.x, b.z, -b.y),
+      players: world.players.map((p) => ({ active: p.active, ...to(p.x, 0.9, -p.y) })),
+    };
+  }
+
+  private updateEdgeMarkers(world: World): void {
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    world.players.forEach((p, i) => {
+      const el = this.edgeMarkers[i];
+      if (!el) return;
+      if (!p.active) {
+        el.style.display = 'none';
+        return;
+      }
+      this.tmp.set(p.x, 0.9, -p.y).project(this.camera);
+      const behind = this.tmp.z > 1;
+      if (!behind && Math.abs(this.tmp.x) <= 1 && Math.abs(this.tmp.y) <= 1) {
+        el.style.display = 'none';
+        return;
+      }
+      // from the middle of the screen towards him, stopped at the screen edge
+      let dx = ((this.tmp.x * (behind ? -1 : 1)) * width) / 2;
+      let dy = ((-this.tmp.y * (behind ? -1 : 1)) * height) / 2;
+      if (dx === 0 && dy === 0) dx = 1;
+      const inset = 22;
+      const t = Math.min((width / 2 - inset) / Math.max(1e-6, Math.abs(dx)), (height / 2 - inset) / Math.max(1e-6, Math.abs(dy)));
+      el.style.display = 'block';
+      el.style.left = `${width / 2 + dx * t}px`;
+      el.style.top = `${height / 2 + dy * t}px`;
+      el.style.transform = `translate(-50%, -50%) rotate(${Math.atan2(dy, dx)}rad)`;
+    });
   }
 
   /** Call once per frame. `dt` is the real frame time in seconds. */
@@ -262,20 +399,38 @@ export class Stage {
     this.shadow.scale.set(s, s, s);
     (this.shadow.material as THREE.MeshBasicMaterial).opacity = Math.max(0.18, 0.55 - h * 0.05);
 
-    // camera: high and wide from the side, soft lag, looks a little ahead of the ball
-    const lead = THREE.MathUtils.clamp(b.vx * 0.5, -7, 7);
-    const wantX = THREE.MathUtils.clamp(b.x + lead, -SIM.pitch.length / 2 + 16, SIM.pitch.length / 2 - 16);
-    const wantZ = THREE.MathUtils.clamp(-b.y * 0.25, -8, 8);
-    const k = 1 - Math.exp(-dt * 2.5);
-    this.camX += (wantX - this.camX) * k;
-    this.camZ += (wantZ - this.camZ) * k;
-    this.camera.position.set(this.camX, 22, 33 + this.camZ * 0.3);
-    this.camera.lookAt(this.camX, 0, this.camZ - 5);
+    // Camera. Target: the ball and the players' centre, two to one towards the ball. It must always show the ball and every
+    // active player: if something would leave the safe frame (10 percent in from each edge) the camera pulls back, up to the
+    // whole pitch, and eases back in when everyone is close again. The inside-the-screen rule is hard, the easing is not.
+    const act = world.players.filter((p) => p.active);
+    let cx = b.x;
+    let cy = b.y;
+    if (act.length > 0) {
+      cx = (BALL_WEIGHT * b.x + act.reduce((a, p) => a + p.x, 0) / act.length) / (BALL_WEIGHT + 1);
+      cy = (BALL_WEIGHT * b.y + act.reduce((a, p) => a + p.y, 0) / act.length) / (BALL_WEIGHT + 1);
+    }
+    const lim = SIM.pitch.length / 2 - 12;
+    const wantX = THREE.MathUtils.clamp(cx, -lim, lim);
+    const wantZ = -cy * 0.7;
+    const kPan = 1 - Math.exp(-dt * 4);
+    this.camX += (wantX - this.camX) * kPan;
+    this.camZ += (wantZ - this.camZ) * kPan;
+
+    const points = [new THREE.Vector3(b.x, b.z, -b.y), ...act.map((p) => new THREE.Vector3(p.x, 0.9, -p.y))];
+    const safe = this.zoomToFit(points, SAFE_MARGIN, this.camX, this.camZ, this.zoomMax);
+    const hard = this.zoomToFit(points, HARD_MARGIN, this.camX, this.camZ, this.zoomMax);
+    // out fast (it must not lose anybody), in slowly
+    const rate = safe > this.zoom ? 10 : 1.5;
+    this.zoom += (safe - this.zoom) * (1 - Math.exp(-dt * rate));
+    this.zoom = THREE.MathUtils.clamp(Math.max(this.zoom, hard), 1, this.zoomMax);
+    this.pose(this.camX, this.camZ, this.zoom);
+    this.updateEdgeMarkers(world);
 
     this.renderer.render(this.scene, this.camera);
   }
 
   dispose(): void {
+    for (const m of this.edgeMarkers) m.remove();
     this.renderer.dispose();
   }
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { SIM } from '../src/sim/config';
 import { inputFromPad } from '../src/sim/input';
+import { stickSpeed, stickValue } from '../src/sim/stick';
 import { NO_INPUT, World } from '../src/sim/world';
 import type { SimInput } from '../src/sim/world';
 
@@ -59,6 +60,25 @@ describe('player speeds', () => {
     runFor(w, 3, inp({ x: 0.55 }));
     expect(w.players[0]!.speed).toBeGreaterThan(1.5);
     expect(w.players[0]!.speed).toBeLessThan(4.5);
+  });
+
+  it('the stick is analog: dead zone 12 percent, full at 92 percent, 45 percent of the value is a 2.5 m/s walk, full is the 4.5 m/s jog', () => {
+    expect(stickValue(0.12)).toBe(0);
+    expect(stickValue(0.05)).toBe(0);
+    expect(stickValue(0.92)).toBe(1);
+    expect(stickValue(1)).toBe(1);
+    expect(stickValue(0.52)).toBeCloseTo(0.5, 5);
+    expect(stickSpeed(0)).toBe(0);
+    expect(stickSpeed(0.45)).toBeCloseTo(2.5, 5);
+    expect(stickSpeed(1)).toBeCloseTo(4.5, 5);
+    expect(stickSpeed(0.725)).toBeCloseTo(3.5, 5); // halfway between walk and jog
+    // and through the whole simulation: raw 0.48 is a shaped 0.45
+    const w = newWorld();
+    runFor(w, 3, inp({ x: 0.12 + 0.45 * 0.8 }));
+    expect(w.players[0]!.speed).toBeCloseTo(2.5, 2);
+    const full = newWorld();
+    runFor(full, 3, inp({ x: 0.92 }));
+    expect(full.players[0]!.speed).toBeCloseTo(4.5, 2);
   });
 
   it('up on the stick moves the player up the screen (+y)', () => {
@@ -201,7 +221,7 @@ describe('the ball', () => {
     expect(w.goals).toBe(1);
     expect(w.ball.x).toBeLessThanOrEqual(52.5 + SIM.goal.depth);
     expect(w.ball.x).toBeGreaterThan(52.5);
-    runFor(w, 1.5);
+    runFor(w, 1.0); // still inside the 2 s the goal is shown
     expect(Math.hypot(w.ball.vx, w.ball.vy)).toBeLessThan(0.1);
   });
 
@@ -231,69 +251,422 @@ describe('the ball', () => {
   });
 });
 
-describe('dribbling and kicks', () => {
-  it('a player runs with the ball using touches and keeps it close', () => {
-    for (const [label, input, minSpeed] of [
-      ['jog', inp({ x: 1 }), 4],
-      ['sprint', inp({ x: 1, sprint: 1 }), 6.5],
-      ['close', inp({ x: 1, close: 1 }), 2],
-    ] as const) {
-      const w = new World();
-      w.setActive(0, true);
-      w.ball.x = w.players[0]!.x + 0.4;
-      w.ball.y = 0;
-      let maxGap = 0;
-      for (let i = 0; i < 60 * 6; i++) {
-        w.step([input, NO_INPUT]);
-        const p = w.players[0]!;
-        maxGap = Math.max(maxGap, Math.hypot(w.ball.x - p.x, w.ball.y - p.y));
-      }
+/** A world where player 0 stands at the origin facing east and holds the ball. Player 1 is switched on only when asked. */
+function holding(withP2 = false): World {
+  const w = new World();
+  w.setActive(0, true);
+  if (withP2) w.setActive(1, true);
+  const p = w.players[0]!;
+  p.x = 0;
+  p.y = 0;
+  p.heading = 0;
+  w.players[1]!.x = 40; // far away until a test moves him
+  w.ball.x = 0.4;
+  w.ball.y = 0;
+  w.step([NO_INPUT, NO_INPUT]);
+  expect(w.ball.owner).toBe(0);
+  return w;
+}
+
+describe('holding the ball (Fix 1)', () => {
+  it('a jogging player keeps the ball through a full circle', () => {
+    const w = holding();
+    let minGap = 9;
+    let maxGap = 0;
+    let t = 0;
+    // jog speed 4.5 m/s on a circle of about 3 m radius: 1.5 rad/s, one lap in 4.2 s
+    for (let i = 0; i < 60 * 9; i++) {
+      t += SIM.dt;
+      w.step([inp({ x: Math.cos(1.5 * t), y: Math.sin(1.5 * t) }), NO_INPUT]);
       const p = w.players[0]!;
-      expect(w.ball.owner, label).toBe(0);
-      expect((p.x - -10) / 6, label).toBeGreaterThan(minSpeed * 0.8);
-      expect(maxGap, label).toBeLessThan(label === 'sprint' ? 3.3 : label === 'jog' ? 2 : 1.1);
+      const g = Math.hypot(w.ball.x - p.x, w.ball.y - p.y);
+      minGap = Math.min(minGap, g);
+      maxGap = Math.max(maxGap, g);
+      expect(w.ball.owner).toBe(0);
     }
+    expect(w.players[0]!.speed).toBeGreaterThan(4);
+    expect(minGap).toBeGreaterThan(0.3);
+    expect(maxGap).toBeLessThan(1.0); // 0.7 at a jog, plus the touch rhythm
   });
 
-  it('touch length follows tilt: longer at sprint than at close control', () => {
-    const gap = (input: SimInput) => {
-      const w = new World();
-      w.setActive(0, true);
-      w.ball.x = w.players[0]!.x + 0.4;
-      w.ball.y = 0;
-      let max = 0;
-      for (let i = 0; i < 60 * 5; i++) {
+  it('a sprinting player keeps the ball in a straight line for 5 s', () => {
+    const w = holding();
+    let maxGap = 0;
+    for (let i = 0; i < 60 * 5; i++) {
+      w.step([inp({ x: 1, sprint: 1 }), NO_INPUT]);
+      const p = w.players[0]!;
+      maxGap = Math.max(maxGap, Math.hypot(w.ball.x - p.x, w.ball.y - p.y));
+      expect(w.ball.owner).toBe(0);
+    }
+    expect(w.players[0]!.speed).toBeGreaterThan(8);
+    expect(maxGap).toBeLessThan(1.1 + 0.13 + 0.05);
+    expect(maxGap).toBeGreaterThan(1.0);
+  });
+
+  it('the distance follows his real speed: walk 0.45 m, jog 0.7 m, sprint up to 1.1 m, with a touch rhythm on top', () => {
+    const gaps = (input: SimInput) => {
+      const w = holding();
+      runFor(w, 5, input);
+      const out: number[] = [];
+      for (let i = 0; i < 60; i++) {
         w.step([input, NO_INPUT]);
         const p = w.players[0]!;
-        max = Math.max(max, Math.hypot(w.ball.x - p.x, w.ball.y - p.y));
+        out.push(Math.hypot(w.ball.x - p.x, w.ball.y - p.y));
       }
-      return max;
+      return { mean: out.reduce((a, b) => a + b, 0) / out.length, swing: Math.max(...out) - Math.min(...out) };
     };
-    const close = gap(inp({ x: 1, close: 1 }));
-    const jog = gap(inp({ x: 1 }));
-    const sprint = gap(inp({ x: 1, sprint: 1 }));
-    expect(close).toBeLessThan(jog);
-    expect(jog).toBeLessThan(sprint);
+    const stand = gaps(NO_INPUT);
+    const walk = gaps(inp({ x: 0.12 + 0.45 * 0.8 }));
+    const jog = gaps(inp({ x: 1 }));
+    const sprint = gaps(inp({ x: 1, sprint: 1 }));
+    expect(stand.mean).toBeCloseTo(0.45, 2);
+    expect(stand.swing).toBeLessThan(0.01); // no rhythm while standing
+    expect(walk.mean).toBeCloseTo(0.45, 1);
+    expect(jog.mean).toBeCloseTo(0.7, 1);
+    expect(sprint.mean).toBeGreaterThan(1.0);
+    expect(sprint.mean).toBeLessThanOrEqual(1.11);
+    expect(walk.mean).toBeLessThan(jog.mean);
+    expect(jog.mean).toBeLessThan(sprint.mean);
+    expect(jog.swing).toBeGreaterThan(0.15); // the ball is touched in time with the stride
+    expect(jog.swing).toBeLessThanOrEqual(0.26);
   });
 
-  it('a second player who gets to the ball first takes it', () => {
+  it('the ball swings round to a new front over about 0.15 s, it does not teleport', () => {
+    const w = holding();
+    runFor(w, 1, inp({ x: 1 }));
+    const p = w.players[0]!;
+    const before = Math.atan2(w.ball.y - p.y, w.ball.x - p.x);
+    expect(Math.abs(before)).toBeLessThan(0.1);
+    // stick flips to the left: the player turns fast at a jog, the ball follows round the other way
+    let maxStep = 0;
+    let lastAngle = before;
+    for (let i = 0; i < 30; i++) {
+      w.step([inp({ x: -1 }), NO_INPUT]);
+      const a = Math.atan2(w.ball.y - p.y, w.ball.x - p.x);
+      maxStep = Math.max(maxStep, Math.abs(Math.atan2(Math.sin(a - lastAngle), Math.cos(a - lastAngle))));
+      lastAngle = a;
+    }
+    expect(maxStep).toBeLessThan(1.4); // never a jump of 180 degrees in one step
+    expect(Math.abs(Math.abs(lastAngle) - Math.PI)).toBeLessThan(0.15); // and it did arrive at the new front
+    expect(w.ball.owner).toBe(0);
+  });
+
+  it("the held ball's velocity matches its motion", () => {
+    const w = holding();
+    runFor(w, 3, inp({ x: 1, sprint: 1 }));
+    const speeds: number[] = [];
+    for (let i = 0; i < 60; i++) {
+      w.step([inp({ x: 1, sprint: 1 }), NO_INPUT]);
+      speeds.push(w.ball.vx);
+      expect(w.ball.vz).toBe(0);
+      expect(w.ball.z).toBeCloseTo(SIM.ball.radius, 5);
+    }
+    const mean = speeds.reduce((a, b) => a + b, 0) / speeds.length;
+    expect(mean).toBeGreaterThan(w.players[0]!.speed - 0.5);
+    expect(mean).toBeLessThan(w.players[0]!.speed + 0.5);
+  });
+
+  it('a pass and a shot take the ball away; the kicker cannot take it back for 0.25 s', () => {
+    for (const kind of ['pass', 'shoot'] as const) {
+      const w = holding();
+      runFor(w, 0.2, inp({ [kind]: true }));
+      w.step([NO_INPUT, NO_INPUT]); // release
+      expect(w.ball.owner, kind).toBe(-1);
+      expect(Math.hypot(w.ball.vx, w.ball.vy), kind).toBeGreaterThan(11);
+      expect(w.players[0]!.lockout, kind).toBeGreaterThan(0.2);
+      // right after the kick the ball is still within reach of him: he must not re-take it
+      for (let i = 0; i < 3; i++) {
+        w.step([NO_INPUT, NO_INPUT]);
+        expect(w.ball.owner, kind).toBe(-1);
+      }
+    }
+    // the lockout itself: a ball lying at his feet is left alone for 0.25 s, then collected
+    const w = new World();
+    w.setActive(0, true);
+    w.players[0]!.x = 0;
+    w.players[0]!.y = 0;
+    w.players[1]!.x = 40;
+    w.ball.x = 0.5;
+    w.ball.y = 0;
+    w.players[0]!.lockout = SIM.possession.kickLockout;
+    for (let i = 0; i < 14; i++) {
+      w.step([NO_INPUT, NO_INPUT]);
+      expect(w.ball.owner).toBe(-1);
+    }
+    for (let i = 0; i < 4; i++) w.step([NO_INPUT, NO_INPUT]);
+    expect(w.ball.owner).toBe(0);
+  });
+
+  it('a 25 m/s ball is not controlled and bounces off; a 15 m/s ball is controlled', () => {
+    const fast = new World();
+    fast.setActive(0, true);
+    fast.players[0]!.x = 0;
+    fast.players[0]!.y = 0;
+    fast.players[1]!.x = 40;
+    fast.ball.x = 8;
+    fast.ball.y = 0;
+    fast.ball.vx = -25;
+    for (let i = 0; i < 40; i++) {
+      fast.step([NO_INPUT, NO_INPUT]);
+      expect(fast.ball.owner).toBe(-1);
+    }
+    expect(fast.ball.vx).toBeGreaterThan(0); // it came back off him
+
+    const slow = new World();
+    slow.setActive(0, true);
+    slow.players[0]!.x = 0;
+    slow.players[0]!.y = 0;
+    slow.players[1]!.x = 40;
+    slow.ball.x = 8;
+    slow.ball.y = 0;
+    slow.ball.vx = -15;
+    for (let i = 0; i < 40; i++) slow.step([NO_INPUT, NO_INPUT]);
+    expect(slow.ball.owner).toBe(0);
+    expect(Math.hypot(slow.ball.x, slow.ball.y)).toBeLessThan(1.0);
+  });
+
+  it('a ball above 0.6 m is not controlled', () => {
+    const w = new World();
+    w.setActive(0, true);
+    w.players[0]!.x = 0;
+    w.players[1]!.x = 40;
+    w.ball.x = 0.3;
+    w.ball.y = 0;
+    w.ball.z = 1.5;
+    w.step([NO_INPUT, NO_INPUT]);
+    expect(w.ball.owner).toBe(-1);
+  });
+
+  it('when a loose ball is between two players, the nearer one gets it', () => {
     const w = new World();
     w.setActive(0, true);
     w.setActive(1, true);
     w.ball.x = 0;
     w.ball.y = 0;
-    w.players[0]!.x = -0.3;
+    w.players[0]!.x = -0.8;
     w.players[0]!.y = 0;
-    w.step([NO_INPUT, NO_INPUT]);
-    expect(w.ball.owner).toBe(0);
-    // player 1 arrives while player 0 has walked off
-    w.players[0]!.x = -5;
-    w.players[1]!.x = 0.4;
+    w.players[1]!.x = 0.3;
     w.players[1]!.y = 0;
     w.step([NO_INPUT, NO_INPUT]);
     expect(w.ball.owner).toBe(1);
   });
 
+  it('a tackle from the front with the button takes the ball, and letting go does not fire a shot', () => {
+    const w = holding(true);
+    const p2 = w.players[1]!;
+    p2.x = 1.6;
+    p2.y = 0;
+    p2.heading = Math.PI;
+    w.step([NO_INPUT, inp({ shoot: true })]);
+    expect(w.ball.owner).toBe(1);
+    expect(w.players[0]!.lockout).toBeGreaterThan(0.4);
+    // the new owner keeps it while the button is still down ...
+    for (let i = 0; i < 20; i++) w.step([NO_INPUT, inp({ shoot: true })]);
+    expect(w.ball.owner).toBe(1);
+    // ... and does not shoot when he lets go
+    w.step([NO_INPUT, NO_INPUT]);
+    w.step([NO_INPUT, NO_INPUT]);
+    expect(w.ball.owner).toBe(1);
+    // the old owner holding the button right away does not take it straight back (he is locked out for 0.5 s)
+    for (let i = 0; i < 6; i++) w.step([inp({ shoot: true }), NO_INPUT]);
+    expect(w.ball.owner).toBe(1);
+  });
+
+  it('a tackle from behind does not take it', () => {
+    const w = holding(true);
+    const p2 = w.players[1]!;
+    p2.x = -0.85; // 1.25 m from the ball, inside the reach, but behind the owner
+    p2.y = 0;
+    for (let i = 0; i < 30; i++) w.step([NO_INPUT, inp({ shoot: true })]);
+    expect(w.ball.owner).toBe(0);
+    // from the front at the same distance it works
+    p2.x = 1.7;
+    w.step([NO_INPUT, inp({ shoot: true })]);
+    expect(w.ball.owner).toBe(1);
+  });
+
+  it('a tackle needs the button and the reach', () => {
+    const w = holding(true);
+    const p2 = w.players[1]!;
+    p2.x = 1.6;
+    p2.y = 0;
+    for (let i = 0; i < 30; i++) w.step([NO_INPUT, inp({ pass: true })]); // wrong button
+    expect(w.ball.owner).toBe(0);
+    p2.x = 3; // too far
+    for (let i = 0; i < 30; i++) w.step([NO_INPUT, inp({ shoot: true })]);
+    expect(w.ball.owner).toBe(0);
+    // and the defender's buttons never kick a ball somebody else holds
+    p2.x = 0.9;
+    p2.y = 0.9;
+    for (let i = 0; i < 10; i++) w.step([NO_INPUT, inp({ long: true })]);
+    w.step([NO_INPUT, NO_INPUT]);
+    expect(w.ball.owner).toBe(0);
+  });
+
+  it('running at the ball without the button does not take it from a moving owner', () => {
+    const w = new World();
+    w.setActive(0, true);
+    w.setActive(1, true);
+    w.players[0]!.x = -10;
+    w.players[0]!.y = 0;
+    w.players[1]!.x = 10;
+    w.players[1]!.y = 0;
+    w.ball.x = -9.6;
+    w.ball.y = 0;
+    for (let i = 0; i < 60 * 5; i++) {
+      w.step([inp({ x: 1 }), inp({ x: -1 })]);
+      expect(w.ball.owner).toBe(0);
+    }
+    expect(w.players[0]!.x).toBeGreaterThan(5);
+    expect(w.players[1]!.x).toBeLessThan(0); // they ran through each other
+  });
+
+  it('walking into a ball whose owner has stood still for over 1 s takes it; two idle players do not lock', () => {
+    const w = holding(true);
+    runFor(w, 0.8);
+    const p2 = w.players[1]!;
+    p2.x = 3;
+    p2.y = 0;
+    p2.heading = Math.PI;
+    // walks in from the front, but the owner has not been still for a full second yet
+    let taken = false;
+    for (let i = 0; i < 60 * 3 && !taken; i++) {
+      w.step([NO_INPUT, inp({ x: -0.5 })]);
+      if (w.ball.owner === 1) taken = true;
+      if (w.players[0]!.stillTime <= 1) expect(w.ball.owner).toBe(0);
+    }
+    expect(taken).toBe(true);
+
+    // two idle players next to the ball: nothing changes hands
+    const idle = holding(true);
+    idle.players[1]!.x = 1.0;
+    idle.players[1]!.y = 0;
+    runFor(idle, 4);
+    expect(idle.ball.owner).toBe(0);
+  });
+
+  it('a sharp reverse at full sprint knocks the ball loose; a 90 degree turn does not, and neither does a reverse at a jog', () => {
+    const sprintUp = () => {
+      const w = holding();
+      runFor(w, 4, inp({ x: 1, sprint: 1 }));
+      expect(w.players[0]!.speed).toBeGreaterThan(8.4);
+      expect(w.ball.owner).toBe(0);
+      return w;
+    };
+    const w = sprintUp();
+    const releaseX = w.ball.x;
+    runFor(w, 0.1, inp({ x: -1, sprint: 1 }));
+    expect(w.ball.owner).toBe(-1);
+    runFor(w, 0.4, inp({ x: -1, sprint: 1 }));
+    expect(w.ball.owner).toBe(-1); // he cannot simply take it back at once
+    let stop = w.ball.x;
+    for (let i = 0; i < 60 * 3; i++) {
+      w.step([inp({ x: -1, sprint: 1 }), NO_INPUT]);
+      if (w.ball.owner === 0) break;
+      stop = w.ball.x;
+    }
+    // it ran on about 1.5 m in the old direction
+    expect(stop - releaseX).toBeGreaterThan(1.2);
+    expect(stop - releaseX).toBeLessThan(1.8);
+
+    const turn = sprintUp();
+    runFor(turn, 2, inp({ y: 1, sprint: 1 }));
+    expect(turn.ball.owner).toBe(0);
+
+    const jog = holding();
+    runFor(jog, 3, inp({ x: 1 }));
+    runFor(jog, 2, inp({ x: -1 }));
+    expect(jog.ball.owner).toBe(0);
+  });
+
+  it('a stuck-ball kick by someone who does not hold it is ignored', () => {
+    const w = holding(true);
+    w.players[1]!.x = 1.0;
+    w.players[1]!.y = 0.5;
+    for (let i = 0; i < 20; i++) w.step([NO_INPUT, inp({ pass: true })]);
+    w.step([NO_INPUT, NO_INPUT]);
+    expect(w.ball.owner).toBe(0);
+    expect(Math.hypot(w.ball.vx, w.ball.vy)).toBeLessThan(0.5);
+  });
+
+  it('carried over the goal line between the posts is a goal; carried out over the touchline is put back', () => {
+    const g = new World();
+    g.setActive(0, true);
+    g.players[1]!.x = 40;
+    g.players[0]!.x = 50;
+    g.players[0]!.y = 0;
+    g.ball.x = 50.4;
+    g.ball.y = 0;
+    for (let i = 0; i < 60 * 2 && g.goals === 0; i++) g.step([inp({ x: 1 }), NO_INPUT]);
+    expect(g.goals).toBe(1);
+    expect(g.ball.inNet).toBe(1);
+    expect(g.ball.owner).toBe(-1);
+
+    const o = new World();
+    o.setActive(0, true);
+    o.players[1]!.x = 40;
+    o.players[0]!.x = 0;
+    o.players[0]!.y = 30;
+    o.players[0]!.heading = Math.PI / 2;
+    o.ball.x = 0;
+    o.ball.y = 30.4;
+    let wentOut = false;
+    for (let i = 0; i < 60 * 5; i++) {
+      o.step([inp({ y: 1 }), NO_INPUT]);
+      if (Math.abs(o.ball.y) > SIM.pitch.width / 2 + SIM.ball.radius) wentOut = true;
+      if (wentOut && Math.abs(o.ball.y) < SIM.pitch.width / 2) break;
+    }
+    expect(wentOut).toBe(true);
+    expect(Math.abs(o.ball.y)).toBeLessThanOrEqual(SIM.pitch.width / 2);
+    expect(o.ball.owner).toBe(-1);
+  });
+});
+
+describe('after a goal (Fix 2)', () => {
+  it('shows the goal for 2 s, then the ball is on the centre spot and everyone is back at his start, fresh', () => {
+    const w = new World();
+    w.setActive(0, true);
+    w.setActive(1, true);
+    w.players[0]!.x = 44;
+    w.players[0]!.y = 0;
+    w.ball.x = 44.4;
+    w.ball.y = 0;
+    w.players[1]!.x = -30;
+    w.players[1]!.y = 12;
+    w.players[1]!.stamina = 0.2;
+    w.players[1]!.exhausted = true;
+    let ticks = 0;
+    // sprint with the ball into the goal
+    while (w.goals === 0 && ticks < 60 * 5) {
+      w.step([inp({ x: 1, sprint: 1 }), NO_INPUT]);
+      ticks++;
+    }
+    expect(w.goals).toBe(1);
+    expect(w.ball.inNet).toBe(1);
+    // 1.9 s later the goal is still on show
+    for (let i = 0; i < 60 * 1.9; i++) w.step([inp({ x: 1, sprint: 1 }), NO_INPUT]);
+    expect(w.ball.inNet).toBe(1);
+    expect(w.players[0]!.x).toBeGreaterThan(44);
+    // 0.2 s later: reset
+    for (let i = 0; i < 12; i++) w.step([inp({ x: 1, sprint: 1 }), NO_INPUT]);
+    expect(w.ball.inNet).toBe(0);
+    expect(w.ball.x).toBe(0);
+    expect(w.ball.y).toBe(0);
+    expect(w.ball.owner).toBe(-1);
+    const [a, b] = w.players as [typeof w.players[0], typeof w.players[0]];
+    expect(a.x).toBeCloseTo(-10, 0); // one step of movement may already have happened
+    expect(b.x).toBeCloseTo(10, 0);
+    expect(a.y).toBeCloseTo(0, 0);
+    expect(Math.abs(a.heading)).toBeLessThan(0.1); // facing the centre
+    expect(Math.abs(Math.abs(b.heading) - Math.PI)).toBeLessThan(0.1);
+    expect(b.stamina).toBeGreaterThan(0.99);
+    expect(b.exhausted).toBe(false);
+    expect(a.speed).toBeLessThan(1);
+    expect(a.power).toBe(0);
+  });
+});
+
+describe('kicks', () => {
   it('pass: leaves at 12 to 22 m/s along the stick, then stops by itself', () => {
     const w = new World();
     w.setActive(0, true);
