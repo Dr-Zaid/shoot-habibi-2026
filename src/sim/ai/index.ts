@@ -96,6 +96,11 @@ export class Brains {
       if (all || (m.steps + t * (n / 2)) % n === 0) (this.teams[t] as TeamBrain).plan(m, this.possTeam, human);
     }
     for (let i = 0; i < 2 * STARTERS; i++) {
+      // a man who is off the pitch (sent off, or replaced and not yet on the pitch) does not think
+      if (!(w.players[i] as { active: boolean }).active) {
+        this.merged[i] = null;
+        continue;
+      }
       const hi = human[i];
       if (hi != null) {
         this.merged[i] = hi;

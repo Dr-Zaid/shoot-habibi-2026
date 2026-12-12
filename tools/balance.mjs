@@ -32,7 +32,8 @@ if (!isMainThread) {
       o[keys[keys.length - 1]] = value;
     }
   }
-  for (const seed of seeds) parentPort.postMessage(playBalanced(seed, difficulty ? { difficulty } : {}));
+  // the full game, as the host page plays it: added time and the computer's substitutions are on (Milestone 4, steps 5 and 6)
+  for (const seed of seeds) parentPort.postMessage(playBalanced(seed, { addedTime: true, computerSubs: true, ...(difficulty ? { difficulty } : {}) }));
   parentPort.postMessage('done');
 }
 
@@ -110,7 +111,11 @@ async function main() {
     process.stdout.write(`\nWritten to docs/plans/balance-m4.md (${tail ? 'tuning log kept' : 'no tuning log yet'})\n`);
   } else process.stdout.write('\n(partial or tuned run: the report file was not written)\n');
   const bad = reports.filter((r) => r.crash || !r.finished);
-  process.exitCode = bad.length ? 1 : 0;
+  // the card proportions are a bar (Milestone 4, step 5): yellows 10 to 25 % of fouls and straight reds at most 2 % over the 200 matches; a full run fails without them
+  const cardBars = table.filter((r) => r.name.startsWith('yellows (first and second)') || r.name.startsWith('straight reds as %'));
+  const cardsOut = cardBars.filter((r) => !(r.mean >= r.target[0] && r.mean <= r.target[1]));
+  if (full && cardsOut.length) process.stderr.write(`CARD PROPORTION BAR NOT MET: ${cardsOut.map((r) => `${r.name} = ${r.mean.toFixed(1)}`).join('; ')}\n`);
+  process.exitCode = bad.length || (full && cardsOut.length) ? 1 : 0;
 }
 
 // ------------------------------------------------------------------ the numbers
@@ -156,6 +161,14 @@ function summarise(rs) {
     row('yellow cards per match (first cautions; research 11.10: 0.71)', ok.map((r) => r.yellows), null, null),
     row('second yellows per match (shown as a red)', ok.map((r) => r.secondYellows), null, null),
     row('straight red cards per match (research 11.10: 0.03)', ok.map((r) => r.reds), null, null),
+    row('yellows (first and second) as % of fouls (research 11.9: 17; bar 10 to 25)', ok.map((r) => ratio(r.yellows + r.secondYellows, r.fouls) * 100), ratio(sum(ok.map((r) => r.yellows + r.secondYellows)), sum(ok.map((r) => r.fouls))) * 100, [10, 25], f1),
+    row('straight reds as % of fouls (research 11.9: 0.8; bar at most 2)', ok.map((r) => ratio(r.reds, r.fouls) * 100), ratio(sum(ok.map((r) => r.reds)), sum(ok.map((r) => r.fouls))) * 100, [0, 2], f1),
+    row('sendings-off per match (a straight red or a second yellow)', ok.map((r) => r.sentOff), null, null),
+    row('substitutions per match (both teams)', ok.map((r) => r.subs), null, null, f1),
+    row('added time, first half (match minutes as shown; research 11.7: 3.2 to 4.1)', ok.map((r) => r.addedMinutes[0]), null, [3.2, 4.1], f1),
+    row('added time, second half (match minutes as shown; research 11.7: 6.5 to 7.5)', ok.map((r) => r.addedMinutes[1]), null, [6.5, 7.5], f1),
+    row('added time lost, first half (match minutes, before rounding)', ok.map((r) => r.addedSeconds[0] / 60), null, null, f1),
+    row('added time lost, second half (match minutes, before rounding)', ok.map((r) => r.addedSeconds[1] / 60), null, null, f1),
     row('fouls where advantage was played, per match', ok.map((r) => r.advPlayed), null, null),
     row('  of them kept', ok.map((r) => r.advKept), null, null),
     row('  of them called back', ok.map((r) => r.advCalledBack), null, null),
@@ -195,7 +208,7 @@ function render(table, reports, seconds, o) {
   const lines = [];
   lines.push('# Balance over computer-against-computer matches (Milestone 4)');
   lines.push('');
-  lines.push(`Run on ${date} with \`npm run balance\`: ${reports.length} full matches (seeds ${o.from} to ${o.to}), Normal difficulty${o.difficulty ? ` (overridden: ${o.difficulty})` : ''}, 5-minute halves, the full game (brains, ball play, real keepers), in Node, ${seconds.toFixed(0)} s on this machine.${o.tune ? ` Tuning overrides for this run only: ${JSON.stringify(o.tune)}.` : ''}`);
+  lines.push(`Run on ${date} with \`npm run balance\`: ${reports.length} full matches (seeds ${o.from} to ${o.to}), Normal difficulty${o.difficulty ? ` (overridden: ${o.difficulty})` : ''}, 5-minute halves, the full game (brains, ball play, real keepers, added time and the computer's substitutions), in Node, ${seconds.toFixed(0)} s on this machine.${o.tune ? ` Tuning overrides for this run only: ${JSON.stringify(o.tune)}.` : ''}`);
   lines.push('');
   lines.push('"Mean" is the pooled figure for every match (for the percentages, all goals over all shots and so on); 10th and 90th are the percentiles of the 200 per-match values. Both teams are added together in each match. Passes leave out clearances (a clearance is a lofted kick the carrier chose as a clearance); "arrived" means a teammate owned the ball next. Shape: one sample a second with a carrier, the ten outfield players of each team, inside the researched range plus or minus 5 m (research 10.6).');
   lines.push('');

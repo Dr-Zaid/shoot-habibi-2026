@@ -65,6 +65,12 @@ export interface BalanceReport {
   advPlayed: number;
   advKept: number;
   advCalledBack: number;
+  /** Men sent off (a straight red or a second yellow), and the changes made (Milestone 4, steps 5 and 6). */
+  sentOff: number;
+  subs: number;
+  /** Added time of each half in whole match minutes as shown ("+N"), and the match seconds the stoppages cost (the Law 7 tally the minutes come from); 0 when added time is off. */
+  addedMinutes: [number, number];
+  addedSeconds: [number, number];
   slides: number;
   clean: number;
   /** Restarts set up (Milestone 4, step 2) by kind, and how they ended: taken, late (the countdown ran out), abandoned (play went on from the spot); and how many came from a keeper's 8-second hold or a disallowed goal. */
@@ -136,6 +142,10 @@ export function playBalanced(seed: number, opts: Partial<MatchOptions> = {}): Ba
     advPlayed: 0,
     advKept: 0,
     advCalledBack: 0,
+    sentOff: 0,
+    subs: 0,
+    addedMinutes: [0, 0],
+    addedSeconds: [0, 0],
     slides: 0,
     clean: 0,
     throwIns: 0,
@@ -181,6 +191,7 @@ export function playBalanced(seed: number, opts: Partial<MatchOptions> = {}): Ba
     while (!m.finished) {
       m.step();
       const step = m.steps;
+      if (m.inAddedTime) r.addedMinutes[m.half - 1] = m.addedMinutes;
       w.players.forEach((p, i) => {
         if (p.slide.active && !sliding[i]) r.slides++;
         sliding[i] = p.slide.active;
@@ -265,6 +276,7 @@ export function playBalanced(seed: number, opts: Partial<MatchOptions> = {}): Ba
           let vmax = -Infinity;
           for (let s = 1; s < 11; s++) {
             const p = w.players[team * 11 + s]!;
+            if (!p.active) continue; // a man sent off is not part of the shape
             const u = p.x * (m.attackDir[team] as number);
             umin = Math.min(umin, u);
             umax = Math.max(umax, u);
@@ -286,6 +298,9 @@ export function playBalanced(seed: number, opts: Partial<MatchOptions> = {}): Ba
     endSpell(m.steps);
     r.fouls = m.refEvents.length;
     r.clean = m.cleanChallenges;
+    r.sentOff = m.squads.dismissals.length;
+    r.subs = m.squads.book.made.length;
+    r.addedSeconds = [m.squads.added.lost[0], m.squads.added.lost[1]];
     for (const e of m.refEvents) {
       if (e.card === 'yellow') r.yellows++;
       else if (e.card === 'red') {

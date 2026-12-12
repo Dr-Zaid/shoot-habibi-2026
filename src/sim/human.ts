@@ -198,6 +198,7 @@ export class HumanControl {
         const i = base + slot;
         if (this.heldByOther(h, i)) continue;
         const p = m.world.players[i] as Player;
+        if (!p.active) continue;
         const d = Math.hypot(p.x - b.x, p.y - b.y);
         if (d < bestD) {
           bestD = d;
@@ -233,6 +234,7 @@ export class HumanControl {
         const i = seat.team * STARTERS + slot;
         if (i === taker || this.heldByOther(h, i)) continue;
         const p = m.world.players[i] as Player;
+        if (!p.active) continue;
         const d = Math.hypot(p.x - b.x, p.y - b.y);
         if (d < bestD) {
           bestD = d;

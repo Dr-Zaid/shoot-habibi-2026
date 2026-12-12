@@ -9,7 +9,7 @@
  */
 import { SIM } from '../config';
 import { STARTERS, type FormationName } from '../../data/team';
-import { FORMATIONS } from '../formations';
+import { playSpots, type PlaySpot } from '../shorthanded';
 import type { Rng } from '../rng';
 import type { SimInput, World } from '../world';
 import { AI, type Difficulty } from './tuning';
@@ -160,6 +160,14 @@ export class TeamBrain {
 
   /** The team has the ball (or had it last, while it is loose): it is in its attacking phase. */
   attack = false;
+  /**
+   * Who is on the pitch (slot 0 to 10, set by `sync`: a man sent off is not) and the place in the shape each outfield man has now. A full
+   * team has the formation's own places; after a sending-off the men left are given the places of the shape for that many (Milestone 4,
+   * step 5; `playSpots`), so the block keeps its length and thins its width instead of leaving a hole.
+   */
+  readonly alive: boolean[] = [];
+  spots: PlaySpot[] = [];
+  private aliveKey = '';
   /** The block, smoothed: where its deepest line is (u), its length, half its width and its sideways shift (v). */
   b = 0;
   len: number = AI.shape.lengthOut;
@@ -212,7 +220,41 @@ export class TeamBrain {
       this.players.push(pb);
       this.supports.push(false);
       this.marks.push(-1);
+      this.alive.push(true);
     }
+    this.spots = playSpots(formation, this.alive);
+  }
+
+  /**
+   * Looks at who is on the pitch (the world's `active` flags) and, when that changed (a sending-off), gives the men left their places in
+   * the shape for that many. Cheap when nothing changed. The match calls it the moment a squad changes; `plan` calls it too.
+   */
+  sync(w: World): void {
+    let key = '';
+    for (let s = 0; s < STARTERS; s++) {
+      const on = (w.players[this.base + s] as { active: boolean }).active;
+      this.alive[s] = on;
+      key += on ? '1' : '0';
+    }
+    if (key === this.aliveKey) return;
+    this.aliveKey = key;
+    this.spots = playSpots(this.formation, this.alive);
+  }
+
+  /** The number of outfield men on the pitch. */
+  get outfieldCount(): number {
+    let n = 0;
+    for (let s = 1; s < STARTERS; s++) if (this.alive[s]) n++;
+    return n;
+  }
+
+  /** A new man comes on in this slot (a substitute, or the outfield man who goes in goal): the brain forgets what the old one was doing. */
+  resetSlot(slot: number): void {
+    const old = this.players[slot] as PlayerBrain;
+    const fresh = new PlayerBrain();
+    fresh.jitterU = old.jitterU;
+    fresh.jitterV = old.jitterV;
+    this.players[slot] = fresh;
   }
 
   /** The deepest and most advanced line of the block (u), and its sideways limit (v from the middle, plus the shift). */
@@ -225,7 +267,7 @@ export class TeamBrain {
 
   /** A player can be given a role: he is an outfield player, on the pitch, and no human has him. */
   eligible(slot: number, human: HumanInputs): boolean {
-    if (slot < 1) return false;
+    if (slot < 1 || this.alive[slot] === false) return false;
     const i = this.base + slot;
     return human[i] == null;
   }
@@ -237,6 +279,7 @@ export class TeamBrain {
     const dir = m.attackDir[this.team] as number;
     const T = AI.shape;
     this.attack = possTeam === this.team;
+    this.sync(w);
 
     // ---- the block: where the ball is decides where it stands
     const L = this.attack ? T.lengthIn : T.lengthOut;
@@ -260,7 +303,7 @@ export class TeamBrain {
     }
 
     // ---- everybody's place in it
-    const shape = FORMATIONS[this.formation].play;
+    const shape = this.spots;
     const vLimit = SIM.pitch.width / 2 - T.sideInset;
     for (let s = 0; s < STARTERS; s++) {
       const pb = this.players[s] as PlayerBrain;

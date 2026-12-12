@@ -202,7 +202,7 @@ export function planSupport(t: TeamBrain, m: AiMatch, owner: Player, human: Huma
     let vMin = carrierSlot >= 1 ? owner.y * dir : Infinity;
     let vMax = carrierSlot >= 1 ? owner.y * dir : -Infinity;
     for (let q = 1; q < STARTERS; q++) {
-      if (q === carrierSlot) continue;
+      if (q === carrierSlot || !t.alive[q]) continue;
       const at = who.indexOf(q);
       const v = (at >= 0 ? (spots[at] as Cand).y : (t.players[q] as PlayerBrain).spotY) * dir;
       if (v < vMin) vMin = v;

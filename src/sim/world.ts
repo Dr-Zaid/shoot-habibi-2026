@@ -483,6 +483,8 @@ export class World {
    * runs out, but nobody kicks, the ball does not move and nobody takes it. Default false.
    */
   dead = false;
+  /** While play is stopped, the players marked here still take their stick (a man walking off the pitch: Milestone 4, steps 5 and 6). Set by the match. */
+  readonly walkers: boolean[] = [];
   /** A restart waiting to be taken, or null in open play (see `RestartLock`). Set and cleared by the match. */
   restartLock: RestartLock | null = null;
   /** The challenges that made contact on the last step (slides and standing tackles), in the order they happened. Cleared at the start of every step. */
@@ -1048,12 +1050,14 @@ export class World {
 
   /** A step while play is stopped: everybody moves on by his own momentum (a slide runs out, a fall ends), bodies still push apart; the ball and the kicks stay frozen. */
   private stepDead(inputs: ReadonlyArray<SimInput | null | undefined>, dt: number): void {
-    void inputs;
-    this.players.forEach((p) => {
+    // nothing is asked of anybody while play is stopped, except what the match gives a man it has marked in `walkers` (a man walking off the
+    // pitch after a sending-off or for a substitution, Milestone 4, steps 5 and 6): his stick moves him, nothing else does (no kick, no slide)
+    this.players.forEach((p, i) => {
       if (!p.active) return;
       if (!p.gait.started) p.gait.reset(p.x, p.y, p.heading);
       p.slideHeld = false;
-      this.movePlayer(p, NO_INPUT, dt);
+      const given = this.walkers[i] === true ? inputs[i] : undefined;
+      this.movePlayer(p, given ? { ...NO_INPUT, x: given.x, y: given.y, sprint: given.sprint, close: given.close } : NO_INPUT, dt);
     });
     if (this.collision) this.separatePlayers();
     this.players.forEach((p) => {

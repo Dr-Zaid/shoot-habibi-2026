@@ -50,10 +50,10 @@ export const REF = {
   promisingAngle: (60 * Math.PI) / 180,
   promisingDefenders: 2,
   /** DOGSO: the man had the ball, within this distance (m) of the middle of the goal, heading for it within this angle, no other outfield defender goal-side within this width (m). */
-  dogsoDistance: 30,
+  dogsoDistance: 24,
   dogsoAngle: (55 * Math.PI) / 180,
   dogsoMinSpeed: 2.5,
-  dogsoBand: 12,
+  dogsoBand: 10,
   /** Defenders who have just been passed (this far behind the man, m) still count as in the way. */
   inWayMargin: 0.5,
   /** A genuine attempt to play the ball: the ball was this close to his feet (m) and he did not come from further round than this angle. */
