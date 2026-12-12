@@ -201,6 +201,22 @@ try {
       console.log('net displacement in m', depths);
       if (depths[0] !== 0 || Math.max(...depths) < .2 || Math.abs(depths.at(-1)) > .09) throw Error('net response');
     }
+    if (process.env.SHOTS_DETAIL === 'players') {
+      await page.goto(BASE + '/review.html');
+      await page.waitForFunction(() => !!window.__review);
+      for (const [name, frames, cols, cellW, cellH] of [
+        ['13-lineup', [0, 1], 1, 1600, 620],
+        ['14-faces', [2, 3, 4, 5, 6, 7], 6, 360, 440],
+      ]) {
+        const path = join(OUT, name + '.png');
+        if (existsSync(path)) throw Error('already exists: ' + path);
+        const url = await page.evaluate(async spec => {
+          await window.__review.sheet({ action: 'lineup', speed: 0, camera: 'close', mode: 'body', ...spec });
+          return window.__review.sheetDataUrl();
+        }, { frames, cols, cellW, cellH });
+        writeFileSync(path, Buffer.from(url.split(',')[1], 'base64'));
+      }
+    }
     if (errors.length) throw Error(errors.join('\n'));
   }
   if (PART === 'practice') {

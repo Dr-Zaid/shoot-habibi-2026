@@ -62,3 +62,9 @@ Reviewed `making-of/stages/06-graphics/shots/07-boards/` (match 03–06, wide 07
 Both goals now have shared knots at the seams, supporting rails and a sagging roof. Reviewed 13–18 on a 26 m/s strike. Maximum sampled displacement was 0.677 m, falling to 0.006 m by step 105. The ball and scoring remain authoritative in the simulation.
 
 Reviewed `making-of/stages/06-graphics/shots/08-net/` (match 03–06, wide 07–10, pitch level 11). SwiftShader ms/frame — Low 541.65   Medium 799.95   High 883.30   Ultra 1549.90. `verify:fast` passed (511 + 2), Vite build passed (large chunk warning), size checks passed. Movement 89335 B, body 20588 B, all files 1,046,092 B.
+
+### 09-players · Shade skin, hair, kit fabric and boots under the floodlights
+
+Checked six front and back looks and faces in sheets 13 and 14, plus the match and running pose. All detail follows undeformed local coordinates. No changes to geometry, bones or weights.
+
+Reviewed `making-of/stages/06-graphics/shots/09-players/` (match 03–06, wide 07–10, pitch level 11). SwiftShader ms/frame — Low 272.23   Medium 305.53   High 416.65   Ultra 583.30. `verify:fast` passed (511 + 2), Vite build passed (large chunk warning), size checks passed. Movement 89335 B, body 22950 B, all files 1,048,454 B.
