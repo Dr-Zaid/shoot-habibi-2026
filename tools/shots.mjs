@@ -10,6 +10,8 @@
 //   rules (Milestone 4 drawing): the match page, no phone, stepped with `__game.advance`: the pass-target mark before a pass, the stamina ring
 //     after a sprint, a slide tackle, a player knocked down, the foul caption, a throw-in being taken (held behind the head, and the
 //     throw). Each waits for the state it shoots (a slide active, a player knocked, a caption on, a set piece ready), never a step count.
+//   graphics: after vite build, capture Auto timings, debug overlay and each level at the same match frame.
+//     Uses the production preview. Set SHOTS_DIST if the build used a custom --outDir.
 // The frame rate shown in these pictures is from a browser with no graphics card. It is not the real frame rate.
 import { createRequire } from 'node:module';
 import { spawn, execFileSync } from 'node:child_process';
@@ -23,7 +25,7 @@ const OUT = process.argv[2];
 const PART = process.argv[3] ?? 'practice';
 /** An optional fourth argument is put before the extension of every match picture (a second run never overwrites the first). */
 const TAG = process.argv[4] ?? '';
-if (!OUT || !['practice', 'match', 'rules'].includes(PART)) { console.error("usage: node tools/shots.mjs <output folder> [practice|match|rules]"); process.exit(2); }
+if (!OUT || !['practice', 'match', 'rules', 'graphics'].includes(PART)) { console.error("usage: node tools/shots.mjs <output folder> [practice|match|rules|graphics]"); process.exit(2); }
 const PORT = Number(process.env.SHOTS_PORT || 5193); // another agent can take its own port: SHOTS_PORT=5293
 const BASE = `https://localhost:${PORT}`;
 const require = createRequire(join(PROJECT, 'package.json'));
@@ -45,14 +47,178 @@ async function waitFor(fn, ms, what) {
   throw new Error('timeout: ' + what);
 }
 
-const server = spawn('npx', ['vite', '--port', String(PORT), '--strictPort'], { cwd: PROJECT, stdio: ['ignore', 'pipe', 'pipe'] });
+const preview = PART === 'graphics' ? ['preview', '--host', 'localhost', '--outDir', process.env.SHOTS_DIST || 'dist'] : [];
+const server = spawn('npx', ['vite', ...preview, '--port', String(PORT), '--strictPort'], { cwd: PROJECT, stdio: ['ignore', 'pipe', 'pipe'] });
 let browser;
 try {
   await waitFor(async () => { try { const r = await fetch(`http://localhost:${PORT}`).catch(() => null); return true; } catch { return false; } }, 3000, 'boot').catch(() => {});
   await sleep(2500);
   browser = await chromium.launch({ executablePath: findChromium(), headless: true,
-    args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--disable-features=WebRtcHideLocalIpsWithMdns'] });
+    args: [
+      '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist',
+      ...(PART === 'graphics'
+        ? ['--single-process', '--in-process-gpu', '--disable-gpu-compositing', '--disable-gpu-rasterization']
+        : ['--disable-features=WebRtcHideLocalIpsWithMdns']),
+    ] });
 
+  if (PART === 'graphics') {
+    const page = await browser.newPage({ ignoreHTTPSErrors: true, viewport: { width: 1120, height: 630 }, deviceScaleFactor: 2 });
+    const errors = [];
+    page.on('pageerror', e => errors.push(e.message));
+    page.on('console', m => { if (m.type() === 'error' && /WebGL|SHADER/.test(m.text())) errors.push(m.text()); });
+    // Observe the scene only in this capture, so the game never needs a test camera or a renderer hook.
+    await page.addInitScript(() => {
+      window.__THREE_DEVTOOLS__ = new EventTarget();
+      window.__THREE_DEVTOOLS__.addEventListener('observe', ({ detail }) => {
+        if (!detail.isWebGLRenderer) return;
+        const render = detail.render.bind(detail);
+        detail.render = (scene, camera) => {
+          if (scene.isScene && camera.isPerspectiveCamera) {
+            window.capture = { scene, camera };
+            if (window.view) {
+              camera = camera.clone();
+              camera.position.set(...window.view.eye);
+              camera.lookAt(...window.view.target);
+            }
+          }
+          render(scene, camera);
+        };
+      });
+    });
+    await page.goto(`${BASE}/?seed=1&kickoff=0&difficulty=easy`);
+    await page.waitForFunction(() => !!window.__game?.match);
+    console.log(await page.evaluate(() => {
+      if (window.__game.stageError) throw Error(window.__game.stageError);
+      const gl = document.querySelector('#scene').getContext('webgl2');
+      const ext = gl.getExtension('WEBGL_debug_renderer_info');
+      return ext && gl.getParameter(ext.UNMASKED_RENDERER_WEBGL);
+    }));
+    const shot = async name => {
+      const path = join(OUT, name + '.png');
+      if (existsSync(path)) throw Error('already exists: ' + path);
+      await page.screenshot({ path });
+    };
+    await page.waitForFunction(() => document.querySelector('#overlay').dataset.graphics?.includes('Auto →'), null, { timeout: 140000 });
+    const timing = await page.locator('#overlay').getAttribute('data-graphics');
+    if (!timing || timing.includes('—')) throw Error('missing graphics timing');
+    console.log(timing);
+    await page.evaluate(() => { window.__game.manual = true; });
+    await shot('01-lobby');
+    await page.keyboard.press('Backquote');
+    await page.waitForSelector('#overlay:not(.hidden)');
+    await shot('02-frame-times');
+    await page.keyboard.press('Backquote');
+    await page.keyboard.down('KeyD');
+    await page.evaluate(() => { window.__game.kickOff(); window.__game.advance(48); });
+    await page.keyboard.up('KeyD');
+    for (const [i, level] of ['Low', 'Medium', 'High', 'Ultra'].entries()) {
+      const state = await page.evaluate(level => {
+        window.view = null;
+        document.querySelector('#graphicsSeg [value=' + level + ']').click();
+        window.__game.advance(0, { draw: 1 });
+        const scene = window.capture.scene;
+        return {
+          width: document.querySelector('#scene').width,
+          shadows: scene.getObjectByName('Player shadows').geometry.instanceCount,
+          lights: scene.children.filter(o => o.isPointLight).length,
+        };
+      }, level);
+      console.log(level, state);
+      if (state.width !== [1008, 1260, 1680, 2240][i] || state.lights !== 4 || state.shadows !== [22, 44, 88, 88][i])
+        throw Error('unexpected resolution or lighting');
+      await shot('0' + (3 + i) + '-match-' + level);
+      await page.evaluate(() => {
+        window.view = { eye: [0, 175, 175], target: [0, 10, 0] };
+        window.__game.advance(0, { draw: 1 });
+      });
+      await shot(String(7 + i).padStart(2, '0') + '-wide-' + level);
+    }
+    await page.evaluate(() => {
+      window.view = { eye: [5, 1.05, 5], target: [1, 1.15, 0] };
+      window.__game.advance(0, { draw: 1 });
+    });
+    await shot('11-pitch-level');
+    await page.evaluate(() => {
+      window.view = { eye: [37, 5, 10], target: [50, 1, 0] };
+      window.__game.advance(0, { draw: 1 });
+    });
+    await shot('12-goalmouth');
+    if (process.env.SHOTS_DETAIL === 'crowd') {
+      // Inspect a home section through an attack and an actual simulated finish.
+      const stand = async (name, phase) => {
+        const result = await page.evaluate(phase => {
+          const game = window.__game;
+          const w = game.world;
+          window.view = { eye: [-24, 4, -29], target: [-24, 4.6, -46] };
+          if (phase === 'attack') w.placeBall(47, -2.3);
+          if (phase === 'goal') {
+            w.placeBall(51.86, -2.3);
+            Object.assign(w.ball, { z: .92, vx: 26, vz: 2 });
+          }
+          game.advance(phase === 'goal' ? 9 : 0, { draw: 1 });
+          const fans = window.capture.scene.getObjectByName('Supporters');
+          return { fans: fans.geometry.instanceCount, energy: fans.material.uniforms.noise.value.x, goals: w.goals };
+        }, phase);
+        console.log(phase, result);
+        await shot(name);
+        return result;
+      };
+      const rest = await stand('13-supporters', 'rest');
+      const attack = await stand('14-attack', 'attack');
+      const goal = await stand('15-goal', 'goal');
+      if (rest.fans < 10000 || !(rest.energy < attack.energy && attack.energy < goal.energy && goal.goals === 1))
+        throw Error('supporter response missing');
+    }
+    if (process.env.SHOTS_DETAIL === 'boards') {
+      await page.evaluate(() => {
+        window.view = { eye: [0, 2.4, -24], target: [0, 1.7, -38] };
+        window.__game.advance(0, { draw: 1 });
+      });
+      await shot('13-ribbon');
+      await page.evaluate(() => window.__game.advance(162, { draw: 1 }));
+      await shot('14-ribbon-later');
+    }
+    if (process.env.SHOTS_DETAIL === 'net') {
+      const depths = [];
+      for (const [frame, advance] of [0, 8, 5, 12, 28, 52].entries()) {
+        const shift = await page.evaluate(n => {
+          window.view = { eye: [47.5, 2.9, 7.5], target: [53.5, 1.25, 0] };
+          const game = window.__game;
+          if (!n) {
+            game.world.placeBall(51.86, -2.3);
+            Object.assign(game.world.ball, { z: .92, vx: 26, vz: 2 });
+          }
+          game.advance(n, { draw: 1 });
+          const net = window.capture.scene.getObjectsByProperty('name', 'net').find(m => m.parent.position.x > 0);
+          const p = net.geometry.attributes.position;
+          let max = 0;
+          for (let i=0; i<p.count; i++) max = Math.max(max,p.getX(i));
+          return max - 2;
+        }, advance);
+        depths.push(shift);
+        await shot((frame + 13) + '-net');
+      }
+      console.log('net displacement in m', depths);
+      if (depths[0] !== 0 || Math.max(...depths) < .2 || Math.abs(depths.at(-1)) > .09) throw Error('net response');
+    }
+    if (process.env.SHOTS_DETAIL === 'players') {
+      await page.goto(BASE + '/review.html');
+      await page.waitForFunction(() => !!window.__review);
+      for (const [name, frames, cols, cellW, cellH] of [
+        ['13-lineup', [0, 1], 1, 1600, 620],
+        ['14-faces', [2, 3, 4, 5, 6, 7], 6, 360, 440],
+      ]) {
+        const path = join(OUT, name + '.png');
+        if (existsSync(path)) throw Error('already exists: ' + path);
+        const url = await page.evaluate(async spec => {
+          await window.__review.sheet({ action: 'lineup', speed: 0, camera: 'close', mode: 'body', ...spec });
+          return window.__review.sheetDataUrl();
+        }, { frames, cols, cellW, cellH });
+        writeFileSync(path, Buffer.from(url.split(',')[1], 'base64'));
+      }
+    }
+    if (errors.length) throw Error(errors.join('\n'));
+  }
   if (PART === 'practice') {
     const hostCtx = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1440, height: 810 }, deviceScaleFactor: 2 });
     const host = await hostCtx.newPage();

@@ -1277,6 +1277,52 @@ function paintTorso(g: CanvasRenderingContext2D, d: Dims, look: CharacterLook): 
 
 // ------------------------------------------------------------------------------------------------ build
 
+/** Material details live in the original local coordinates, so folds and seams travel with the cloth. */
+function finishSurface(material: THREE.MeshStandardMaterial, look: CharacterLook, height: number): void {
+  material.onBeforeCompile = shader => {
+    shader.uniforms.playerHeight = { value: height };
+    shader.uniforms.skinTone = { value: new THREE.Color(look.skin) };
+    shader.uniforms.hairTone = { value: new THREE.Color(look.hairColour) };
+    shader.vertexShader = 'varying vec3 localSurface; uniform float playerHeight;\n' + shader.vertexShader
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nlocalSurface = position * (1.8 / playerHeight);');
+    shader.fragmentShader = 'varying vec3 localSurface; uniform vec3 skinTone, hairTone;\n' + shader.fragmentShader
+      .replace('#include <roughnessmap_fragment>', `
+        vec3 p=localSurface;
+        float boot=1.-step(.112,p.z);
+        #ifdef USE_MAP
+          float scalp=step(1.62,p.z)*(1.-smoothstep(.008,.036,distance(diffuseColor.rgb,hairTone)));
+          float skin=(1.-step(.5,vMapUv.x))*(1.-scalp);
+        #else
+          float skin=1.-smoothstep(.005,.06,distance(diffuseColor.rgb,skinTone));
+          float scalp=step(1.58,p.z)*(1.-skin);
+        #endif
+        float fabric=(1.-skin)*(1.-scalp)*(1.-boot);
+        float nearLens=1.-smoothstep(.001,.008,length(fwidth(p)));
+        float weave=sin(1250.*p.z)*sin(1110.*(p.y+p.x));
+        float crease=sin(57.*p.z+16.*p.y+2.*sin(24.*p.y))*exp(-8.*abs(p.z-1.02));
+        float strand=sin(340.*p.y+8.*sin(23.*p.x)+18.*p.z);
+        diffuseColor.rgb*=1.+fabric*(.13*crease+.115*weave*nearLens)+scalp*.24*strand*nearLens;
+        diffuseColor.rgb*=mix(vec3(1.),vec3(1.11,1.025,.98),skin);
+        float sole=boot*(1.-smoothstep(.012,.017,p.z));
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.032,.04,.055),sole*.83);
+        float lace=boot*step(.012,p.x)*step(p.x,.11)*step(.057,p.z)*smoothstep(.54,.94,cos(365.*p.x+48.*abs(p.y)));
+        diffuseColor.rgb+=vec3(.27)*lace*nearLens;
+        float roughnessFactor=.79-.23*skin-.33*scalp-.46*boot+.12*sole;
+      `)
+      .replace('#include <normal_fragment_maps>', `
+        normal=normalize(normal+vec3(.05,.09,0.)*(fabric*(crease+nearLens*weave)+scalp*nearLens*strand));
+      `)
+      .replace('#include <opaque_fragment>', `
+        float edge=pow(1.-max(0.,dot(normal,normalize(vViewPosition))),2.6);
+        float rim=edge*smoothstep(-.6,.7,normal.y);
+        outgoingLight+=vec3(.16,.24,.34)*rim*(1.+scalp*.65);
+        outgoingLight+=skin*diffuseColor.rgb*vec3(.18,.07,.036)*(.5+edge);
+        outgoingLight+=fabric*diffuseColor.rgb*.22*edge;
+        #include <opaque_fragment>
+      `);
+  };
+}
+
 /** Build a footballer from a look. Pass the skeleton the motion solver uses for him, or one is made from the look. */
 export function buildCharacter(look: CharacterLook, skeleton?: Skeleton): Character {
   const height = Math.min(HEIGHT_RANGE[1], Math.max(HEIGHT_RANGE[0], look.height));
@@ -1320,6 +1366,8 @@ export function buildCharacter(look: CharacterLook, skeleton?: Skeleton): Charac
   const matTex = new THREE.MeshStandardMaterial({ map: texture, roughness: 0.78, metalness: 0 });
   const matSolid = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0 });
 
+  finishSurface(matTex, look, height);
+  finishSurface(matSolid, look, height);
   const mesh = new THREE.SkinnedMesh(geo, [matTex, matSolid]);
   mesh.frustumCulled = false; // the bounding sphere is computed once; the root bone carries him round the pitch
   mesh.castShadow = true;

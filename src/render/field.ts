@@ -6,6 +6,7 @@
  * Axes of the markings are the simulation's: x along the pitch, y across it (up the screen), origin in the middle.
  */
 import * as THREE from 'three';
+import { GoalNet } from './stadium/net';
 import { SIM } from '../sim/config';
 
 // ------------------------------------------------------------------ the lines (Law 1)
@@ -86,7 +87,7 @@ export function pitchMarkings(): Markings {
  * between the INSIDES of the posts and 2.44 m from the ground to the LOWER edge of the crossbar, posts and bar no wider than 12 cm
  * (`SIM.goal.post` is a radius). So each post's axis is a post radius outside `width / 2` and the bar's axis a radius above `height`.
  */
-export function buildGoal(side: -1 | 1): THREE.Group {
+export function buildGoal(side: -1 | 1, net = new GoalNet(side)): THREE.Group {
   const g = new THREE.Group();
   const { width, height, depth, post } = SIM.goal;
   const white = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5 });
@@ -104,15 +105,20 @@ export function buildGoal(side: -1 | 1): THREE.Group {
   bar.position.set(0, topY, 0);
   bar.name = 'crossbar';
   g.add(bar);
-  // net: a box of faint lines behind the goal line, the size of the opening
-  const box = new THREE.BoxGeometry(depth, height, width);
-  const edges = new THREE.LineSegments(new THREE.EdgesGeometry(box), new THREE.LineBasicMaterial({ color: 0xcccccc, transparent: true, opacity: 0.5 }));
-  edges.position.set(side * (depth / 2), height / 2, 0);
-  edges.name = 'net';
-  g.add(edges);
-  const netFill = new THREE.Mesh(box, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.07, depthWrite: false }));
-  netFill.position.copy(edges.position);
-  g.add(netFill);
+  g.add(net.mesh);
+  const frame = new THREE.MeshStandardMaterial({ color: 0x9cadbd, roughness: .36, metalness: .58 });
+  for (const z of [-axisZ, axisZ]) {
+    const brace = new THREE.Mesh(new THREE.CylinderGeometry(.025, .035, topY, 8), frame);
+    brace.position.set(side * depth, topY / 2, z);
+    const rail = new THREE.Mesh(new THREE.CylinderGeometry(.026, .026, depth, 8), frame);
+    rail.rotation.z = Math.PI / 2;
+    rail.position.set(side * depth / 2, .025, z);
+    g.add(brace, rail);
+  }
+  const tension = new THREE.Mesh(new THREE.CylinderGeometry(.018, .018, axisZ * 2, 8), white);
+  tension.rotation.x = Math.PI / 2;
+  tension.position.set(side * depth, height, 0);
+  g.add(tension);
   g.position.set(side * (SIM.pitch.length / 2), 0, 0);
   return g;
 }

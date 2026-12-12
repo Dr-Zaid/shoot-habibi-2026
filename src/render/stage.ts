@@ -3,6 +3,14 @@
  * The players are the Milestone 2 bodies (src/render/players.ts); the rings at their feet and the ball stay simple shapes.
  */
 import * as THREE from 'three';
+import { GoalNet } from './stadium/net';
+import { addBoards } from './stadium/boards';
+import { Crowd } from './stadium/crowd';
+import { turf, grassBlades } from './stadium/turf';
+import { addStadium } from './stadium/bowl';
+import { addFloodlights } from './stadium/floodlights';
+import { Film, contactTexture } from './film';
+import { Graphics } from '../ui/graphics';
 import { SIM } from '../sim/config';
 import type { World } from '../sim/world';
 import type { CharacterLook } from './character';
@@ -10,21 +18,9 @@ import { PLAYER_LOOKS } from './kits';
 import { PlayerBodies, type MotionStats } from './players';
 import { BALL_DRAW_RADIUS, BALL_SHADOW_RADIUS, buildBall, buildGoal, pitchMarkings } from './field';
 
-const PX_PER_M = 16;
+const PX_PER_M = 24;
 const MARGIN = 6; // metres of grass around the lines in the texture
 const COLOURS = [0x3b82f6, 0xef4444];
-
-/**
- * Night-match light, the same as the review page: one floodlight high up (the only light that casts shadows), a weaker
- * one from the opposite side, a back light for the silhouette, and a soft sky and grass fill.
- */
-const KEY_DIR = new THREE.Vector3(0.55, 1.25, 0.6).normalize();
-const FILL_DIR = new THREE.Vector3(-0.6, 1.0, -0.5).normalize();
-const RIM_DIR = new THREE.Vector3(-0.2, 0.9, -1.0).normalize();
-const LIGHT_DISTANCE = 40;
-const SHADOW_MAP = 2048;
-/** Half-widths (m) the shadow box can take: the smallest that holds every active player, so the shadows stay sharp up close. */
-const SHADOW_HALVES = [6, 9, 14, 22, 34, 52, 80] as const;
 
 /** The camera sits CAM_H high and CAM_D back from the point it looks at, both multiplied by the zoom (pull-back). */
 const CAM_H = 22;
@@ -77,13 +73,6 @@ function pitchTexture(): THREE.CanvasTexture {
   canvas.height = ch;
   const g = canvas.getContext('2d');
   if (!g) throw new Error('2d canvas not available');
-  // stripes
-  const stripes = 14;
-  const stripeW = cw / stripes;
-  for (let i = 0; i < stripes; i++) {
-    g.fillStyle = i % 2 === 0 ? '#2f7a3a' : '#35863f';
-    g.fillRect(i * stripeW, 0, stripeW + 1, ch);
-  }
   // markings: every line, arc and spot comes from src/render/field.ts, in metres by the Laws
   const X = (m: number) => (m + L / 2 + MARGIN) * PX_PER_M;
   const Y = (m: number) => (W / 2 - m + MARGIN) * PX_PER_M; // sim +y is up the canvas
@@ -134,6 +123,13 @@ const MARK_IN = 0.86;
 const MARK_OUT = 1.16;
 
 export class Stage {
+  private readonly nets = [new GoalNet(-1), new GoalNet(1)] as const;
+  private readonly boards: ReturnType<typeof addBoards>;
+  private readonly crowd: Crowd;
+  private readonly blades: ReturnType<typeof grassBlades>;
+  private readonly stadium: ReturnType<typeof addStadium>;
+  private readonly film: Film;
+  private readonly graphics: Graphics;
   readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
   private readonly camera: THREE.PerspectiveCamera;
@@ -144,10 +140,6 @@ export class Stage {
   private readonly marks: { mesh: THREE.Group; kind: DrawnMarker['kind']; human: number; player: number }[] = [];
   private readonly handsAt = new Float64Array(3);
   private matchView = false;
-  private readonly key: THREE.DirectionalLight;
-  private readonly fill: THREE.DirectionalLight;
-  private readonly rim: THREE.DirectionalLight;
-  private shadowHalf = 0;
   private readonly ball: THREE.Mesh;
   private readonly shadow: THREE.Mesh;
   private readonly ballTurn = new THREE.Quaternion();
@@ -167,52 +159,32 @@ export class Stage {
     looks: readonly CharacterLook[] = PLAYER_LOOKS,
   ) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.graphics = new Graphics();
+    this.film = new Film(this.renderer);
     this.renderer.setClearColor(0x080b10);
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
-
     this.camera = new THREE.PerspectiveCamera(35, 16 / 9, 0.5, 400);
 
-    this.scene.add(new THREE.HemisphereLight(0xb8c8e8, 0x2c4a30, 0.9));
-    this.key = new THREE.DirectionalLight(0xfff3e2, 2.4);
-    this.key.castShadow = true;
-    this.key.shadow.mapSize.set(SHADOW_MAP, SHADOW_MAP);
-    this.key.shadow.radius = 3;
-    this.key.shadow.bias = -0.0004;
-    this.key.shadow.normalBias = 0.015;
-    this.fill = new THREE.DirectionalLight(0xdfe7ff, 0.75);
-    this.rim = new THREE.DirectionalLight(0xe8f0ff, 0.6);
-    this.scene.add(this.key, this.key.target, this.fill, this.fill.target, this.rim, this.rim.target);
-    this.aimLights(0, 0, SHADOW_HALVES[SHADOW_HALVES.length - 1]!);
+    addFloodlights(this.scene);
+    this.stadium = addStadium(this.scene);
+    this.boards = addBoards(this.scene);
+    this.crowd = new Crowd(this.scene);
 
     // surround and pitch
     const surround = new THREE.Mesh(new THREE.PlaneGeometry(400, 300), new THREE.MeshBasicMaterial({ color: 0x0c1118 }));
     surround.rotation.x = -Math.PI / 2;
     surround.position.y = -0.05;
     this.scene.add(surround);
-    const pitch = new THREE.Mesh(
-      new THREE.PlaneGeometry(SIM.pitch.length + MARGIN * 2, SIM.pitch.width + MARGIN * 2),
-      new THREE.MeshBasicMaterial({ map: pitchTexture() }),
-    );
+    this.blades = grassBlades(this.scene);
+    const pitch = turf(pitchTexture(), MARGIN);
     pitch.rotation.x = -Math.PI / 2;
     this.scene.add(pitch);
 
-    // The pitch takes no light (it is a flat picture), so the players' shadows fall on a clear plane just above it.
-    const catcher = new THREE.Mesh(
-      new THREE.PlaneGeometry(SIM.pitch.length + MARGIN * 2, SIM.pitch.width + MARGIN * 2),
-      new THREE.ShadowMaterial({ opacity: 0.5, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
-    );
-    catcher.rotation.x = -Math.PI / 2;
-    catcher.position.y = 0.006;
-    catcher.renderOrder = -1;
-    catcher.receiveShadow = true;
-    this.scene.add(catcher);
-
-    this.scene.add(buildGoal(-1), buildGoal(1));
+    this.scene.add(buildGoal(-1, this.nets[0]), buildGoal(1, this.nets[1]));
 
     for (let i = 0; i < 2; i++) this.figures.push(this.buildFigure());
     this.bodies = new PlayerBodies(this.scene, looks);
+    this.crowd.teams(looks);
+    this.scene.onBeforeRender = () => this.bodies.shadows.update(this.graphics.level);
     for (let i = 0; i < 2; i++) this.arrows.push(this.buildArrow(COLOURS[i] ?? 0xffffff));
     for (let h = 0; h < 2; h++) for (const kind of ['pass', 'through', 'long'] as const) this.marks.push({ mesh: this.buildMark(COLOURS[h] ?? 0xffffff, kind), kind, human: h, player: -1 });
 
@@ -220,7 +192,7 @@ export class Stage {
     this.scene.add(this.ball);
     this.shadow = new THREE.Mesh(
       new THREE.CircleGeometry(BALL_SHADOW_RADIUS, 20),
-      new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.6, depthWrite: false }),
+      new THREE.MeshBasicMaterial({ map: contactTexture(), transparent: true, opacity: 0.8, depthWrite: false }),
     );
     this.shadow.rotation.x = -Math.PI / 2;
     this.shadow.position.y = 0.03;
@@ -291,6 +263,7 @@ export class Stage {
   setPlayers(looks: readonly CharacterLook[]): void {
     this.bodies.dispose();
     this.bodies = new PlayerBodies(this.scene, looks);
+    this.crowd.teams(looks);
   }
 
   private ringGeo(cache: (THREE.RingGeometry | null)[], steps: number, inner: number, outer: number): THREE.RingGeometry {
@@ -328,52 +301,15 @@ export class Stage {
     return { power, stamina, track, staminaMat, lastPower: -1, lastStamina: -1 };
   }
 
-  /** Put the lights where they shine on (x, z), and the key light's shadow box (half its width `half`, in metres) around it. */
-  private aimLights(x: number, z: number, half: number): void {
-    const aim = (l: THREE.DirectionalLight, dir: THREE.Vector3): void => {
-      l.position.set(x + dir.x * LIGHT_DISTANCE, dir.y * LIGHT_DISTANCE, z + dir.z * LIGHT_DISTANCE);
-      l.target.position.set(x, 0.9, z);
-    };
-    aim(this.key, KEY_DIR);
-    aim(this.fill, FILL_DIR);
-    aim(this.rim, RIM_DIR);
-    if (half !== this.shadowHalf) {
-      this.shadowHalf = half;
-      const cam = this.key.shadow.camera;
-      cam.left = -half;
-      cam.right = half;
-      cam.top = half;
-      cam.bottom = -half;
-      cam.near = 4;
-      cam.far = LIGHT_DISTANCE + half + 10;
-      cam.updateProjectionMatrix();
-    }
-  }
-
-  /**
-   * The light follows what the camera must show (the active players in practice; the ball and the controlled players in a
-   * match), and its shadow box is the smallest step that holds all of them with room round them (a match: 12 m, so the players
-   * near the ball keep their shadows; the far ones may lose them).
-   */
-  private updateLights(points: readonly { x: number; z: number }[], room: number): void {
-    const n = points.length;
-    if (n === 0) return;
-    let sx = 0;
-    let sz = 0;
-    for (const p of points) {
-      sx += p.x;
-      sz += p.z;
-    }
-    const cx = sx / n;
-    const cz = sz / n;
-    let r = 0;
-    for (const p of points) r = Math.max(r, Math.hypot(p.x - cx, p.z - cz));
-    const need = r + room; // the body, its stretched shadow and a little spare
-    const half = SHADOW_HALVES.find((h) => h >= need) ?? SHADOW_HALVES[SHADOW_HALVES.length - 1]!;
-    this.aimLights(cx, cz, half);
+  private updateResolution(): void {
+    const dpr = window.devicePixelRatio || 1;
+    const level = this.graphics.level;
+    const ratio = level === 'Low' ? Math.min(0.9, dpr * 0.8) : Math.min(dpr, level === 'Medium' ? 1.125 : level === 'High' ? 1.5 : 2);
+    if (this.renderer.getPixelRatio() !== ratio) this.renderer.setPixelRatio(ratio);
   }
 
   resize(): void {
+    this.updateResolution();
     const w = Math.max(1, window.innerWidth);
     const h = Math.max(1, window.innerHeight);
     this.renderer.setSize(w, h, false);
@@ -389,7 +325,7 @@ export class Stage {
 
   private pose(tx: number, tz: number, zoom: number): void {
     this.camera.position.set(tx, CAM_H * zoom, tz + CAM_D * zoom);
-    this.camera.lookAt(tx, 0, tz);
+    this.camera.lookAt(tx, 0, tz - (this.matchView ? 5 * zoom : 0));
     this.camera.updateMatrixWorld();
   }
 
@@ -493,6 +429,7 @@ export class Stage {
   /** Call after every simulation step: feeds the movement solvers from the simulation. */
   afterStep(world: World, restarted = false): void {
     this.bodies.step(world, restarted);
+    for (const net of this.nets) net.step(world.ball, restarted);
   }
 
   /** How far player `i`'s arms-wide celebration is in, 0..1. */
@@ -510,6 +447,9 @@ export class Stage {
    * and the edge markers then follow the players the humans control, not every active player.
    */
   draw(world: World, dt: number, view?: StageView): void {
+    // Manually stepped screenshot frames use a synthetic 0.25 s delta.
+    if (dt <= 0.1) this.graphics.sample(Number(document.timeline.currentTime));
+    this.updateResolution();
     this.matchView = view !== undefined;
     // who each figure (ring set, arrow, edge marker) belongs to: practice, the controller's player; a match, the human's controlled one
     const owners = this.figures.map((_, f) => (view ? (view.controlled[f] ?? -1) : (world.players[f]?.active ? f : -1)));
@@ -594,7 +534,7 @@ export class Stage {
     this.shadow.position.set(bx, 0.03, -by);
     const s = 1 + Math.min(h, 6) * 0.08;
     this.shadow.scale.set(s, s, s);
-    (this.shadow.material as THREE.MeshBasicMaterial).opacity = Math.max(0.25, 0.6 - h * 0.05);
+    (this.shadow.material as THREE.MeshBasicMaterial).opacity = Math.max(0.16, 0.86 - h * 0.23);
 
     // Camera. Target: the ball and the centre of what must be shown, two to one towards the ball (practice: every active
     // player; a match: the players the humans control). It must always show the ball and those players: if something would
@@ -625,19 +565,19 @@ export class Stage {
     this.pose(this.camX, this.camZ, this.zoom);
     this.updateEdgeMarkers(world, owners);
 
-    // the light follows what the camera shows
-    this.updateLights(
-      this.matchView ? [{ x: this.camX, z: this.camZ }, ...points.map((p) => ({ x: p.x, z: p.z }))] : act.map((p) => ({ x: p.x, z: -p.y })),
-      this.matchView ? 12 : 4,
-    );
-
-    this.renderer.render(this.scene, this.camera);
+    this.stadium(this.graphics.level);
+    this.blades(this.graphics.level);
+    this.crowd.update(world, this.graphics.level);
+    this.boards(world.time);
+    this.film.draw(this.scene, this.camera, this.graphics.level);
   }
 
   dispose(): void {
     for (const m of this.edgeMarkers) m.remove();
     for (const a of this.arrows) a.removeFromParent();
     this.bodies.dispose();
+    this.film.dispose();
+    this.graphics.dispose();
     this.renderer.dispose();
   }
 }

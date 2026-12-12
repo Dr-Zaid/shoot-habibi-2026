@@ -13,6 +13,7 @@ import { J, quatFromAxisAngle, quatFromYawPitchRoll } from '../motion';
 import { SIM } from '../sim/config';
 import type { World } from '../sim/world';
 import { buildCharacter, type Character, type CharacterLook } from './character';
+import { PlayerShadows } from './stadium/shadows';
 import { SolverFeed } from './feed';
 
 /** Frames the "highest time" in the overlay is held for. */
@@ -33,6 +34,7 @@ export class PlayerBodies {
   private readonly bodies: Character[];
   private readonly holders: THREE.Group[];
   readonly feed: SolverFeed;
+  readonly shadows: PlayerShadows;
   private frameMs = 0;
   private lastMs = 0;
   private avgMs = 0;
@@ -55,6 +57,7 @@ export class PlayerBodies {
       scene.add(holder);
       return holder;
     });
+    this.shadows = new PlayerShadows(scene, this.bodies);
     this.feed = new SolverFeed(this.bodies.map((b) => b.skeleton));
   }
 
@@ -147,6 +150,7 @@ export class PlayerBodies {
   }
 
   dispose(): void {
+    this.shadows.dispose();
     this.holders.forEach((h, i) => {
       h.removeFromParent();
       this.bodies[i]?.dispose();
