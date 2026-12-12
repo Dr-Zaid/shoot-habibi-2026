@@ -19,6 +19,7 @@ function tower(): THREE.BufferGeometry {
   const dark = 0x283545;
   function part(geo: THREE.BufferGeometry, hex: number): void {
     const colour = new THREE.Color(hex);
+    if (hex === 0xf3fcff) colour.multiplyScalar(16);
     const colours = new THREE.Float32BufferAttribute(new Float32Array(geo.getAttribute('position').count * 3), 3);
     for (let i = 0; i < colours.count; i++) colours.setXYZ(i, colour.r, colour.g, colour.b);
     geo.setAttribute('color', colours);
@@ -61,14 +62,34 @@ function tower(): THREE.BufferGeometry {
 
 export function addFloodlights(scene: THREE.Scene): void {
   const mast = tower();
-  const material = new THREE.MeshBasicMaterial({ vertexColors: true });
-  scene.add(new THREE.HemisphereLight(0xc2d6ff, 0x426046, 0.95));
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+  const gradient = ctx.createRadialGradient(128, 128, 0, 128, 128, 128);
+  for (const [r, alpha] of [[0, 1], [.19, .64], [.38, .18], [.72, .034], [1, 0]] as const)
+    gradient.addColorStop(r, `rgba(255,255,255,${alpha})`);
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, 256, 256);
+  const glow = new THREE.CanvasTexture(canvas);
+  const material = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: .23, roughness: .47 });
+  scene.add(new THREE.HemisphereLight(0xb8d6ff, 0x436461, 1.18));
   for (const pos of lamps) {
     const mesh = new THREE.Mesh(mast, material);
     mesh.position.set(pos.x, 0, pos.z);
     mesh.lookAt(0, 0, 0);
     const lamp = new THREE.PointLight(pos.z > 0 ? 0xfff5e9 : 0xe2efff, 124, 0, 1);
     lamp.position.copy(pos);
-    scene.add(mesh, lamp);
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: glow, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, color: 0xbfe6ff,
+    }));
+    halo.position.copy(pos).multiplyScalar(.98);
+    halo.scale.set(28, 21, 1);
+    const inward = pos.clone().normalize().negate();
+    const eye = new THREE.Vector3();
+    halo.onBeforeRender = (_renderer, _scene, camera) => {
+      const facing = eye.subVectors(camera.position, pos).normalize().dot(inward);
+      halo.material.opacity = .045 + .65 * THREE.MathUtils.smoothstep(facing, -.15, .7);
+    };
+    scene.add(mesh, lamp, halo);
   }
 }

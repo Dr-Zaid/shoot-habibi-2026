@@ -13,3 +13,22 @@
 - Reviewed `making-of/stages/06-graphics/shots/02-lights-final/`. Images 03–05 show 1, 2 and 4 shadows per player at the match camera. Images 06–07 show them changing with the stride. Image 08 shows all four towers. The headless check counted 22, 44 and 88 projections for 22 players, four lights at each level and no shader or page errors.
 - At 1440 × 810 and 2× pixel density, Auto picked Low. Low, Medium and High took 69.45, 85.01 and 141.67 ms/frame in SwiftShader. CPU projection alone averaged 0.0059, 0.0044 and 0.0075 ms over 1,000 iterations. The integrated GPU target of 60 fps at Medium is unverified.
 - `npm run verify:fast` passed (511 tests plus 2 timing tests). Vite production build passed with the existing large chunk warning. Size checks passed at 89,335 bytes for movement and 20,587 for the body. All built files total 1,019,747 bytes. No new chunk. The fresh production output was copied to `dist/` and compared byte for byte. Full `npm run verify` stays with the orchestrator per the fixed-port rule.
+
+## Broadcast graphics pass · 2026-12-13
+
+Each task uses a new Vite output folder because the local sandbox blocks clearing the default output directory. Command sequence for a capture named D:
+
+```sh
+npx vite build --outDir making-of/build-D
+node tools/check-budgets.mjs making-of/build-D
+SHOTS_PORT=5293 SHOTS_DIST=making-of/build-D node tools/shots.mjs making-of/stages/06-graphics/shots/D graphics
+npm run verify:fast
+```
+
+All frame times below are Auto samples at kickoff in a 1120 × 630 viewport at DPR 2, using headless Chromium with CPU rasterization. They include browser scheduling and machine load. The integrated GPU target requires a separate hardware run. The captures check all four resolutions and the number of lights and shadows. No fixed-port end-to-end tests, downloaded assets or new output chunks.
+
+### 03-grade · Add Ultra, HDR filmic lighting, bloom and contact occlusion
+
+High and Ultra use a floating-point target, depth occlusion, bloom and a cool night grade. Low and Medium use the direct ACES path. Checked front and back lamp spill and foot and ball contact.
+
+Reviewed `making-of/stages/06-graphics/shots/03-grade/` (match 03–06, wide 07–10, pitch level 11). SwiftShader ms/frame — Low 254.17   Medium 287.47   High 327.77   Ultra 583.25. `verify:fast` passed (511 + 2), Vite build passed (large chunk warning), size checks passed. Movement 89335 B, body 20588 B, all files 1,030,692 B.

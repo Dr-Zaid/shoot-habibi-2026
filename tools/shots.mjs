@@ -62,7 +62,7 @@ try {
     ] });
 
   if (PART === 'graphics') {
-    const page = await browser.newPage({ ignoreHTTPSErrors: true, viewport: { width: 1440, height: 810 }, deviceScaleFactor: 2 });
+    const page = await browser.newPage({ ignoreHTTPSErrors: true, viewport: { width: 1120, height: 630 }, deviceScaleFactor: 2 });
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
     page.on('console', m => { if (m.type() === 'error' && /WebGL|SHADER/.test(m.text())) errors.push(m.text()); });
@@ -73,7 +73,14 @@ try {
         if (!detail.isWebGLRenderer) return;
         const render = detail.render.bind(detail);
         detail.render = (scene, camera) => {
-          window.capture = { scene, camera, render };
+          if (scene.isScene && camera.isPerspectiveCamera) {
+            window.capture = { scene, camera };
+            if (window.view) {
+              camera = camera.clone();
+              camera.position.set(...window.view.eye);
+              camera.lookAt(...window.view.target);
+            }
+          }
           render(scene, camera);
         };
       });
@@ -95,51 +102,42 @@ try {
     const timing = await page.locator('#overlay').getAttribute('data-graphics');
     if (!timing || timing.includes('—')) throw Error('missing graphics timing');
     console.log(timing);
+    await page.evaluate(() => { window.__game.manual = true; });
     await shot('01-lobby');
     await page.keyboard.press('Backquote');
     await page.waitForSelector('#overlay:not(.hidden)');
     await shot('02-frame-times');
     await page.keyboard.press('Backquote');
-    await page.click('#graphicsSeg [value=Medium]');
-    await page.reload();
-    await page.waitForSelector('#graphicsSeg [value=Medium][aria-pressed=true]');
-    console.log('Medium restored after reload');
-    await page.evaluate(() => { window.__game.manual = true; window.__game.kickOff(); });
-    for (const [i, level] of ['Low', 'Medium', 'High'].entries()) {
-      const { width, shadows, lights, projectionMs } = await page.evaluate(level => {
+    await page.keyboard.down('KeyD');
+    await page.evaluate(() => { window.__game.kickOff(); window.__game.advance(48); });
+    await page.keyboard.up('KeyD');
+    for (const [i, level] of ['Low', 'Medium', 'High', 'Ultra'].entries()) {
+      const state = await page.evaluate(level => {
+        window.view = null;
         document.querySelector('#graphicsSeg [value=' + level + ']').click();
         window.__game.advance(0, { draw: 1 });
         const scene = window.capture.scene;
-        // Isolate CPU projection cost from the software rasterizer. Same 22 world-space poses each time.
-        const begin = performance.now();
-        for (let i = 0; i < 1000; i++) scene.onBeforeRender();
-        const projectionMs = (performance.now() - begin) / 1000;
         return {
-          projectionMs,
           width: document.querySelector('#scene').width,
           shadows: scene.getObjectByName('Player shadows').geometry.instanceCount,
           lights: scene.children.filter(o => o.isPointLight).length,
         };
       }, level);
-      if (width !== [1440, 1800, 2880][i]) throw Error('unexpected resolution ' + width + ' for ' + level);
-      console.log(level, width, 'pixels wide,', lights, 'lamps,', shadows, 'shadows,', projectionMs.toFixed(4), 'ms CPU projection');
-      if (lights !== 4 || shadows !== [22, 44, 88][i]) throw Error('unexpected light or shadow count');
-      await shot('0' + (3 + i) + '-kickoff-' + level);
+      console.log(level, state);
+      if (state.width !== [1008, 1260, 1680, 2240][i] || state.lights !== 4 || state.shadows !== [22, 44, 88, 88][i])
+        throw Error('unexpected resolution or lighting');
+      await shot('0' + (3 + i) + '-match-' + level);
+      await page.evaluate(() => {
+        window.view = { eye: [0, 82, 178], target: [0, 18, 0] };
+        window.__game.advance(0, { draw: 1 });
+      });
+      await shot(String(7 + i).padStart(2, '0') + '-wide-' + level);
     }
-    await page.keyboard.down('KeyD');
-    for (const step of [48, 60]) {
-      await page.evaluate(n => window.__game.advance(n, { draw: 1 }), step === 48 ? 48 : 12);
-      await shot(step === 48 ? '06-running' : '07-next-stride');
-    }
-    await page.keyboard.up('KeyD');
     await page.evaluate(() => {
-      const { scene, camera, render } = window.capture;
-      const wide = camera.clone();
-      wide.position.set(0, 75, 165);
-      wide.lookAt(0, 16, 0);
-      render(scene, wide);
+      window.view = { eye: [5, 1.05, 5], target: [1, 1.15, 0] };
+      window.__game.advance(0, { draw: 1 });
     });
-    await shot('08-towers');
+    await shot('11-pitch-level');
     if (errors.length) throw Error(errors.join('\n'));
   }
   if (PART === 'practice') {

@@ -1,4 +1,4 @@
-const levels = ['Low', 'Medium', 'High'] as const;
+const levels = ['Low', 'Medium', 'High', 'Ultra'] as const;
 export type GraphicsLevel = (typeof levels)[number];
 type Choice = 'Auto' | GraphicsLevel;
 const storageKey = 'shoot-habibi.graphics';
@@ -73,7 +73,7 @@ export class Graphics {
     if (this.probing) {
       const next = levels[levels.indexOf(this.level) + 1];
       // Allow one missed refresh in the short 60 Hz sample. Keep Auto saved for the next visit.
-      this.level = next ?? (this.times.High! <= 17.1 ? 'High' : this.times.Medium! <= 17.1 ? 'Medium' : 'Low');
+      this.level = next ?? levels.slice().reverse().find(level => this.times[level]! <= 17.1) ?? 'Low';
       this.probing = !!next;
       this.resetSample();
     } else {

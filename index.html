@@ -47,6 +47,13 @@
     .opts .seg button { padding:6px 12px; font-size:13px; }
     #matchOpts.hidden { display:none; }
     #kickoff { margin-top:10px; background:var(--accent); color:#07220f; border:0; border-radius:999px; padding:12px 34px; font:700 17px/1 inherit; font-family:inherit; cursor:pointer; }
+    @media(max-height:700px) {
+      .card { padding-block:10px; }
+      h1 { font-size:25px; margin:0; }
+      .seg, .opts { margin:1px 0; }
+      .sub, .players, #roomCode, .hint, #kickoff { margin:4px 0; }
+      #qr { padding:9px; }
+    }
     #kickoff.hidden { display:none; }
     /* the match display: small, in the top left corner; nothing on the near side of the pitch */
     #hud { position:fixed; left:12px; top:12px; z-index:14; pointer-events:none; display:none; }
@@ -80,7 +87,7 @@
         <div class="opts"><span>Computer</span><span class="seg" id="diffSeg"><button data-diff="easy">Easy</button><button data-diff="normal" class="on">Normal</button><button data-diff="hard">Hard</button><button data-diff="legend">Legend</button></span></div>
       </div>
       <div class="opts"><span>Graphics</span><span class="seg" id="graphicsSeg" role="group" aria-label="Graphics">
-        <button value="Auto">Auto</button><button value="Low">Low</button><button value="Medium">Medium</button><button value="High">High</button>
+        <button value="Auto">Auto</button><button value="Low">Low</button><button value="Medium">Medium</button><button value="High">High</button><button value="Ultra">Ultra</button>
       </span></div>
       <p class="sub">Scan with your phone camera to use it as the controller</p>
       <div id="qr"></div>

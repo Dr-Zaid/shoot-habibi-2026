@@ -4,6 +4,7 @@
  */
 import * as THREE from 'three';
 import { addFloodlights } from './stadium/floodlights';
+import { Film, contactTexture } from './film';
 import { Graphics } from '../ui/graphics';
 import { SIM } from '../sim/config';
 import type { World } from '../sim/world';
@@ -124,6 +125,7 @@ const MARK_IN = 0.86;
 const MARK_OUT = 1.16;
 
 export class Stage {
+  private readonly film: Film;
   private readonly graphics: Graphics;
   readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
@@ -155,6 +157,7 @@ export class Stage {
   ) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.graphics = new Graphics();
+    this.film = new Film(this.renderer);
     this.renderer.setClearColor(0x080b10);
     this.camera = new THREE.PerspectiveCamera(35, 16 / 9, 0.5, 400);
 
@@ -167,7 +170,7 @@ export class Stage {
     this.scene.add(surround);
     const pitch = new THREE.Mesh(
       new THREE.PlaneGeometry(SIM.pitch.length + MARGIN * 2, SIM.pitch.width + MARGIN * 2),
-      new THREE.MeshBasicMaterial({ map: pitchTexture() }),
+      new THREE.MeshStandardMaterial({ map: pitchTexture(), color: 0xb9c3cd, roughness: 0.84 }),
     );
     pitch.rotation.x = -Math.PI / 2;
     this.scene.add(pitch);
@@ -184,7 +187,7 @@ export class Stage {
     this.scene.add(this.ball);
     this.shadow = new THREE.Mesh(
       new THREE.CircleGeometry(BALL_SHADOW_RADIUS, 20),
-      new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.6, depthWrite: false }),
+      new THREE.MeshBasicMaterial({ map: contactTexture(), transparent: true, opacity: 0.8, depthWrite: false }),
     );
     this.shadow.rotation.x = -Math.PI / 2;
     this.shadow.position.y = 0.03;
@@ -295,7 +298,7 @@ export class Stage {
   private updateResolution(): void {
     const dpr = window.devicePixelRatio || 1;
     const level = this.graphics.level;
-    const ratio = level === 'Low' ? Math.min(1, dpr * 0.8) : Math.min(dpr, level === 'Medium' ? 1.25 : 2);
+    const ratio = level === 'Low' ? Math.min(0.9, dpr * 0.8) : Math.min(dpr, level === 'Medium' ? 1.125 : level === 'High' ? 1.5 : 2);
     if (this.renderer.getPixelRatio() !== ratio) this.renderer.setPixelRatio(ratio);
   }
 
@@ -524,7 +527,7 @@ export class Stage {
     this.shadow.position.set(bx, 0.03, -by);
     const s = 1 + Math.min(h, 6) * 0.08;
     this.shadow.scale.set(s, s, s);
-    (this.shadow.material as THREE.MeshBasicMaterial).opacity = Math.max(0.25, 0.6 - h * 0.05);
+    (this.shadow.material as THREE.MeshBasicMaterial).opacity = Math.max(0.16, 0.86 - h * 0.23);
 
     // Camera. Target: the ball and the centre of what must be shown, two to one towards the ball (practice: every active
     // player; a match: the players the humans control). It must always show the ball and those players: if something would
@@ -555,13 +558,14 @@ export class Stage {
     this.pose(this.camX, this.camZ, this.zoom);
     this.updateEdgeMarkers(world, owners);
 
-    this.renderer.render(this.scene, this.camera);
+    this.film.draw(this.scene, this.camera, this.graphics.level);
   }
 
   dispose(): void {
     for (const m of this.edgeMarkers) m.remove();
     for (const a of this.arrows) a.removeFromParent();
     this.bodies.dispose();
+    this.film.dispose();
     this.graphics.dispose();
     this.renderer.dispose();
   }

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { contactTexture } from '../film';
 import { J } from '../../motion';
 import type { GraphicsLevel } from '../../ui/graphics';
 import type { Character } from '../character';
@@ -59,6 +60,11 @@ const fragmentShader = `
 `;
 
 export class PlayerShadows {
+  private readonly contact = new THREE.InstancedMesh(
+    new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ map: contactTexture(), transparent: true, opacity: 0.48, depthWrite: false }), 66,
+  );
+  private readonly transform = new THREE.Matrix4();
   private readonly geometry = new THREE.InstancedBufferGeometry();
   private readonly material = new THREE.ShaderMaterial({
     vertexShader, fragmentShader, uniforms: { opacity: { value: 0 } },
@@ -81,17 +87,28 @@ export class PlayerShadows {
     this.mesh.name = 'Player shadows';
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = -1;
-    scene.add(this.mesh);
+    this.contact.frustumCulled = false;
+    scene.add(this.mesh, this.contact);
   }
 
   /** After scene matrices update, so dives and raised arms are already in world space. One draw for the whole team sheet. */
   update(level: GraphicsLevel): void {
-    const count = level === 'High' ? 4 : level === 'Medium' ? 2 : 1;
-    this.material.uniforms.opacity!.value = count === 4 ? 0.25 : count === 2 ? 0.33 : 0.43;
+    const count = level === 'Low' ? 1 : level === 'Medium' ? 2 : 4;
+    this.material.uniforms.opacity!.value = count === 4 ? 0.38 : count === 2 ? 0.33 : 0.43;
     const data = this.data.array;
     let index = 0;
+    this.contact.count = 0;
     for (const body of this.bodies) {
       if (!body.root.visible) continue;
+      for (const joint of [J.pelvis, J.ankleL, J.ankleR]) {
+        const m = body.bones[joint]!.matrixWorld.elements;
+        const wide = joint === J.pelvis;
+        const weight = Math.max(0, 1 - m[13] / (wide ? 1.65 : 0.42));
+        if (!weight) continue;
+        this.transform.makeScale((wide ? 1.9 : .56) * weight, 1, (wide ? 1.6 : .52) * weight);
+        this.transform.setPosition(m[12], .012, m[14]);
+        this.contact.setMatrixAt(this.contact.count++, this.transform);
+      }
       for (let i = 0; i < count; i++) {
         const light = lamps[i]!;
         const start = index;
@@ -115,6 +132,7 @@ export class PlayerShadows {
         data[start + 3] = z1 + 0.42;
       }
     }
+    this.contact.instanceMatrix.needsUpdate = true;
     this.geometry.instanceCount = index / stride;
     if (index) {
       this.data.clearUpdateRanges();
@@ -124,6 +142,11 @@ export class PlayerShadows {
   }
 
   dispose(): void {
+    this.contact.removeFromParent();
+    this.contact.dispose();
+    this.contact.geometry.dispose();
+    this.contact.material.map?.dispose();
+    this.contact.material.dispose();
     this.mesh.removeFromParent();
     this.geometry.dispose();
     this.material.dispose();
