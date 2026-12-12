@@ -16,7 +16,7 @@ import { Match } from '../src/sim/match';
  */
 
 const ANGLES = [100, 130, 180] as const;
-const SEEDS = [7, 21] as const;
+const SEEDS = [7, 21, 64] as const;
 
 function play(seed: number, rashAngle: number): string {
   const slide = AI.slide as { rashAngle: number };

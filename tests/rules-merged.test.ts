@@ -164,6 +164,12 @@ describe('a man sent off is out of every set piece and of offside', () => {
     expect(pl(m, 11).keeper.side).toBe(1); // in the goal team 1 defends in the first half
     expect(m.squads.rosterOf(11)).not.toBe(0); // an outfield man of the team file
     expect(m.world.players.filter((p) => p.team === 1 && p.active)).toHaveLength(10);
+    // the taker is let go with everybody where the law wants him: the new keeper on his line, between the posts
+    until(m, (mm) => sp.goStep >= 0 || mm.state !== 'setPiece', 1200);
+    expect(sp.goStep).toBeGreaterThan(0);
+    expect(sp.legalAtGo).toBe(true);
+    expect(Math.abs(pl(m, 11).x - L / 2)).toBeLessThan(1);
+    expect(Math.abs(pl(m, 11).y)).toBeLessThan(SIM.goal.width / 2);
     // the penalty is taken and play goes on
     until(m, (mm) => mm.state !== 'setPiece', 1200);
     expect(sp.outcome).toBe('taken');
@@ -201,6 +207,36 @@ describe('a man sent off is out of every set piece and of offside', () => {
     expect(watch.active).toBe(true);
     expect(watch.flagged[8]).toBe(false);
   });
+});
+
+describe('a person\'s substitutions and a set piece', () => {
+  it('changes asked for the man he controls and for the likely taker go through at the penalty\'s stoppage; the penalty and then a free kick follow and play goes on (no deadlock, with no input from him)', () => {
+    const m = new Match(HOME_TEST, AWAY_TEST, { seed: 3, kickoffTeam: 0, halfMinutes: 3, humans: [{ team: 0 }] });
+    for (let s = 0; s < 5; s++) m.step();
+    const bench = HOME_TEST.players.map((p, r) => ({ p, r })).filter(({ p, r }) => r >= 11 && p.position !== 'GK').map(({ r }) => r);
+    const ctrl = m.controlled(0);
+    const taker = chooseKicker(m, 'penalty', 0, L / 2 - 11, 0);
+    expect(ctrl).toBeGreaterThan(0);
+    expect(m.requestSubstitution(0, ctrl, bench[0]!)).toEqual({ ok: true });
+    if (taker !== ctrl) expect(m.requestSubstitution(0, taker, bench[1]!)).toEqual({ ok: true });
+    m.awardPenalty(0);
+    expect(m.state).toBe('stoppage');
+    const SPS = Math.round(1 / SIM.dt);
+    expect(until(m, (mm) => mm.state === 'setPiece', 12 * SPS)).toBeLessThan(12 * SPS);
+    expect(m.squads.roster[0][ctrl]).toBe(bench[0]);
+    const sp = m.setPiece as SetPiece;
+    expect(sp.kind).toBe('penalty');
+    expect(pl(m, sp.taker).active).toBe(true);
+    expect(pl(m, m.controlled(0)).active).toBe(true);
+    // a person's taker with no input is let go and, never shooting, the set-up ends within its grace: play goes on
+    expect(until(m, (mm) => mm.state !== 'setPiece', 50 * SPS)).toBeLessThan(50 * SPS);
+    // a free kick near goal next, taken by the computer or the person, likewise
+    m.awardFreeKick(0, L / 2 - 22, 4);
+    expect(m.state).toBe('setPiece');
+    expect(until(m, (mm) => mm.state !== 'setPiece', 50 * SPS)).toBeLessThan(50 * SPS);
+    expect(m.state).not.toBe('stoppage');
+    expect(pl(m, m.controlled(0)).active).toBe(true);
+  }, 60_000);
 });
 
 describe('the walk off', () => {

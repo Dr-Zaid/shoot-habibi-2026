@@ -86,7 +86,8 @@ export interface MatchOptions {
   offside?: boolean;
   /**
    * Added (injury) time (Milestone 4, step 5): a half runs on for the minutes the stoppages cost (goals, fouls, cards, substitutions, slow
-   * restarts) and ends after them. Left out: off, so every match built without it ends at exactly 45:00 and 90:00 (the older tests count steps).
+   * restarts) and ends after them. Left out: off, so every match built without it ends at exactly 45:00 and 90:00 (the older tests count steps),
+   * except that, with the laws' restarts, a half always runs on until a penalty given in it is completed (Law 7, `penaltyToComplete`).
    * The host page and the balance tool turn it on; the clock then stops at 45:00 and 90:00 while the added time runs, and `addedMinutes` (the
    * "+N" of the display) says how long.
    */
