@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { rollLaunchSpeed } from '../src/sim/ballphysics';
 import { AWAY_TEST, HOME_TEST } from '../src/data/teams';
 import { keeperSpot, reactionSeconds } from '../src/sim/ai/keeper';
 import { launchSpeeds, stepsForPower } from '../src/sim/ai/kickmath';
@@ -385,7 +386,8 @@ describe('keeper: coming out for a ball he can reach first', () => {
     w.placeBall(bx, y0);
     // played so that it comes to rest 38 to 46 m from the middle of the pitch, inside his area (which starts at 36 m), 6.5 to 14.5 m from his goal line
     const rest = rng.range(38, 46);
-    const speed = Math.sqrt(2 * SIM.ball.rollDecel * (rest - bx)) + 0.3;
+    // physics fix (2026-12-12): the roll now includes air drag, so the launch speed comes from the shared roll model
+    const speed = rollLaunchSpeed(0, rest - bx) + 0.3;
     const aim = Math.atan2(-y0 * 0.3, GOAL_X - bx);
     w.ball.vx = Math.cos(aim) * speed;
     w.ball.vy = Math.sin(aim) * speed;

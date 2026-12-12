@@ -8,11 +8,11 @@ import type { World } from '../sim/world';
 import type { CharacterLook } from './character';
 import { PLAYER_LOOKS } from './kits';
 import { PlayerBodies, type MotionStats } from './players';
+import { BALL_DRAW_RADIUS, BALL_SHADOW_RADIUS, buildBall, buildGoal, pitchMarkings } from './field';
 
 const PX_PER_M = 16;
 const MARGIN = 6; // metres of grass around the lines in the texture
 const COLOURS = [0x3b82f6, 0xef4444];
-const BALL_VISUAL_SCALE = 1.6; // the real ball is too small to read from the wide camera
 
 /**
  * Night-match light, the same as the review page: one floodlight high up (the only light that casts shadows), a weaker
@@ -67,69 +67,34 @@ function pitchTexture(): THREE.CanvasTexture {
     g.fillStyle = i % 2 === 0 ? '#2f7a3a' : '#35863f';
     g.fillRect(i * stripeW, 0, stripeW + 1, ch);
   }
-  // markings
+  // markings: every line, arc and spot comes from src/render/field.ts, in metres by the Laws
   const X = (m: number) => (m + L / 2 + MARGIN) * PX_PER_M;
   const Y = (m: number) => (W / 2 - m + MARGIN) * PX_PER_M; // sim +y is up the canvas
+  const marks = pitchMarkings();
   g.strokeStyle = 'rgba(255,255,255,0.92)';
-  g.lineWidth = Math.max(2, 0.12 * PX_PER_M);
+  g.lineWidth = Math.max(2, marks.lineWidth * PX_PER_M);
   g.fillStyle = 'rgba(255,255,255,0.92)';
-  const rect = (x0: number, y0: number, x1: number, y1: number) => g.strokeRect(X(x0), Y(y1), (x1 - x0) * PX_PER_M, (y1 - y0) * PX_PER_M);
-  rect(-L / 2, -W / 2, L / 2, W / 2);
-  g.beginPath();
-  g.moveTo(X(0), Y(-W / 2));
-  g.lineTo(X(0), Y(W / 2));
-  g.stroke();
-  g.beginPath();
-  g.arc(X(0), Y(0), 9.15 * PX_PER_M, 0, Math.PI * 2);
-  g.stroke();
-  g.beginPath();
-  g.arc(X(0), Y(0), 0.25 * PX_PER_M, 0, Math.PI * 2);
-  g.fill();
-  for (const s of [-1, 1]) {
-    const x = s * L / 2;
-    rect(Math.min(x, x - s * 16.5), -20.16, Math.max(x, x - s * 16.5), 20.16);
-    rect(Math.min(x, x - s * 5.5), -9.16, Math.max(x, x - s * 5.5), 9.16);
-    const spot = x - s * 11;
+  for (const r of marks.rects) g.strokeRect(X(r.x0), Y(r.y1), (r.x1 - r.x0) * PX_PER_M, (r.y1 - r.y0) * PX_PER_M);
+  for (const l of marks.lines) {
     g.beginPath();
-    g.arc(X(spot), Y(0), 0.25 * PX_PER_M, 0, Math.PI * 2);
-    g.fill();
-    // penalty arc, the part outside the box
-    g.beginPath();
-    const a = Math.acos((16.5 - 11) / 9.15);
-    if (s === 1) g.arc(X(spot), Y(0), 9.15 * PX_PER_M, Math.PI - a, Math.PI + a);
-    else g.arc(X(spot), Y(0), 9.15 * PX_PER_M, -a, a);
+    g.moveTo(X(l.x0), Y(l.y0));
+    g.lineTo(X(l.x1), Y(l.y1));
     g.stroke();
+  }
+  for (const a of marks.arcs) {
+    g.beginPath();
+    g.arc(X(a.cx), Y(a.cy), a.r * PX_PER_M, -a.to, -a.from); // the canvas has y down, so the angles flip sign
+    g.stroke();
+  }
+  for (const sp of marks.spots) {
+    g.beginPath();
+    g.arc(X(sp.x), Y(sp.y), sp.r * PX_PER_M, 0, Math.PI * 2);
+    g.fill();
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
   return tex;
-}
-
-function buildGoal(side: -1 | 1): THREE.Group {
-  const g = new THREE.Group();
-  const { width, height, depth, post } = SIM.goal;
-  const white = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5 });
-  const postGeo = new THREE.CylinderGeometry(post, post, height, 10);
-  for (const z of [-width / 2, width / 2]) {
-    const m = new THREE.Mesh(postGeo, white);
-    m.position.set(0, height / 2, z);
-    g.add(m);
-  }
-  const bar = new THREE.Mesh(new THREE.CylinderGeometry(post, post, width + post * 2, 10), white);
-  bar.rotation.x = Math.PI / 2;
-  bar.position.set(0, height, 0);
-  g.add(bar);
-  // net: a box of faint lines behind the goal line
-  const box = new THREE.BoxGeometry(depth, height, width);
-  const edges = new THREE.LineSegments(new THREE.EdgesGeometry(box), new THREE.LineBasicMaterial({ color: 0xcccccc, transparent: true, opacity: 0.5 }));
-  edges.position.set(side * (depth / 2), height / 2, 0);
-  g.add(edges);
-  const netFill = new THREE.Mesh(box, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.07, depthWrite: false }));
-  netFill.position.copy(edges.position);
-  g.add(netFill);
-  g.position.set(side * (SIM.pitch.length / 2), 0, 0);
-  return g;
 }
 
 /** The rings at a player's feet; the body itself is drawn by PlayerBodies. */
@@ -157,6 +122,9 @@ export class Stage {
   private shadowHalf = 0;
   private readonly ball: THREE.Mesh;
   private readonly shadow: THREE.Mesh;
+  private readonly ballTurn = new THREE.Quaternion();
+  private readonly ballLast = { x: 0, y: 0 };
+  private ballSeen = false;
   private readonly powerGeos: (THREE.RingGeometry | null)[] = new Array<THREE.RingGeometry | null>(RING_STEPS + 1).fill(null);
   private readonly staminaGeos: (THREE.RingGeometry | null)[] = new Array<THREE.RingGeometry | null>(RING_STEPS + 1).fill(null);
   private camX = 0;
@@ -219,14 +187,11 @@ export class Stage {
     this.bodies = new PlayerBodies(this.scene, looks);
     for (let i = 0; i < 2; i++) this.arrows.push(this.buildArrow(COLOURS[i] ?? 0xffffff));
 
-    this.ball = new THREE.Mesh(
-      new THREE.SphereGeometry(SIM.ball.radius * BALL_VISUAL_SCALE, 20, 14),
-      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4 }),
-    );
+    this.ball = buildBall();
     this.scene.add(this.ball);
     this.shadow = new THREE.Mesh(
-      new THREE.CircleGeometry(0.28, 20),
-      new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.5, depthWrite: false }),
+      new THREE.CircleGeometry(BALL_SHADOW_RADIUS, 20),
+      new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.6, depthWrite: false }),
     );
     this.shadow.rotation.x = -Math.PI / 2;
     this.shadow.position.y = 0.03;
@@ -522,11 +487,24 @@ export class Stage {
     // ball and its shadow
     const b = world.ball;
     this.ball.position.set(b.x, b.z, -b.y);
+    // it turns as it rolls (no slipping: a metre of travel is 1 / r radians); a jump (a restart puts it elsewhere) turns nothing
+    if (this.ballSeen) {
+      const mx = b.x - this.ballLast.x;
+      const mz = -(b.y - this.ballLast.y);
+      const dist = Math.hypot(mx, mz);
+      if (dist > 1e-6 && dist < 3 && b.z - SIM.ball.radius < 0.05) {
+        this.tmp.set(mz, 0, -mx).normalize();
+        this.ball.quaternion.premultiply(this.ballTurn.setFromAxisAngle(this.tmp, dist / BALL_DRAW_RADIUS));
+      }
+    }
+    this.ballLast.x = b.x;
+    this.ballLast.y = b.y;
+    this.ballSeen = true;
     const h = Math.max(0, b.z - SIM.ball.radius);
     this.shadow.position.set(b.x, 0.03, -b.y);
     const s = 1 + Math.min(h, 6) * 0.08;
     this.shadow.scale.set(s, s, s);
-    (this.shadow.material as THREE.MeshBasicMaterial).opacity = Math.max(0.18, 0.55 - h * 0.05);
+    (this.shadow.material as THREE.MeshBasicMaterial).opacity = Math.max(0.25, 0.6 - h * 0.05);
 
     // Camera. Target: the ball and the centre of what must be shown, two to one towards the ball (practice: every active
     // player; a match: the players the humans control). It must always show the ball and those players: if something would

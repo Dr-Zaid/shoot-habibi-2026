@@ -4,6 +4,7 @@
  * Pure and deterministic: no three.js, no browser APIs, no wall clock, no unseeded random numbers.
  */
 import { SIM } from './config';
+import { airDragFactor, groundDecel, rollDistance, rollLaunchSpeed } from './ballphysics';
 import { GaitClock } from '../motion/gait';
 import { Rng } from './rng';
 import { stickSpeed, stickValue } from './stick';
@@ -1291,7 +1292,7 @@ export class World {
     } else {
       const t = n * dt;
       const sp = Math.hypot(b.vx, b.vy);
-      const d = sp > 0 ? Math.max(0, sp * t - 0.5 * SIM.ball.rollDecel * t * t) : 0;
+      const d = sp > 0 ? rollDistance(sp, t) : 0;
       k.spotX = b.x + (sp > 0 ? (b.vx / sp) * d : 0);
       k.spotY = b.y + (sp > 0 ? (b.vy / sp) * d : 0);
     }
@@ -1424,7 +1425,7 @@ export class World {
       const o = this.players[b.owner] as Player;
       // Way 4 to lose it: a heavy touch. Sprinting at full speed and reversing the stick within 0.3 s.
       if (this.reversedAtSpeed(o)) {
-        const v0 = Math.sqrt(2 * SIM.ball.rollDecel * c.heavyRunOn);
+        const v0 = rollLaunchSpeed(0, c.heavyRunOn);
         b.vx = Math.cos(o.heading) * v0;
         b.vy = Math.sin(o.heading) * v0;
         b.vz = 0;
@@ -1512,7 +1513,7 @@ export class World {
       t.power = 0;
     }
     this.take(to);
-    b.protect = c.protectTime;
+    b.protect = c.regainCooldown;
     ev.touches++;
   }
 
@@ -1574,7 +1575,11 @@ export class World {
       }
     });
     if (best >= 0) {
+      // a ball that changes teams (an interception, a loose ball won from the other side) is protected like a tackled one: no
+      // tackle or bump takes it straight back, so possession cannot ping-pong in a close duel
+      const lastTeam = b.lastTouch >= 0 ? (this.players[b.lastTouch] as Player).team : -1;
       this.take(best);
+      if (lastTeam >= 0 && lastTeam !== (this.players[best] as Player).team) b.protect = Math.max(b.protect, c.regainCooldown);
       ev.touches++;
     }
   }
@@ -1712,7 +1717,7 @@ export class World {
     if (!onGround) {
       const sp = Math.sqrt(b.vx * b.vx + b.vy * b.vy + b.vz * b.vz);
       if (sp > 0) {
-        const f = Math.max(0, 1 - cfg.airDrag * sp * dt);
+        const f = airDragFactor(sp, dt);
         b.vx *= f;
         b.vy *= f;
         b.vz *= f;
@@ -1720,7 +1725,7 @@ export class World {
     } else {
       const sp = Math.hypot(b.vx, b.vy);
       if (sp > 0) {
-        const decel = (b.inNet !== 0 ? cfg.netRollDecel : cfg.rollDecel) * dt;
+        const decel = (b.inNet !== 0 ? cfg.netRollDecel : groundDecel(sp)) * dt;
         const ns = Math.max(0, sp - decel);
         b.vx *= ns / sp;
         b.vy *= ns / sp;
@@ -1944,13 +1949,16 @@ export class World {
     if (b.inNet === 0) {
       for (const side of [-1, 1] as const) {
         const gx = side * half;
-        // posts and crossbar
-        this.collideSegment(gx, -halfW, 0, gx, -halfW, g.height, g.post);
-        this.collideSegment(gx, halfW, 0, gx, halfW, g.height, g.post);
-        this.collideSegment(gx, -halfW, g.height, gx, halfW, g.height, g.post);
+        // Posts and crossbar. Law 1: the goal is 7.32 m between the INSIDES of the posts and 2.44 m from the ground to the LOWER edge of the
+        // bar, so the post's axis is a post radius outside `width / 2` and the bar's axis a radius above `height`.
+        const axisY = halfW + g.post;
+        const axisZ = g.height + g.post;
+        this.collideSegment(gx, -axisY, 0, gx, -axisY, axisZ, g.post);
+        this.collideSegment(gx, axisY, 0, gx, axisY, axisZ, g.post);
+        this.collideSegment(gx, -axisY, axisZ, gx, axisY, axisZ, g.post);
         // crossing the goal line between the posts and under the bar scores
         const crossed = side === 1 ? prevX < gx && b.x >= gx : prevX > gx && b.x <= gx;
-        if (crossed && Math.abs(b.y) < halfW - g.post && b.z < g.height - g.post) {
+        if (crossed && Math.abs(b.y) < halfW && b.z < g.height) {
           b.inNet = side;
           b.netTimer = 0;
           b.owner = -1;

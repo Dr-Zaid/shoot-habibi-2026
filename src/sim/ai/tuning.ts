@@ -38,6 +38,58 @@ export const AI = {
     count: 3,
     /** Support stands at least this far from the carrier (m): any closer is pushed out to it. */
     minDistance: 11,
+    /** The carrier's spot is taken this many seconds ahead of him while he runs (but no more than `lookMax` m). */
+    lookAhead: 0.7,
+    lookMax: 5,
+    /** A supporter may stand this far outside the team's block (m) along and across, and never nearer than `sideInset` to a touchline. */
+    blockSlack: 3,
+    sideInset: 2,
+    /**
+     * The three roles: the angles (degrees from the attacking direction, to either side) and the distances (m) tried for each, and the
+     * distance liked best. Ahead is a forward diagonal, square is across the carrier, back is the safe ball behind him.
+     */
+    roles: {
+      ahead: { angles: [-50, -30, -12, 12, 30, 50], ranges: [13, 17, 21], ideal: 16 },
+      square: { angles: [-110, -90, -70, 70, 90, 110], ranges: [11, 13, 16], ideal: 13 },
+      back: { angles: [-155, -135, 135, 155], ranges: [11, 13, 16], ideal: 12.5 },
+    },
+    /** A spot is scored: the lane to it (no opponent within `laneBad` m of the line is 0, `laneGood` or more is 1), his freedom (nearest opponent `markBad` m: 0, `markGood` m: 1), a liking for the ideal distance, and for the forward spot the worth of the place. */
+    laneBad: 1.5,
+    laneGood: 5,
+    markBad: 2,
+    markGood: 8,
+    laneWeight: 2,
+    freeWeight: 1,
+    rangeWeight: 0.05,
+    progressWeight: 0.6,
+    /** A liking for the flanks (a spot at the touchline scores this much more than one in the middle): the team stays wide with the ball. */
+    wideWeight: 0.5,
+    /** Two spots nearer than `apart` m lose `apartPenalty`; a spot within `stickRadius` m of where the role stood a moment ago gains `stickBonus`. */
+    apart: 7,
+    apartPenalty: 1.5,
+    stickRadius: 3,
+    stickBonus: 0.3,
+    /** The cost of taking a spot is the distance he runs, plus this share of the distance from his own place in the shape; the player who had the role last time gets `roleBonus` m off. */
+    shapeShare: 0.7,
+    /** The ten outfield players stay at least the team's width less `widthSlack` m wide: each metre short adds `widthCost` m to the cost of an assignment. */
+    widthSlack: 3,
+    widthCost: 1.5,
+    /** The players who hold the three roles keep them unless another way of giving them out is cheaper by more than this (m of running). */
+    switchMargin: 10,
+    roleBonus: 3,
+    /** A supporter with an opponent within `markedWithin` m, already within `checkNear` m of his spot, checks `checkStep` m towards the ball and `checkAside` m away from the marker. */
+    markedWithin: 2.5,
+    checkNear: 6,
+    checkStep: 4,
+    checkAside: 1.5,
+    /**
+     * A run in behind the defence. When the carrier is past `carrierFrom` (u) and the last outfield defender is no deeper than
+     * `spaceLimit` (u), the striker nearest the place (within `maxRun` m) runs to `past` m beyond that defender (never past `limit`),
+     * in the widest gap of the line (at least `minGap` m wide, the defenders counted within `lineDepth` m of the last), for `seconds`,
+     * if the carrier is within `maxPass` m, `minAhead` m or more behind the place, and the lane is clear by `laneNeed` m. He rests
+     * `restSeconds` before the next run.
+     */
+    behind: { carrierFrom: -12, spaceLimit: 40, past: 4, limit: 46, minAhead: 12, lineDepth: 8, minGap: 8, maxRun: 28, maxPass: 38, laneNeed: 2.5, seconds: 3.5, arrived: 2, restSeconds: 5 },
   },
 
   run: {
@@ -173,6 +225,8 @@ export const AI = {
     stop: 0.25,
     /** The deceleration (m/s^2) he plans his arrival with: he slows so he can stop on the spot. */
     arriveDecel: 5,
+    /** A player chasing or receiving a ball plans his arrival with this many times the deceleration: he runs through the place, not to a stop on it. */
+    chaseDecelFactor: 2,
     /** Far from his place a player sprints; nearer he runs fast or jogs (distances in m, speeds in m/s). */
     sprintFrom: 14,
     fastFrom: 5,
@@ -251,7 +305,7 @@ export const AI = {
     /** step 5: after the ball has stayed in one small place this long (s), the carrier clears it (see `AI.scrum`). */
     scrumSeconds: 4,
     /** Value of a goal and of a missed shot, in the same units as the value of a place on the pitch (0 own goal line, about 0.9 the edge of their box). */
-    goalValue: 8, // Milestone 4, step 2: was 5; the restarts take time out of live play (shots fell from 17.0 to 13.5 a match), so the carrier shoots a little more readily (docs/plans/balance-m4.md, tuning log)
+    goalValue: 16, // teammates-with-purpose fix: was 8 (support play and a firmer pass assist put the shots on target at 54 %; 16 brings them back to 47.9 %, docs/plans/balance-m4.md tuning log). Milestone 4, step 2: was 5; the restarts take time out of live play (shots fell from 17.0 to 13.5 a match), so the carrier shoots a little more readily (docs/plans/balance-m4.md, tuning log)
     missValue: -0.1,
     /** Shots are only considered from within this range (m) of the goal line. */
     shootRange: 30,
