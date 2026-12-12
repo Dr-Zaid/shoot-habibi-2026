@@ -11,6 +11,7 @@
  *    so the world's kick code never changes.
  */
 import { SIM } from '../config';
+import { airDragFactor, groundDecel, rollLaunchSpeed, rollSpeedAfter, rollTime } from '../ballphysics';
 import type { Rng } from '../rng';
 import { contactSteps, turnLoss, turnRate, wrapPi, type KickKind } from '../world';
 import { AI } from './tuning';
@@ -66,25 +67,8 @@ export function launchSpeeds(kind: KickKind, power: number): { h: number; vz: nu
 
 // ------------------------------------------------------------------ the ball on the ground
 
-/** Speed (m/s) a ground ball has left after rolling `d` metres from `v0` (0 once it has stopped before then). */
-export function rollSpeedAfter(v0: number, d: number): number {
-  const s2 = v0 * v0 - 2 * B.rollDecel * d;
-  return s2 > 0 ? Math.sqrt(s2) : 0;
-}
-
-/** Seconds a ground ball takes to roll `d` metres from `v0`; Infinity if it stops first. */
-export function rollTime(v0: number, d: number): number {
-  const s2 = v0 * v0 - 2 * B.rollDecel * d;
-  if (s2 < 0) return Infinity;
-  return (v0 - Math.sqrt(s2)) / B.rollDecel;
-}
-
-/** How far a ground ball rolls (m) in `t` seconds from `v0`. */
-export function rollDistance(v0: number, t: number): number {
-  const tStop = v0 / B.rollDecel;
-  const tt = Math.min(t, tStop);
-  return v0 * tt - 0.5 * B.rollDecel * tt * tt;
-}
+// The ground roll (rolling resistance plus air drag) is in src/sim/ballphysics.ts, shared with the world and the keeper.
+export { rollSpeedAfter, rollTime, rollDistance, rollLaunchSpeed, rollStopTime } from '../ballphysics';
 
 /**
  * The ball in the air or on the ground, the world's own rules (gravity, air drag only off the ground, rolling slowdown,
@@ -110,12 +94,12 @@ export function flight(h0: number, vz0: number, maxSeconds: number, visit: (t: n
         vz -= B.gravity * dt;
         const sp = Math.sqrt(h * h + vz * vz);
         if (sp > 0) {
-          const f = Math.max(0, 1 - B.airDrag * sp * dt);
+          const f = airDragFactor(sp, dt);
           h *= f;
           vz *= f;
         }
       } else if (h > 0) {
-        h = Math.max(0, h - B.rollDecel * dt);
+        h = Math.max(0, h - groundDecel(h) * dt);
       }
       d += h * dt;
       z += vz * dt;
@@ -230,7 +214,7 @@ export function planPass(p: Body, tx: number, ty: number, tvx: number, tvy: numb
   let v0: number = K.passMin;
   for (let i = 0; i < 4; i++) {
     const d = Math.hypot(ax - a.ox, ay - a.oy);
-    const wanted = Math.sqrt(arriveSpeed * arriveSpeed + 2 * B.rollDecel * d);
+    const wanted = rollLaunchSpeed(arriveSpeed, d);
     steps = stepsForPower('pass', (wanted - K.passMin) / (K.passMax - K.passMin));
     v0 = launchSpeeds('pass', powerOfSteps('pass', steps)).h;
     const t = rollTime(v0, d);
@@ -321,7 +305,7 @@ export function throwLanding(steps: number): { d: number; t: number } {
     for (let i = 0; i < 20 * 60 * B.substeps; i++) {
       vz -= B.gravity * dt;
       const sp = Math.sqrt(h * h + vz * vz);
-      const f = Math.max(0, 1 - B.airDrag * sp * dt);
+      const f = airDragFactor(sp, dt);
       h *= f;
       vz *= f;
       d += h * dt;

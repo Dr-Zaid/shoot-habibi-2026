@@ -519,6 +519,30 @@ Not found, so tune by feel: a pass speed range for a league, shot speed average,
 
 Sources for 10.7: the sources of 10.1 to 10.6 above.
 
+### 10.8 Our ball against the research
+
+Audit of `SIM.ball`, `SIM.goal` and the drawn sizes against 10.2, 10.3, 10.7 and the Laws, after Zaid asked whether the ball is big or the players small. Status words as above; "Choice" means our own number, not a finding. Code: `src/sim/config.ts`, `src/sim/ballphysics.ts`, `src/render/field.ts`; tests: `tests/render/sizes.test.ts`, `tests/ball-physics.test.ts`.
+
+**Why the ball looked big.** It was drawn at 1.6 times its size (`BALL_VISUAL_SCALE`, now removed): 35 cm across instead of 22 cm, 19 percent of a 1.80 m player instead of 12. The players are the right size (top of the head 1.65 to 1.95 m, measured on the built bodies, hair adds up to 3 percent). It is now drawn at exactly `SIM.ball.radius` and kept readable with twelve dark patches (and it turns as it rolls), not with size.
+
+| Thing | Ours (before, then now) | Research and Laws | Verdict |
+| --- | --- | --- | --- |
+| Ball radius, mass | 0.11 m, 0.43 kg (mass was only in the PRD) | 68 to 70 cm round (21.6 to 22.3 cm across), 410 to 450 g (Law 2) | Supported. Drawn size was wrong (1.6 times), fixed |
+| Goal | posts' axes at plus and minus 3.66 m, bar axis at 2.44 m | Law 1: 7.32 m between the INSIDES of the posts, 2.44 m to the LOWER edge of the bar, posts no wider than 12 cm | Was 12 cm too narrow and 6 cm too low. Fixed: axes now 3.72 m out and 2.50 m up (sim and drawing) |
+| Lines | all by the Laws, but no corner arcs; spots 50 cm across | Penalty area 16.5 x 40.32, goal area 5.5 x 18.32, circle and penalty arc 9.15, spot 11 m, corner arc 1 m, lines at most 12 cm; spot 22 cm across (from memory, not in this file) | Corner arcs added, spots made 22 cm. The rest was right |
+| Air drag | k = 0.01 (decel = 0.01 v^2), off the ground only | Cd 0.5 below about 6 to 9 m/s, 0.2 to 0.23 above 9 to 12; k = 0.0265 at Cd 0.5, 0.0122 at 0.23 (10.2, 10.7) | Was right only for fast balls. Now quadratic with the drag crisis (10.7's choice: 0.5 below 8 m/s, 0.23 above 12, a line between), on the ground too. Choice for the crisis speeds (studies differ) |
+| Rolling slowdown | constant 3.75 m/s^2 (stood in for the air drag as well) | 0.9 to 1.6 m/s^2 on artificial turf at 2.5 m/s; natural grass Not found | Wrong at low speed: a 5 m/s ball stopped in 3.3 m. Now 1.8 m/s^2 rolling resistance plus the air drag. **Choice:** just above the turf range, since natural grass at match length is slower than the turf the limits are for. Check: 2.5 m/s loses 0.8 m/s over 1 m (the turf test allows 0.4 to 0.75) |
+| Bounce | height kept 0.6, speed ratio 0.775 | speed ratio 0.56 to 0.76 on grass; 0.82 to 0.88 on a hard surface (10.2) | At the top edge of the range, not clearly wrong. Kept (PRD says about 60 percent; a test pins it). Dry grass would be lower |
+| Horizontal speed kept on a bounce | 0.92 | Not found | Kept, no source |
+| Post and net rebound | post 0.6, net 0.2 | hard surface 0.82 to 0.88 on an anvil; a hollow post and a net: Not found | Kept, plausible |
+| Spin and curl | none: the ball has no spin | Magnus lift coefficient 0.25 to 0.32, about 600 rpm side spin for a curler (10.2) | **Missing.** Not built: no kick or control takes a spin yet |
+| Pass speeds 12 to 22 m/s | as in the PRD | pilot study averages 11 to 12.4 m/s along the pass, about 13.5 at the foot (10.3) | Supported; the floor could be lower for short passes. Not changed (Zaid's feel) |
+| Shot speeds 20 to 33 m/s, lofted 16 to 26 | as in the PRD | fastest goals 28 to 31 m/s, instep kicks 28 to 30, tournament 32 to 35 | Supported. Not changed |
+
+What changed on the pitch: a 12 to 18 m/s pass rolls about as far as before (a 15 m/s pass stops in 33.5 m, was 30), a fast one a little less (22 m/s: 55 m, was 64), a slow one much further and longer (2.5 m/s: 1.7 m, was 0.8; 5 m/s: 5.9 m, was 3.3), as in life.
+
+The computer's pass maths, the human's pass assist, the keeper's look ahead and the heavy touch all read one file (`src/sim/ballphysics.ts`) instead of the old closed form `v^2 = v0^2 - 2 a d`, so passes still arrive. `tests/ball-physics.test.ts` checks the tables against the running world.
+
 ## 11. The laws and set pieces in numbers (Milestone 4)
 
 Looked up on 2026-12-12.

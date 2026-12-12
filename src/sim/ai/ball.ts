@@ -14,6 +14,7 @@
  */
 import { STARTERS } from '../../data/team';
 import { SIM } from '../config';
+import { rollDistance, rollStopTime } from '../ballphysics';
 import type { Rng } from '../rng';
 import { turnRate, wrapPi, type Player, type SimInput } from '../world';
 import {
@@ -647,7 +648,7 @@ function aimNow(m: AiMatch, me: Player, a: KickAct): { dx: number; dy: number } 
       if (a.kind === 'long' || a.thrown) break;
       const o = aimFrom(body, a.kind, tx, ty);
       const t2 = rollTime(v0, Math.hypot(tx - o.ox, ty - o.oy));
-      T = Number.isFinite(t2) ? t2 : v0 / SIM.ball.rollDecel;
+      T = Number.isFinite(t2) ? t2 : rollStopTime(v0);
     }
   }
   const o = aimFrom(body, a.kind, tx, ty);
@@ -888,7 +889,6 @@ export function interceptPoint(m: AiMatch, me: Player): { x: number; y: number; 
   const uy = v0 > 1e-6 ? b.vy / v0 : 0;
   const air = b.z > r + 0.05 || b.vz > 0.5;
   const tLand = air ? (b.vz + Math.sqrt(Math.max(0, b.vz * b.vz + 2 * g * (b.z - r)))) / g : 0;
-  const a = SIM.ball.rollDecel;
   const accel = SIM.player.accel;
   const top = SIM.player.sprintSpeed;
   const dAcc = (top * top) / (2 * accel);
@@ -908,8 +908,7 @@ export function interceptPoint(m: AiMatch, me: Player): { x: number; y: number; 
       const after = air ? t - tLand : t;
       const vh = air ? v0 * SIM.ball.bounceGrip : v0;
       const base = air ? v0 * tLand : 0;
-      const tt = Math.min(after, vh / a);
-      s = base + vh * tt - 0.5 * a * tt * tt;
+      s = base + rollDistance(vh, after);
     }
     px = b.x + ux * s;
     py = b.y + uy * s;

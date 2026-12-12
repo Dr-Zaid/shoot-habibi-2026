@@ -13,6 +13,7 @@
  */
 import { STARTERS } from '../../data/team';
 import { SIM } from '../config';
+import { airDragFactor, groundDecel } from '../ballphysics';
 import type { Rng } from '../rng';
 import { wrapPi, type Ball, type SimInput } from '../world';
 import { carrierDecide, interceptPoint } from './ball';
@@ -63,14 +64,14 @@ export function predictCrossing(b: Ball, planeX: number, maxSeconds: number): Cr
     if (!onGround) {
       vz -= c.gravity * dt;
       const sp = Math.sqrt(vx * vx + vy * vy + vz * vz);
-      const f = Math.max(0, 1 - c.airDrag * sp * dt);
+      const f = airDragFactor(sp, dt);
       vx *= f;
       vy *= f;
       vz *= f;
     } else {
       const sp = Math.hypot(vx, vy);
       if (sp <= 0) return null;
-      const ns = Math.max(0, sp - c.rollDecel * dt);
+      const ns = Math.max(0, sp - groundDecel(sp) * dt);
       vx *= ns / sp;
       vy *= ns / sp;
     }

@@ -6,20 +6,35 @@ export const SIM = {
   dt: 1 / 60,
 
   pitch: { length: 105, width: 68 },
+  /** Law 1: `width` is between the INSIDES of the posts, `height` to the LOWER edge of the bar; `post` is the radius of a post and the bar (12 cm across). */
   goal: { width: 7.32, height: 2.44, depth: 2.0, post: 0.06 },
   /** How far outside the lines a player may run. */
   playerMargin: 6,
 
   ball: {
+    /** The Laws: circumference 68 to 70 cm, which is a diameter of 21.6 to 22.3 cm; mass 410 to 450 g. */
     radius: 0.11,
+    mass: 0.43,
     /** Physics sub-steps per simulation step (collision accuracy for fast shots). */
     substeps: 6,
     gravity: 9.81,
-    /** Air drag: deceleration = k * speed^2. */
-    airDrag: 0.01,
-    /** Constant rolling deceleration. A 15 m/s pass stops in 15^2 / (2 * 3.75) = 30 m. */
-    rollDecel: 3.75,
-    /** A bounce keeps 60 percent of the height, so 0.6 = e^2. */
+    /**
+     * Air drag is quadratic: deceleration = k(speed) * speed^2, with k = 0.5 * airDensity * (pi r^2) * Cd / mass (src/sim/ballphysics.ts).
+     * Cd has the drag crisis (research 10.2 and 10.7): 0.5 below `dragCrisisLow`, 0.23 above `dragCrisisHigh`, a straight line between.
+     * It acts on a ball rolling along the ground too, because it is moving through the same air.
+     */
+    airDensity: 1.2,
+    dragCdLow: 0.5,
+    dragCdHigh: 0.23,
+    dragCrisisLow: 8,
+    dragCrisisHigh: 12,
+    /**
+     * Rolling resistance on grass, m/s^2, on top of the air drag. The turf test limits are 0.9 to 1.6 (research 10.2); natural grass at
+     * match length is slower than the artificial turf those limits are for, and no measured value was found, so this is our choice: the top of the range.
+     * (It was 3.75, a constant that also stood in for the air drag, which made loose balls die too quickly at low speed.)
+     */
+    rollDecel: 1.8,
+    /** A bounce keeps 60 percent of the height, so 0.6 = e^2: a speed ratio of 0.77 (research 10.2: 0.56 to 0.76 on grass, the top edge; kept, PRD section 7 says about 60 percent). */
     bounceHeightKeep: 0.6,
     /** Horizontal speed kept on each bounce. */
     bounceGrip: 0.92,
