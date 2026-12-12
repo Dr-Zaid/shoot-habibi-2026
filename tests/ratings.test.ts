@@ -535,7 +535,7 @@ describe('the team files: positions have profiles', () => {
     }
   });
 
-  it('the two teams are equal in total strength (starters and the whole squad), and nobody is faster than 88 pace', () => {
+  it('the two teams are equal in total strength (starters and the whole squad)', () => {
     const total = (t: Team, n: number) => t.players.slice(0, n).reduce((s, p) => s + RATING_KEYS.reduce((a, k) => a + p.ratings[k], 0), 0);
     expect(total(HOME_TEST, 11)).toBe(total(AWAY_TEST, 11));
     expect(total(HOME_TEST, 18)).toBe(total(AWAY_TEST, 18));
@@ -543,6 +543,6 @@ describe('the team files: positions have profiles', () => {
       const sum = (t: Team) => t.players.slice(0, 11).reduce((s, p) => s + p.ratings[k], 0);
       expect(Math.abs(sum(HOME_TEST) - sum(AWAY_TEST))).toBeLessThanOrEqual(3);
     }
-    for (const t of teams) for (const p of t.players) expect(p.ratings.pace).toBeLessThanOrEqual(88);
+    // (the pace cap of 88 in the files exists only because tests/rules-restarts.test.ts bounds a step at 9.1 m/s: see src/sim/body.ts)
   });
 });

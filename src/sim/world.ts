@@ -215,13 +215,13 @@ export interface SaveRecord {
   diving: boolean;
 }
 
-/** A player's skill ratings, 1 to 99, by name (pace, passing, ...). Empty until a team file fills them; the physics does not read them yet. */
+/** A player's skill ratings, 1 to 99, by name (pace, passing, ...). Empty means 75 everywhere. The body (src/sim/body.ts) reads pace, acceleration, stamina, strength, tackling, dribbling and shotPower; the computer players read passing, shooting, tackling and goalkeeping. */
 export type PlayerRatings = Readonly<Record<string, number>>;
 
 export interface Player {
   /** Which team: 0 or 1. Teammates never tackle or bump each other. */
   team: number;
-  /** His ratings, 1 to 99. A hook for the computer players and the goalkeeper (later steps); nothing in this file reads them. */
+  /** His ratings, 1 to 99. `World.bodyOf(p)` turns them into his speed, stamina, reach and close control. */
   ratings: PlayerRatings;
   /** Standing height (m), 1.80 by default. Below 1.80 the touch rhythm (the ball's distance and its swing) scales with it (see `heightScale`). */
   height: number;
