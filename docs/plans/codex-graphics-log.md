@@ -38,3 +38,9 @@ Reviewed `making-of/stages/06-graphics/shots/03-grade/` (match 03–06, wide 07�
 Two decks wrap around all four sides. The camera shows the lower terrace above the far touchline. Fixed a perimeter seam visible in the initial screenshots. Low omits shafts, Medium draws four and High and Ultra eight.
 
 Reviewed `making-of/stages/06-graphics/shots/04-stadium/` (match 03–06, wide 07–10, pitch level 11). SwiftShader ms/frame — Low 1016.60   Medium 966.60   High 411.10   Ultra 558.25. `verify:fast` passed (511 + 2), Vite build passed (large chunk warning), size checks passed. Movement 89335 B, body 20588 B, all files 1,035,015 B.
+
+### 05-grass · Shade cut turf, wet highlights, worn goalmouths and close grass blades
+
+Generated a multi-scale fibre texture and painted lines from field dimensions. High and Ultra add 65,536 and 147,456 blade triangles. Reviewed goalmouth 12 and softened the visible grid in the first close-up. Overlapping early checks hit a keeper timeout and a 19.27 ms GC pause. The isolated retry with five workers passed unchanged limits. Subsequent runs use five workers.
+
+Reviewed `making-of/stages/06-graphics/shots/05-grass/` (match 03–06, wide 07–10, pitch level 11). SwiftShader ms/frame — Low 1533.30   Medium 1133.30   High 833.30   Ultra 2216.60. `verify:fast` passed (511 + 2), Vite build passed (large chunk warning), size checks passed. Movement 89335 B, body 20588 B, all files 1,038,625 B.

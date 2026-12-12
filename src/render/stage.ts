@@ -3,6 +3,7 @@
  * The players are the Milestone 2 bodies (src/render/players.ts); the rings at their feet and the ball stay simple shapes.
  */
 import * as THREE from 'three';
+import { turf, grassBlades } from './stadium/turf';
 import { addStadium } from './stadium/bowl';
 import { addFloodlights } from './stadium/floodlights';
 import { Film, contactTexture } from './film';
@@ -14,7 +15,7 @@ import { PLAYER_LOOKS } from './kits';
 import { PlayerBodies, type MotionStats } from './players';
 import { BALL_DRAW_RADIUS, BALL_SHADOW_RADIUS, buildBall, buildGoal, pitchMarkings } from './field';
 
-const PX_PER_M = 16;
+const PX_PER_M = 24;
 const MARGIN = 6; // metres of grass around the lines in the texture
 const COLOURS = [0x3b82f6, 0xef4444];
 
@@ -69,13 +70,6 @@ function pitchTexture(): THREE.CanvasTexture {
   canvas.height = ch;
   const g = canvas.getContext('2d');
   if (!g) throw new Error('2d canvas not available');
-  // stripes
-  const stripes = 14;
-  const stripeW = cw / stripes;
-  for (let i = 0; i < stripes; i++) {
-    g.fillStyle = i % 2 === 0 ? '#2f7a3a' : '#35863f';
-    g.fillRect(i * stripeW, 0, stripeW + 1, ch);
-  }
   // markings: every line, arc and spot comes from src/render/field.ts, in metres by the Laws
   const X = (m: number) => (m + L / 2 + MARGIN) * PX_PER_M;
   const Y = (m: number) => (W / 2 - m + MARGIN) * PX_PER_M; // sim +y is up the canvas
@@ -126,6 +120,7 @@ const MARK_IN = 0.86;
 const MARK_OUT = 1.16;
 
 export class Stage {
+  private readonly blades: ReturnType<typeof grassBlades>;
   private readonly stadium: ReturnType<typeof addStadium>;
   private readonly film: Film;
   private readonly graphics: Graphics;
@@ -171,10 +166,8 @@ export class Stage {
     surround.rotation.x = -Math.PI / 2;
     surround.position.y = -0.05;
     this.scene.add(surround);
-    const pitch = new THREE.Mesh(
-      new THREE.PlaneGeometry(SIM.pitch.length + MARGIN * 2, SIM.pitch.width + MARGIN * 2),
-      new THREE.MeshStandardMaterial({ map: pitchTexture(), color: 0xb9c3cd, roughness: 0.84 }),
-    );
+    this.blades = grassBlades(this.scene);
+    const pitch = turf(pitchTexture(), MARGIN);
     pitch.rotation.x = -Math.PI / 2;
     this.scene.add(pitch);
 
@@ -562,6 +555,7 @@ export class Stage {
     this.updateEdgeMarkers(world, owners);
 
     this.stadium(this.graphics.level);
+    this.blades(this.graphics.level);
     this.film.draw(this.scene, this.camera, this.graphics.level);
   }
 
