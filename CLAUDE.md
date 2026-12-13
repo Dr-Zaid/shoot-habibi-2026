@@ -27,6 +27,8 @@ Public test link (real certificate, no warning): https://dr-zaid.github.io/shoot
 
 2026-12-13: Zaid played it against the computer and against his brother with two phones ("very cool"). His findings are fixed. Milestone 4 (the rules) is built: tackles, fouls, throw-ins, corners, free kicks, penalties with tilt aiming, offside, cards, added time, substitutions ([docs/plans/balance-m4.md](docs/plans/balance-m4.md)). Codex built the first stadium, crowd, lighting and turf from [docs/plans/codex-graphics.md](docs/plans/codex-graphics.md). The aim mark is not drawn yet.
 
+2026-12-13, the night build of Q7 (the wow round): a front end, the 8 teams, real ball physics with headers and volleys, defending that rises with difficulty, realistic invented players in the match, goal replays, goalkeepers that really save, aim marks for set pieces, Cup mode, sound, a rebuilt phone pad, a self-tuning resolution, and two rounds of fixes from fresh judges. Everything is in [docs/plans/QUEUE.md](docs/plans/QUEUE.md) Q7's log. `npm run verify` now also boots the built game and plays the menus, a whole cup and the judges' cases. **Q7 is done when Zaid has played it and judged the human, the feel and the sound.**
+
 **What comes next: [docs/plans/m6-wow.md](docs/plans/m6-wow.md)** (queue item Q7). **The main goal is high realism in the whole game: graphics, mechanics and physics, not only the people**, and fast on any computer. It is the handover for the next session and holds the to-do list.
 
 Update this section at the end of each milestone.
