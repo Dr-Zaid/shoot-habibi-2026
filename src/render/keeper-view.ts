@@ -213,6 +213,7 @@ export function fillKeeperView(world: World, i: number, p: Player, v: KeeperView
       }
     }
   }
+  v.atFeet = !v.holding && ball.owner === i;
   v.footKick = !v.holding && (kick.active || (ball.owner === i && (p.hold.pass > 0 || p.hold.long > 0 || p.hold.shoot > 0 || p.hold.through > 0)));
 
   v.rival = Infinity;
