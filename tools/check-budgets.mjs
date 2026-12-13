@@ -11,7 +11,7 @@ import { gzipSync } from 'node:zlib';
 
 const dist = resolve(process.argv[2] ?? 'dist');
 const BUDGETS = [
-  { name: 'motion', what: 'movement', budget: 100_000 }, // bytes, minified (the plan quotes bytes)
+  { name: 'motion', what: 'movement', budget: 100_000, with: ['motioncore'] }, // bytes, minified (the plan quotes bytes); its shared helpers (motioncore) count in it
   { name: 'goalkeeper', what: 'goalkeeper', budget: 30_000 }, // src/motion/keeper/, beside the movement code and not counted in it
   { name: 'airmoves', what: 'air movements', budget: 20_000 }, // src/motion/air.ts (Track P: headers, cushions, volleys, the standing tackle's poke), beside it too
   { name: 'character', what: 'body', budget: 60_000 },
@@ -32,20 +32,26 @@ try {
 }
 
 const checked = [];
-for (const { name, what, budget } of BUDGETS) {
+for (const { name, what, budget, with: parts = [] } of BUDGETS) {
   const re = new RegExp(`^${name}-.+\\.js$`);
   const chunks = files.filter((f) => re.test(f));
   if (chunks.length === 0) fail(`no ${name}-*.js chunk in dist/assets: the manual chunk in vite.config.ts is not producing one`);
   if (chunks.length > 1) fail(`more than one ${name} chunk: ${chunks.join(', ')}`);
   const path = join(dist, 'assets', chunks[0]);
   const buf = readFileSync(path);
-  const bytes = statSync(path).size;
+  let bytes = statSync(path).size;
+  for (const part of parts) {
+    const extra = files.filter((f) => new RegExp(`^${part}-.+\\.js$`).test(f));
+    if (extra.length !== 1) fail(`expected one ${part}-*.js chunk, found ${extra.length}`);
+    bytes += statSync(join(dist, 'assets', extra[0])).size;
+    checked.push(extra[0]);
+  }
   const gzip = gzipSync(buf, { level: 9 }).length;
   const text = buf.toString('utf8');
   for (const sig of THREE_SIGNS) {
     if (text.includes(sig)) fail(`${chunks[0]} contains "${sig}": three.js has leaked into the ${what} chunk`);
   }
-  console.log(`${what} chunk ${chunks[0]}: ${bytes} bytes minified (budget ${budget}), ${gzip} bytes gzip`);
+  console.log(`${what} chunk ${chunks[0]}${parts.length ? ' + ' + parts.join(', ') : ''}: ${bytes} bytes minified (budget ${budget}), ${gzip} bytes gzip`);
   if (bytes >= budget) fail(`${chunks[0]} is ${bytes} bytes, the budget is under ${budget}`);
   checked.push(chunks[0]);
 }

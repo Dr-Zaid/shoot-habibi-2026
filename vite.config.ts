@@ -55,6 +55,9 @@ export default defineConfig({
             { name: 'goalkeeper', test: /[\\/]src[\\/]motion[\\/]keeper[\\/]/, priority: 1, includeDependenciesRecursively: false },
             // the ball in the air and the standing tackle (Track P: headers, cushions, volleys, the poke) too (under 20,000 bytes)
             { name: 'airmoves', test: /[\\/]src[\\/]motion[\\/]air\.ts$/, priority: 1, includeDependenciesRecursively: false },
+            // the small helpers both the movement code and the air movements use: their own chunk, so the two never import each other
+            // (a cycle between built chunks left the page black on 2026-12-13); counted in the movement budget
+            { name: 'motioncore', test: /[\\/]src[\\/]motion[\\/](math|fk|ik|skeleton|action)\.ts$/, priority: 2, includeDependenciesRecursively: false },
             { name: 'motion', test: /[\\/]src[\\/]motion[\\/]/ },
             // on its own, so that no chunk of ours is both above and below the body's
             { name: 'three', test: /[\\/]node_modules[\\/]three[\\/]/ },
