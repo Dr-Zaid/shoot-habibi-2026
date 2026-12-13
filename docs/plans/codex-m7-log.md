@@ -28,3 +28,9 @@ Reviewed headless captures in `making-of/stages/07-codex/shots/04-after/`. Frame
 Local jaw shaping, exertion and focus, keeper expression, hair highlights, skin shading, wrist shape, glove padding, sock ribbing and boot finish. Close shirts follow shoulder rotation. Checked face, lineup, sprint, keeper and match views.
 
 Reviewed headless captures in `making-of/stages/07-codex/shots/05-after/`. Frame ms on M1 Max at 1440×810, DPR 1, uncapped, Minimum through Ultra in order — 3.44 / 2.95 / 3.57 / 4.19 / 4.23. Fast verification including timing, production build and chunk budgets passed.
+
+## 6. Stagger supporter reactions and tune net impact · 2026-12-13
+
+Varied silhouettes, one-arm cheers, section jumps and central attack response. Added concourse and aisle detail. Shot speed changes net impulse spread and displacement controls damping. Checked 12 stadium views and six net frames at 26 m/s, peak sampled stretch 0.762 m, final 0.011 m.
+
+Reviewed headless captures in `making-of/stages/07-codex/shots/06-after/`. Frame ms on M1 Max at 1440×810, DPR 1, uncapped, Minimum through Ultra in order — 3.52 / 3.04 / 3.60 / 4.31 / 4.23. Fast verification including timing, production build and chunk budgets passed.

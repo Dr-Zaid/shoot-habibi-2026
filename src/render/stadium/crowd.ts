@@ -35,9 +35,10 @@ function supporters(home: string, away: string) {
         g.lineTo(toX * side, toY);
         g.stroke();
       };
+      const reach = lift * (c % 3 === 1 && side < 0 ? .38 : 1);
       limb(5, 62, 7, 91, 8, '#172036');
-      limb(10, 39, 17 + 4 * lift, 55 - 30 * lift, 7, cloth);
-      limb(17 + 4 * lift, 55 - 30 * lift, 14 + 9 * lift, 67 - 58 * lift, 5, skin);
+      limb(10, 39, 17 + 4 * reach, 55 - 30 * reach, 7, cloth);
+      limb(17 + 4 * reach, 55 - 30 * reach, 14 + 9 * reach, 67 - 58 * reach, 5, skin);
     }
     const jersey = g.createLinearGradient(-13, 0, 13, 0);
     jersey.addColorStop(0, '#172845');
@@ -45,7 +46,7 @@ function supporters(home: string, away: string) {
     jersey.addColorStop(1, cloth);
     g.fillStyle = jersey;
     g.beginPath();
-    g.roundRect(-12, 34, 24, 33, 5);
+    g.roundRect(-11 - c % 3, 34, 22 + 2 * (c % 3), 33, 5);
     g.fill();
     const fold = g.createLinearGradient(0, 34, 0, 67);
     fold.addColorStop(0, 'rgba(255,255,255,.27)');
@@ -223,11 +224,14 @@ export class Crowd {
           float seed=fract(place.w);
           float reaction=place.w<${COLUMNS / 2}.?noise.x:noise.y;
           float wave=sin(time*(4.5+seed*3.)+place.x*.32+place.z*.41+seed*15.);
-          float cheer=smoothstep(seed*.6,.63+seed*.37,reaction);
+          // Shared pulse per section, with individual delays and jump heights.
+          float section=sin(time*7.2+floor(place.x*.12)*.9+floor(place.z*.12)*.6);
+          float cheer=smoothstep(seed*.46+place.y*.006,.65+seed*.34,reaction);
+          float leap=smoothstep(.68,.98,reaction)*max(0.,section*.7+wave*.3);
           float phase=clamp(.09+.1*wave+cheer*(.82+.26*wave),0.,1.);
-          float rise=.04*wave+cheer*(.38+.21*wave);
+          float rise=.04*wave+cheer*(.33+.16*wave)+leap*(.22+.22*seed);
           vec4 v=viewMatrix*vec4(place.xyz,1.);
-          v.xy+=vec2(position.x*1.34*(.88+.24*fract(seed*13.7))+wave*.045,uv.y*(1.88+seed*.28)-.46+rise);
+          v.xy+=vec2(position.x*1.34*(.88+.24*fract(seed*13.7))+wave*.045,uv.y*(1.79+seed*.43)-.46+rise);
           gl_Position=projectionMatrix*v;
           if(cameraPosition.y<60. && place.z>37. && cameraPosition.z>36.) gl_Position=vec4(2.,2.,2.,1.);
           vec2 face=vec2(fract(seed*7.31)<.5?uv.x:1.-uv.x,uv.y);
@@ -276,8 +280,9 @@ export class Crowd {
     const end = world.players[0]?.keeper.side || -1;
     const x = -ball.x * end;
     const goal = -ball.inNet * end;
-    const attack = THREE.MathUtils.smoothstep(Math.abs(x), 21, 48);
-    const roar = (side: number) => goal === side ? 1 : goal ? .03 : .08 + attack * (side * x > 0 ? .61 : .22);
+    const central = 1 - THREE.MathUtils.smoothstep(Math.abs(ball.y), 8, 30);
+    const attack = THREE.MathUtils.smoothstep(Math.abs(x), 21, 48) * (.68 + .32 * central);
+    const roar = (side: number) => goal === side ? 1 : goal ? .03 : .08 + attack * (side * x > 0 ? .69 : .24);
     const m = this.mood;
     const follows = world.time >= m.time && world.time - m.time < .1;
     const swell = (now: number, want: number) => follows ? now + (want - now) * (want > now ? .075 : .03) : want;

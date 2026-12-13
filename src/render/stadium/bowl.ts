@@ -48,12 +48,20 @@ function terraces() {
       const gate = (row % 16 < 5 && i % 6 === 3);
       panel(depth, y, depth + .83, y, gate ? 0x08111a : aisle ? 0x8795a0 : 0x35495e, 1 - row * .014);
       panel(depth + .83, y, depth + .83, y + .49 + (row >= 16 ? .1 : 0), gate ? 0x09111c : aisle ? 0x47505a : 0x192b41);
+      if (gate && row % 16 === 4) {
+        panel(depth, y, depth, y + .22, 0x35475a);
+        panel(depth - .02, y + .04, depth - .02, y + .1, 0xadffdc, 2.1);
+      }
       if (aisle && row % 2 === 0) panel(depth + .8, y, depth + .8, y + .064, 0xffc778, 1.6);
     }
     panel(13.28, 9, 14.9, 9.12, 0x162433);
     panel(14.9, 9.12, 14.9, 12.43, 0x101927);
     panel(14.88, 9.5, 14.88, 10.94, aisle ? 0x1c3546 : 0x79b2cd, .28 + .27 * Math.sin(i * 74)**2);
     panel(14.82, 10.97, 14.82, 11.11, 0xffbe77, 2);
+    // Recessed soffit, aluminium lip and safety rail along the upper deck.
+    panel(13.68, 11.19, 14.91, 11.16, 0x283c50);
+    panel(13.66, 11.17, 13.66, 11.26, 0x7191a9);
+    panel(13.79, 12.9, 13.79, 12.96, 0x8b9cad);
     panel(13.7, 11.2, 13.7, 12.57, 0x153352);
     panel(13.65, 12.46, 13.65, 12.59, 0x64fce6, 1.6);
     panel(13.7, 12.57, 15.2, 12.57, 0x546272);
