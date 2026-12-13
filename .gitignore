@@ -14,3 +14,5 @@ shots-people/
 shots-speed/
 # Cup mode's working screenshots (tests/e2e/cup.mjs, by eye).
 shots-cup/
+# Builder R: before and after pictures and the harness that takes them (not shipped).
+shots-r/

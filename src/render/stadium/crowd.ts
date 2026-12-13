@@ -4,18 +4,26 @@ import type { CharacterLook } from '../character';
 import type { GraphicsLevel } from '../../ui/graphics';
 import { bays, perimeter, rowAt, rows, seat } from './bowl';
 
-// Eight arm positions, eight outfits per end. Each rectangle has a transparent gutter.
+// Eight arm positions, sixteen outfits per end: the kit's shirt on most, everyday clothes on the rest, scarves, caps and flags.
+// Each rectangle has a transparent gutter.
+const COLUMNS = 32;
 function supporters(home: string, away: string) {
   const canvas = document.createElement('canvas');
-  canvas.width = 16 * 64;
+  canvas.width = COLUMNS * 64;
   canvas.height = 8 * 96;
   const g = canvas.getContext('2d')!;
-  for (let col = 0; col < 16; col++) for (let frame = 0; frame < 8; frame++) {
+  for (let col = 0; col < COLUMNS; col++) for (let frame = 0; frame < 8; frame++) {
     g.save();
     g.translate(col * 64 + 32, (7 - frame) * 96);
-    const shirt = col < 8 ? home : away;
-    const cloth = [shirt, shirt, '#e2e9ed', shirt, '#172437', '#323648', shirt, '#d5d2c6'][col % 8]!;
-    const skin = ['#a46944', '#dd9d70', '#75482e', '#ebb68c', '#c28259'][col % 5]!;
+    const half = COLUMNS / 2;
+    const shirt = col < half ? home : away;
+    const c = col % half;
+    const cloth = [shirt, shirt, '#e2e9ed', shirt, '#172437', '#323648', shirt, '#d5d2c6', shirt, '#7a2f2a', shirt, '#4d6f9a', shirt, '#1b1b1f', '#5d6b45', shirt][c]!;
+    const skin = ['#a46944', '#dd9d70', '#75482e', '#ebb68c', '#c28259', '#8a5638', '#f0c39e'][col % 7]!;
+    const hair = ['#221821', '#3b2a1e', '#0f0d10', '#6b4a2b', '#8c8174', '#221821'][col % 6]!;
+    const cap = c % 5 === 1;
+    const scarf = c % 4 === 2;
+    const flag = c % 6 === 0;
     const lift = frame / 7;
     g.lineCap = 'round';
     for (const side of [-1, 1]) {
@@ -51,11 +59,11 @@ function supporters(home: string, away: string) {
     g.beginPath();
     g.ellipse(0, 28, 7, 9, 0, 0, Math.PI * 2);
     g.fill();
-    g.fillStyle = col % 3 === 1 ? shirt : '#221821';
+    g.fillStyle = cap ? shirt : hair;
     g.beginPath();
     g.ellipse(0, 23, 7.6, 4 + col % 3, 0, 0, Math.PI * 2);
     g.fill();
-    if (col % 3 === 1) g.fillRect(-8, 23, 18, 2);
+    if (cap) g.fillRect(-8, 23, 18, 2);
     g.fillStyle = '#281e26';
     g.fillRect(-4, 27, 2, 2);
     g.fillRect(2, 27, 2, 2);
@@ -63,17 +71,109 @@ function supporters(home: string, away: string) {
     g.fillStyle = 'rgba(24,11,30,.23)';
     g.fillRect(-6, 25, 4, 8);
     g.fillRect(-6, 33, 12, 3);
-    if (frame >= 6 && col % 3 === 0) {
+    if (scarf) {
+      // a scarf round the neck, or held up over the head when he cheers
+      const y = frame >= 5 ? 65 - 58 * lift : 36;
       g.fillStyle = shirt;
-      g.fillRect(-25, 65 - 58 * lift, 50, 7);
+      g.fillRect(-25 + (frame >= 5 ? 0 : 13), y, frame >= 5 ? 50 : 24, frame >= 5 ? 7 : 5);
       g.fillStyle = '#eff7ff';
-      for (const u of [-20, -15, 13, 18]) g.fillRect(u, 65 - 58 * lift, 2, 7);
+      for (const u of frame >= 5 ? [-20, -15, 13, 18] : [-9, 7]) g.fillRect(u, y, 2, frame >= 5 ? 7 : 5);
+    }
+    if (flag && frame >= 3) {
+      // a small flag on a stick in the raised hand
+      const hx = 14 + 9 * lift, hy = 67 - 58 * lift;
+      g.strokeStyle = '#d9d4c8';
+      g.lineWidth = 1.5;
+      g.beginPath();
+      g.moveTo(hx, hy + 4);
+      g.lineTo(hx + 2, hy - 20);
+      g.stroke();
+      g.fillStyle = shirt;
+      g.fillRect(hx + 2, hy - 20, 16, 11);
+      g.fillStyle = '#f2f4f6';
+      g.fillRect(hx + 2, hy - 16, 16, 3);
     }
     g.restore();
   }
   const atlas = new THREE.CanvasTexture(canvas);
   atlas.colorSpace = THREE.SRGBColorSpace;
   return atlas;
+}
+
+/**
+ * The crowd at Minimum: two people a seat block on every row, flat cards of colour (a shirt, a head, the dark seat behind) on the
+ * terraces. Opaque and in one draw, so it costs about what the empty seats it covers did.
+ */
+function paintedBand(colours: THREE.Color[]): THREE.Mesh {
+  const positions: number[] = [], uvs: number[] = [], tones: number[] = [];
+  let seed = 4242;
+  const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+  const divisions = bays * 6;
+  for (let i = 0; i < divisions; i++) {
+    if (i % 6 === 0) continue;
+    for (let row = 0; row < rows; row++) {
+      if (row % 16 < 5 && i % 6 === 3) continue;
+      const { depth, y } = rowAt(row);
+      for (let k = 0; k < 2; k++) {
+        const a = perimeter * (i + (k + .12 + .1 * random()) / 2) / divisions, b = a + perimeter * .36 / divisions;
+        const h = .82 + .22 * random();
+        const p = seat(a, depth + .43, y), q = seat(b, depth + .43, y), lift = y + h;
+        const homeEnd = p.x + (random() - .5) * 13 < 0;
+        const pick = random();
+        const colour = pick < .62 ? (homeEnd ? 0 : 1) : 2 + Math.floor(random() * 4);
+        const tone = colour + Math.min(.99, (.23 + .48 * random()) * (1 - .023 * y) * 1.25);
+        const skin = Math.floor(random() * 4);
+        for (const [x, yy, z, u, v] of [[p.x, y, p.z, 0, 0], [q.x, y, q.z, 1, 0], [q.x, lift, q.z, 1, 1], [p.x, y, p.z, 0, 0], [q.x, lift, q.z, 1, 1], [p.x, lift, p.z, 0, 1]] as const) {
+          positions.push(x, yy, z);
+          uvs.push(u + 2 * skin, v);
+          tones.push(tone);
+        }
+      }
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setAttribute('tone', new THREE.Float32BufferAttribute(tones, 1));
+  const material = new THREE.ShaderMaterial({
+    uniforms: { colours: { value: colours } },
+    side: THREE.DoubleSide,
+    vertexShader: `
+      attribute float tone;
+      varying vec2 at;
+      varying float vTone;
+      void main(){
+        at=uv;
+        vTone=tone;
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+        if(cameraPosition.y<60. && position.z>37. && cameraPosition.z>36.) gl_Position=vec4(2.,2.,2.,1.);
+      }`,
+    fragmentShader: `
+      uniform vec3 colours[6];
+      varying vec2 at;
+      varying float vTone;
+      void main(){
+        int which=int(vTone);
+        float light=fract(vTone);
+        vec3 shirt=colours[0];
+        for(int i=1;i<6;i++) if(i==which) shirt=colours[i];
+        float u=fract(at.x*.5)*2.;
+        vec3 skin=vec3(.66,.42,.28)*(.55+.2*floor(at.x*.5));
+        vec3 seatBack=vec3(.035,.06,.1);
+        vec3 c=shirt*(.75+.25*at.y);
+        if(at.y>.68) c=abs(u-.5)<.2+.06*(at.y-.68)*-4.? skin:seatBack;
+        if(at.y>.92&&abs(u-.5)<.2) c=mix(skin,vec3(.06,.04,.05),.7);
+        gl_FragColor=vec4(c*light+vec3(.005,.01,.022),1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.name = 'Supporters (painted)';
+  mesh.visible = false;
+  // drawn before the terraces, so the seats it covers are not drawn as well
+  mesh.renderOrder = -1;
+  return mesh;
 }
 
 export class Crowd {
@@ -103,7 +203,7 @@ export class Crowd {
         if (u < 1 / 6 || (row % 16 < 5 && u > .5 && u < 2 / 3)) continue;
         const p = seat((bay + u) * perimeter / bays, depth + .43, y);
         const homeEnd = p.x + (random() - .5) * 13 < 0;
-        places.push(p.x, y + .17 * random(), p.z, (homeEnd ? 0 : 8) + random() * 7.99);
+        places.push(p.x, y + .17 * random(), p.z, (homeEnd ? 0 : COLUMNS / 2) + random() * (COLUMNS / 2 - .01));
       }
     }
     this.total = places.length / 4;
@@ -118,16 +218,17 @@ export class Crowd {
         varying float light;
         void main(){
           float seed=fract(place.w);
-          float reaction=place.w<8.?noise.x:noise.y;
+          float reaction=place.w<${COLUMNS / 2}.?noise.x:noise.y;
           float wave=sin(time*(4.5+seed*3.)+place.x*.32+place.z*.41+seed*15.);
           float cheer=smoothstep(seed*.6,.63+seed*.37,reaction);
           float phase=clamp(.09+.1*wave+cheer*(.82+.26*wave),0.,1.);
           float rise=.04*wave+cheer*(.38+.21*wave);
           vec4 v=viewMatrix*vec4(place.xyz,1.);
-          v.xy+=vec2(position.x*1.34+wave*.045,uv.y*(1.88+seed*.28)-.46+rise);
+          v.xy+=vec2(position.x*1.34*(.88+.24*fract(seed*13.7))+wave*.045,uv.y*(1.88+seed*.28)-.46+rise);
           gl_Position=projectionMatrix*v;
           if(cameraPosition.y<60. && place.z>37. && cameraPosition.z>36.) gl_Position=vec4(2.,2.,2.,1.);
-          atlas=(uv+vec2(floor(place.w),floor(phase*7.+.5)))/vec2(16.,8.);
+          vec2 face=vec2(fract(seed*7.31)<.5?uv.x:1.-uv.x,uv.y);
+          atlas=(face+vec2(floor(place.w),floor(phase*7.+.5)))/vec2(${COLUMNS}.,8.);
           light=(.23+.48*seed)*(1.-.023*place.y);
         }`,
       fragmentShader: `
@@ -146,11 +247,19 @@ export class Crowd {
     this.mesh.frustumCulled = false;
     this.mesh.name = 'Supporters';
     scene.add(this.mesh);
+    this.band = paintedBand(this.bandColours);
+    scene.add(this.band);
   }
+  /** The shirts of the two ends, then everyday clothes: the painted band's colours. */
+  private readonly bandColours = ['#267ed5', '#ed4242', '#dfe5ea', '#1a2638', '#34384a', '#cfcbbf'].map((c) => new THREE.Color(c));
+  private readonly band: THREE.Mesh;
 
   teams(looks: readonly CharacterLook[]) {
     this.uniforms.fans.value.dispose();
-    this.uniforms.fans.value = supporters(looks[1]?.kit.shirt ?? '#267ed5', looks[12]?.kit.shirt ?? looks[0]!.kit.shirt);
+    const home = looks[1]?.kit.shirt ?? '#267ed5', away = looks[12]?.kit.shirt ?? looks[0]!.kit.shirt;
+    this.uniforms.fans.value = supporters(home, away);
+    this.bandColours[0]!.set(home);
+    this.bandColours[1]!.set(away);
   }
 
   /** Call after every simulation step. The noise swells and dies away (it used to jump), so a goal in slow motion shows the stand getting up. */
@@ -174,6 +283,7 @@ export class Crowd {
     this.uniforms.noise.value.set(home, away);
     this.uniforms.time.value = time;
     this.mesh.visible = level !== 'Minimum';
+    this.band.visible = level === 'Minimum';
     this.geometry.instanceCount = Math.floor(this.total * (level === 'Low' ? .5 : level === 'Medium' ? .75 : 1));
   }
 }

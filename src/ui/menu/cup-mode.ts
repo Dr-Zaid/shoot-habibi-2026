@@ -35,6 +35,8 @@ export interface CupHost {
 /** Works the computer's ties out: in a worker when the page can make one, else a slice at a time between frames. One at a time, in order. */
 class SimRunner {
   private worker: Worker | null = null;
+  /** Matches the worker has finished on this page (a reload mid-cup may have nothing left for it to do yet). */
+  fromWorker = 0;
   private failed = false;
   private readonly queue: (SimJob & { key: string })[] = [];
   private busy: string | null = null;
@@ -88,7 +90,10 @@ class SimRunner {
       w.onmessage = (e: MessageEvent<{ key: string; result?: TieResult; error?: string }>) => {
         const key = this.busy;
         this.busy = null;
-        if (e.data.result && key === e.data.key) this.done(key, e.data.result);
+        if (e.data.result && key === e.data.key) {
+          this.fromWorker++;
+          this.done(key, e.data.result);
+        }
         else if (e.data.error) console.warn('a cup match could not be worked out:', e.data.error);
         this.next();
       };
@@ -348,7 +353,7 @@ export class Cup implements CupMode {
 
   /** The other matches are worked out in a worker (false: on the page, a slice at a time), for the tests. */
   get inWorker(): boolean {
-    return this.runner.usesWorker;
+    return this.runner.usesWorker || this.runner.fromWorker > 0;
   }
 
   /** The round the player has reached, for the tests. */

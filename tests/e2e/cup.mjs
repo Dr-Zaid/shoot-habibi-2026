@@ -237,6 +237,7 @@ try {
   let losses = 0;
   let trophies = 0;
   let reloaded = false;
+  let sawWorker = false;
   let matches = 0;
   let pens = 0;
   let extra = 0;
@@ -247,7 +248,7 @@ try {
     // until the first loss nobody touches the keys (the home side plays with one man standing, and loses); after it, the keyboard player plays
     const idle = losses === 0;
     const m = await playToEnd(page, idle);
-    matches++;
+    (sawWorker ||= await page.evaluate(() => window.__game.cup.inWorker)), matches++;
     if (m.pens) pens++;
     if (m.period > 0) extra++;
     await backToCup(page);
@@ -297,7 +298,7 @@ try {
   }
   check(`a loss and a trophy were both reached (${cups} cups, ${matches} matches, ${extra} into extra time, ${pens} on penalties)`, losses >= 1 && trophies >= 1);
   check('the page was reloaded in the middle of a cup', reloaded);
-  check('the other matches were worked out in a worker', await page.evaluate(() => window.__game.cup.inWorker));
+  check('the other matches were worked out in a worker (seen at some point of the run: after a reload late in a cup a new page may have nothing left for one)', sawWorker || (await page.evaluate(() => window.__game.cup.inWorker)));
   check('no errors on the page', errors.length === 0, errors.slice(0, 3).join(' | '));
 } catch (e) {
   check('the cup test ran to the end', false, e instanceof Error ? e.message : String(e));

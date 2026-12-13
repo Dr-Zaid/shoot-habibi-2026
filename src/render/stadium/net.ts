@@ -212,7 +212,8 @@ function ropeMesh(edges: readonly number[], knots: THREE.DataTexture): THREE.Mes
         vec4 p=position.x<.5?a:b;
         float px=.0045*projectionMatrix[1][1]*.5*size.y/p.w;
         float wide=max(px,2.2);
-        cover=min(1.,px/wide);
+        // right in front of the lens a rope is out of focus: a real one there is a faint thread, not a bar
+        cover=min(1.,px/wide)*mix(.12,1.,smoothstep(.8,7.,p.w));
         across=position.y;
         p.xy+=aside*position.y*wide/size*p.w;
         gl_Position=p;
@@ -221,7 +222,7 @@ function ropeMesh(edges: readonly number[], knots: THREE.DataTexture): THREE.Mes
       varying float cover, across;
       void main(){
         float edge=1.-smoothstep(.55,1.,abs(across));
-        gl_FragColor=vec4(vec3(.74,.79,.84)*(1.-.25*across*across),(.2+.75*cover)*(.35+.65*edge));
+        gl_FragColor=vec4(vec3(.7,.75,.8)*(1.-.25*across*across),(.06+.89*cover)*(.35+.65*edge));
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,

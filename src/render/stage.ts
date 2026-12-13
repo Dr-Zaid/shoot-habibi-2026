@@ -66,10 +66,24 @@ export interface DrawnMarker {
   y: number;
 }
 
-/** The closest the match camera gets (1 = the practice view, the one the wide match view starts from). */
-const MATCH_MIN_ZOOM = 1;
-/** The match camera follows the ball a little slower than practice's, so a long pass or a shot does not whip it round. */
-const MATCH_PAN_RATE = 3;
+/**
+ * The match camera's distance at the Normal setting, as a share of the practice view's (1): players about 50 px tall at 1280 x 720 and
+ * eight to twelve of them in the picture. Near and Far scale it (`cameraZoom`); Far is about what Normal used to be.
+ */
+const MATCH_BASE_ZOOM = 0.78;
+/** How stiffly the match camera follows (a critically damped spring, per second): settled in about a second, so a long pass or a shot does not whip it round. */
+const MATCH_PAN_SPRING = 4.6;
+/** How much of the ball's place across the pitch the match camera follows (the rest it leaves to the fitting). */
+const MATCH_ACROSS = 0.8;
+/** How far the match camera may widen, over its own distance, to keep the teammates a pass would go to in the picture. */
+const OPTIONS_WIDEN = 1.4;
+/** Look-ahead: metres ahead in the attacking direction of the side on the ball, plus this many seconds of the ball's travel, at most LEAD_MOST m. */
+const LEAD_AHEAD = 6;
+const LEAD_TRAVEL = 0.3;
+const LEAD_MOST = 9;
+/** How fast the look-ahead turns round when the ball changes sides (per second), and how fast the widening for pass options follows. */
+const LEAD_RATE = 1.1;
+const OPTIONS_RATE = 1.4;
 
 /** The rings at a player's feet; the body itself is drawn by PlayerBodies. */
 interface Figure {
@@ -134,6 +148,12 @@ export class Stage {
   private camX = 0;
   private camZ = 0;
   private zoom = 1;
+  /** The match camera's look-ahead (sim axes, m), the side it last saw on the ball, and its widening for pass options. */
+  private leadX = 0;
+  private leadY = 0;
+  private leadTeam = -1;
+  private optionsZoom = 0;
+  private readonly panV = new THREE.Vector2();
   private zoomMax = 3;
   private readonly tmp = new THREE.Vector3();
   /** Penalties and free kicks near goal: see `setPiece` at the end of this class. */
@@ -777,32 +797,31 @@ export class Stage {
     // Camera. Target: the ball and the centre of what must be shown, two to one towards the ball (practice: every active
     // player; a match: the players the humans control). It must always show the ball and those players: if something would
     // leave the safe frame (10 percent in from each edge) the camera pulls back, up to the whole pitch, and eases back in
-    // when everyone is close again. The inside-the-screen rule is hard, the easing is not.
+    // when everyone is close again. The inside-the-screen rule is hard, the easing is not. A match has its own camera (`matchCamera`).
     const act = owners.map((i) => world.players[i]).filter((p): p is NonNullable<typeof p> => p !== undefined && p.active);
-    let cx = b.x;
-    let cy = b.y;
-    if (act.length > 0) {
-      cx = (BALL_WEIGHT * b.x + act.reduce((a, p) => a + p.x, 0) / act.length) / (BALL_WEIGHT + 1);
-      cy = (BALL_WEIGHT * b.y + act.reduce((a, p) => a + p.y, 0) / act.length) / (BALL_WEIGHT + 1);
+    if (view) this.matchCamera(world, dt, act, owners, view);
+    else {
+      let cx = b.x;
+      let cy = b.y;
+      if (act.length > 0) {
+        cx = (BALL_WEIGHT * b.x + act.reduce((a, p) => a + p.x, 0) / act.length) / (BALL_WEIGHT + 1);
+        cy = (BALL_WEIGHT * b.y + act.reduce((a, p) => a + p.y, 0) / act.length) / (BALL_WEIGHT + 1);
+      }
+      const lim = SIM.pitch.length / 2 - 12;
+      const wantX = THREE.MathUtils.clamp(cx, -lim, lim);
+      const wantZ = -cy * 0.7;
+      const kPan = this.snap ? 1 : 1 - Math.exp(-dt * 4);
+      this.camX += (wantX - this.camX) * kPan;
+      this.camZ += (wantZ - this.camZ) * kPan;
+      const points = [new THREE.Vector3(b.x, b.z, -b.y), ...act.map((p) => new THREE.Vector3(p.x, 0.9, -p.y))];
+      const safe = this.zoomToFit(points, SAFE_MARGIN, this.camX, this.camZ, this.zoomMax, 1);
+      const hard = this.zoomToFit(points, HARD_MARGIN, this.camX, this.camZ, this.zoomMax);
+      // out fast (it must not lose anybody), in slowly
+      const rate = safe > this.zoom ? 10 : 1.5;
+      this.zoom += (safe - this.zoom) * (this.snap ? 1 : 1 - Math.exp(-dt * rate));
+      this.snap = false;
+      this.zoom = THREE.MathUtils.clamp(Math.max(this.zoom, hard), 1, this.zoomMax);
     }
-    const lim = SIM.pitch.length / 2 - 12;
-    const wantX = THREE.MathUtils.clamp(cx, -lim, lim);
-    const wantZ = -cy * 0.7;
-    const kPan = this.snap ? 1 : 1 - Math.exp(-dt * (this.matchView ? MATCH_PAN_RATE : 4));
-    this.camX += (wantX - this.camX) * kPan;
-    this.camZ += (wantZ - this.camZ) * kPan;
-
-    const points = [new THREE.Vector3(b.x, b.z, -b.y), ...act.map((p) => new THREE.Vector3(p.x, 0.9, -p.y))];
-    // the player's camera setting: nearer (under 1) or further (over 1) than the normal view, never so near that somebody is lost
-    const near = this.matchView ? Math.min(1, this.cameraZoom) : 1;
-    const floor = this.matchView ? Math.min(MATCH_MIN_ZOOM * this.cameraZoom, this.zoomMax) : 1;
-    const safe = Math.max(floor, this.zoomToFit(points, SAFE_MARGIN, this.camX, this.camZ, this.zoomMax, near));
-    const hard = this.zoomToFit(points, HARD_MARGIN, this.camX, this.camZ, this.zoomMax);
-    // out fast (it must not lose anybody), in slowly
-    const rate = safe > this.zoom ? 10 : 1.5;
-    this.zoom += (safe - this.zoom) * (this.snap ? 1 : 1 - Math.exp(-dt * rate));
-    this.snap = false;
-    this.zoom = THREE.MathUtils.clamp(Math.max(this.zoom, hard), floor, this.zoomMax);
     this.pose(this.camX, this.camZ, this.zoom);
     this.setPiece(world, dt, view);
     if (this.flyover) this.flyOver();
@@ -818,6 +837,94 @@ export class Stage {
   }
 
   // ------------------------------------------------------------------ penalties and free kicks near goal, and the ball in a keeper's hands
+
+  /**
+   * The match camera: our own broadcast angle (the practice view's tilt), nearer than the practice view. It frames the ball and the players the
+   * humans control, looks ahead in the attacking direction of the side on the ball, and widens only as much as it must: at once for the ball and
+   * the controlled players (the hard rule), slowly and only so far for the teammates a pass would go to now, and for a throw-in's taker and the
+   * pitch he throws into, or a corner's goalmouth. It comes back in slowly, and not at all for a change too small to see, so it never pumps.
+   */
+  private matchCamera(world: World, dt: number, act: readonly World['players'][number][], owners: readonly number[], view: StageView): void {
+    const b = world.ball;
+    const base = Math.min(MATCH_BASE_ZOOM * this.cameraZoom, this.zoomMax);
+    const ease = (rate: number) => (this.snap ? 1 : 1 - Math.exp(-dt * rate));
+    let cx = b.x;
+    let cy = b.y;
+    if (act.length > 0) {
+      cx = (BALL_WEIGHT * b.x + act.reduce((a, p) => a + p.x, 0) / act.length) / (BALL_WEIGHT + 1);
+      cy = (BALL_WEIGHT * b.y + act.reduce((a, p) => a + p.y, 0) / act.length) / (BALL_WEIGHT + 1);
+    }
+    // look ahead: towards the goal the side on the ball attacks (away from its keeper's goal), and where the ball is going
+    const owner = world.players[b.owner];
+    if (owner) this.leadTeam = owner.team;
+    const keeper = world.players.find((p) => p.team === this.leadTeam && p.keeper.side !== 0);
+    const attack = keeper ? -keeper.keeper.side : 0;
+    const clampM = THREE.MathUtils.clamp;
+    const wantLeadX = world.dead ? 0 : clampM(attack * LEAD_AHEAD * (owner ? 1 : 0.5) + b.vx * LEAD_TRAVEL, -LEAD_MOST, LEAD_MOST);
+    const wantLeadY = world.dead ? 0 : clampM(b.vy * LEAD_TRAVEL, -4, 4);
+    this.leadX += (wantLeadX - this.leadX) * ease(LEAD_RATE);
+    this.leadY += (wantLeadY - this.leadY) * ease(LEAD_RATE);
+    const lim = SIM.pitch.length / 2 - 12;
+    const wantX = clampM(cx + this.leadX, -lim, lim);
+    const wantZ = -(cy + this.leadY) * MATCH_ACROSS;
+    // a critically damped spring, not an ease: when what it follows jumps (a switch of player, a turnover) it speeds up and slows down
+    // smoothly instead of starting off at full speed
+    if (this.snap) {
+      this.camX = wantX;
+      this.camZ = wantZ;
+      this.panV.set(0, 0);
+    } else {
+      const w = MATCH_PAN_SPRING;
+      const h = Math.min(dt, 0.1);
+      for (const [k, want] of [[0, wantX], [1, wantZ]] as const) {
+        const x = k === 0 ? this.camX : this.camZ;
+        let v = k === 0 ? this.panV.x : this.panV.y;
+        // (exact for one step of a critically damped spring, whatever the frame time)
+        const e = Math.exp(-w * h);
+        const d = x - want;
+        const c = v + w * d;
+        const nx = want + (d + c * h) * e;
+        v = (c - w * (d + c * h)) * e;
+        if (k === 0) { this.camX = nx; this.panV.x = v; } else { this.camZ = nx; this.panV.y = v; }
+      }
+    }
+
+    const at = (x: number, y: number, z: number) => new THREE.Vector3(x, z, -y);
+    // (the controlled players head to foot, not only their middles)
+    const must = [at(b.x, b.y, b.z), ...act.flatMap((p) => [at(p.x, p.y, 0.1), at(p.x, p.y, p.height + 0.15)])];
+    const wanted = [...must];
+    // a throw-in: the taker (the one the ball is kept for, else the man nearest it) and the pitch he throws into; a corner: the goalmouth too
+    const W = SIM.pitch.width / 2;
+    const L = SIM.pitch.length / 2;
+    if (world.dead && Math.abs(b.y) > W - 1) {
+      let taker = world.players[world.restartLock?.taker ?? -1] ?? null;
+      if (!taker) for (const p of world.players) if (p.active && (!taker || Math.hypot(p.x - b.x, p.y - b.y) < Math.hypot(taker.x - b.x, taker.y - b.y))) taker = p;
+      if (taker && Math.hypot(taker.x - b.x, taker.y - b.y) < 30) wanted.push(at(taker.x, taker.y, 1.8), at(taker.x, taker.y, 0));
+      wanted.push(at(b.x, b.y - Math.sign(b.y) * 14, 0));
+      if (Math.abs(b.x) > L - 2) wanted.push(at(Math.sign(b.x) * (L - 11), 0, 0), at(Math.sign(b.x) * L, -SIM.goal.width / 2, 0), at(Math.sign(b.x) * L, SIM.goal.width / 2, 0));
+    }
+    // the teammates a pass from a human's player on the ball would go to now
+    const options: THREE.Vector3[] = [];
+    owners.forEach((c, h) => {
+      if (c < 0 || b.owner !== c) return;
+      const pt = view.passTargets?.[h];
+      for (const i of pt ? [pt.pass, pt.through] : []) {
+        const q = world.players[i];
+        if (q && q.active && Math.hypot(q.x - b.x, q.y - b.y) < 35) options.push(at(q.x, q.y, 0.9));
+      }
+    });
+    const safe = Math.max(base, this.zoomToFit(wanted, SAFE_MARGIN, this.camX, this.camZ, this.zoomMax, base));
+    const optionsWant = options.length ? Math.min(base * OPTIONS_WIDEN, this.zoomToFit([...wanted, ...options], 0.06, this.camX, this.camZ, this.zoomMax, base)) : base;
+    if (this.snap || this.optionsZoom === 0) this.optionsZoom = optionsWant;
+    this.optionsZoom += (optionsWant - this.optionsZoom) * ease(OPTIONS_RATE);
+    const want = Math.max(safe, this.optionsZoom);
+    const hard = this.zoomToFit(must, HARD_MARGIN, this.camX, this.camZ, this.zoomMax, base);
+    // out fast for the ball and the controlled players, gently for the rest; in slowly, and not for a change too small to see
+    if (want > this.zoom) this.zoom += (want - this.zoom) * ease(safe > this.zoom ? 8 : 2.5);
+    else if (want < this.zoom * 0.97) this.zoom += (want - this.zoom) * ease(1.2);
+    this.snap = false;
+    this.zoom = clampM(Math.max(this.zoom, hard), base, this.zoomMax);
+  }
 
   private matchFov(): number {
     return lensFov(35, this.camera.aspect);

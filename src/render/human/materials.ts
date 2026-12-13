@@ -115,8 +115,8 @@ const PAINT_SKIN = `
 /** Shirt, shorts, socks, boots and gloves: the colour of a point, with its trims, pattern, number and name. */
 const DRESS_VERTEX = `
   flat varying int vPart;
-  flat varying vec3 vMain, vTrimTone, vNumTone, vNumEdge;
-  flat varying float vLayer, vEdged;
+  flat varying vec3 vMain, vTrimTone, vNumTone, vNumEdge, vBackTone;
+  flat varying float vLayer, vEdged, vBacked;
   varying vec2 vSpot, vCell, vSmallCell;
   uniform mat3 backSpot, frontSpot;
   uniform float backHalf;
@@ -132,7 +132,10 @@ const DRESS_VERTEX = `
     if ( part == 7 ) { vMain = rowAt( who, ${ROW.boots} ).rgb; vTrimTone = vMain.g > 0.4 ? vec3( 0.03 ) : vec3( 0.75 ); }
     if ( part == 8 ) vTrimTone = rowAt( who, ${ROW.glove} ).rgb;
     if ( part == 4 && rowAt( who, ${ROW.glove} ).a > 0.5 ) vTrimTone = shirt.rgb;
-    vNumTone = rowAt( who, ${ROW.number} ).rgb;
+    vec4 numberRow = rowAt( who, ${ROW.number} );
+    vNumTone = numberRow.rgb;
+    vBacked = numberRow.a;
+    vBackTone = rowAt( who, ${ROW.backing} ).rgb;
     vNumEdge = rowAt( who, ${ROW.edge} ).rgb;
     vEdged = rowAt( who, ${ROW.boots} ).a;
     vSpot = spotAt;
@@ -148,15 +151,24 @@ const DRESS_VERTEX = `
 
 const DRESS = `
   flat varying int vPart;
-  flat varying vec3 vMain, vTrimTone, vNumTone, vNumEdge;
-  flat varying float vLayer, vEdged;
+  flat varying vec3 vMain, vTrimTone, vNumTone, vNumEdge, vBackTone;
+  flat varying float vLayer, vEdged, vBacked;
   varying vec2 vSpot, vCell, vSmallCell;
   uniform sampler2D kitZones, numbers;
   uniform mediump sampler2DArray patterns;
-  vec2 figure( vec2 cell, int who ) {
-    if ( abs( cell.x ) > 0.495 || abs( cell.y ) > 0.495 ) return vec2( 0.0 );
-    vec2 q = vec2( cell.x + 0.5, 0.5 - cell.y );
-    return texture( numbers, ( vec2( float( who % ${CELLS} ), float( who / ${CELLS} ) ) + q ) / ${num(CELLS)} ).rg;
+  // The slopes of the two number cells across the screen, taken before any branch: a picture read inside a branch has no
+  // reliable slopes, and a cell's border then picked the most blurred version of the picture (a faint frame round the number).
+  vec2 cellDx, cellDy, smallDx, smallDy;
+  void numberSlopes() { cellDx = dFdx( vCell ); cellDy = dFdy( vCell ); smallDx = dFdx( vSmallCell ); smallDy = dFdy( vSmallCell ); }
+  // 1 well inside the edge, fading to 0 at it over r
+  float inside( float x, float edge, float r ) { return 1.0 - smoothstep( edge - r, edge, x ); }
+  // figure, rim and patch at a point of a cell, up to \`top\`; near the cell's border it fades over as far as the blur reaches
+  vec3 figure( vec2 cell, vec2 dx, vec2 dy, float top, int who ) {
+    vec2 r = clamp( abs( dx ) + abs( dy ), 0.002, 0.12 );
+    float k = inside( abs( cell.x ), 0.495, r.x ) * inside( cell.y, top, r.y ) * inside( - cell.y, 0.495, r.y );
+    vec2 c = clamp( cell, -0.495, 0.495 );
+    vec2 at = ( vec2( float( who % ${CELLS} ), float( who / ${CELLS} ) ) + vec2( c.x + 0.5, 0.5 - c.y ) ) / ${num(CELLS)};
+    return textureGrad( numbers, at, vec2( dx.x, - dx.y ) / ${num(CELLS)}, vec2( dy.x, - dy.y ) / ${num(CELLS)} ).rgb * k;
   }
   float numberHere = 0.0, trimHere = 0.0;
   vec3 dress( vec2 uv, int who ) {
@@ -169,13 +181,17 @@ const DRESS = `
     trimHere = smoothstep( 0.5 - cut, 0.5 + cut, zone.r );
     base = mix( base, vTrimTone, trimHere );
     if ( vPart == 3 ) {
-      vec2 f = figure( vCell, who ) + ( vSmallCell.y < 0.235 ? figure( vSmallCell, who ) : vec2( 0.0 ) );
+      // the small number in front stops under the name, which the picture also holds
+      vec3 f = figure( vCell, cellDx, cellDy, 0.495, who ) + figure( vSmallCell, smallDx, smallDy, 0.31, who );
       // cut sharp close up; from afar it melts, and the thin rim and the name go first
       float px = fwidth( vCell.x + vSmallCell.x ) * ${CELL_PX}.0;
       float w = clamp( 0.1 + 0.07 * px, 0.15, 0.5 );
       float edge = smoothstep( 0.5 - w, 0.5 + w, f.g ) * vEdged * ( vCell.y < 5.0 ? 1.0 : smoothstep( 9.0, 4.0, px ) );
       numberHere = smoothstep( 0.5 - w, 0.5 + w, f.r );
+      // a busy pattern gives way to a plain patch of the shirt's own colour round the number
+      float plain = smoothstep( 0.5 - w, 0.5 + w, f.b ) * vBacked;
       if ( vCell.y > 0.32 && vCell.y < 5.0 ) { float far = smoothstep( 7.0, 4.0, px ); edge *= far; numberHere *= mix( 0.5, 1.0, far ); }
+      base = mix( base, vBackTone, plain );
       base = mix( base, vNumEdge, edge );
       base = mix( base, vNumTone, numberHere );
       numberHere = max( numberHere, edge );
@@ -457,6 +473,7 @@ export function kitMaterial(w: Wardrobe, who: number): THREE.MeshStandardMateria
     let f = `uniform float farLight, farPixels;
 uniform mat4 projectionMatrix;\nuniform int who;\nuniform sampler2D kitKnit;\nvarying float vOpen;\n${DRESS}${shader.fragmentShader}`;
     f = swap(f, '#include <map_fragment>', `
+      numberSlopes();
       vec2 kuv = vNormalMapUv;
       vec3 base = dress( kuv, who );
       vec4 formAt = texture2D( normalMap, kuv );
@@ -533,6 +550,7 @@ uniform mat4 projectionMatrix;
       float openAt = 1.0;
       ${shader.fragmentShader}`;
     f = swap(f, '#include <map_fragment>', `
+      numberSlopes();
       vec4 formAt = vec4( 0.5, 0.5, 1.0, 1.0 );
       bool cloth = vPart > 2;
       openAt = vOpen;
