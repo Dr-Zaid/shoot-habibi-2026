@@ -6,7 +6,7 @@
  * with the player's match settings, and `over` is told the score at full time, after which the result screen leads back to the Cup screen.
  */
 import { crest, marks, teamShirt, trophy } from '../art';
-import type { TieResult } from '../cup-model';
+import type { CupSave, TieResult } from '../cup-model';
 import { ct } from '../cup-texts';
 import { cx, esc } from '../html';
 import type { MatchNumbers } from '../stats';
@@ -22,6 +22,8 @@ export interface CupMode {
   /** A press. `seed`, when given, is the match's own seed (the cup's ties are reproducible). */
   press(id: string): { play: readonly [string, string]; seed?: number } | null;
   over(score: readonly [number, number], numbers: MatchNumbers): void;
+  /** The cup as saved (src/ui/menu/cup-mode.ts has it): the main menu shows a cup in progress. */
+  readonly state?: CupSave | null;
 }
 
 export function cup(v: View): string {

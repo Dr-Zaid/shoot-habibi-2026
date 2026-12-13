@@ -44,6 +44,8 @@ const BEAT_SKIP_MS = 12;
 /** A moving stick sends at once, but not more often than this: some phones report a thumb 240 times a second. */
 const STICK_GAP_MS = 7;
 const TILT_PICTURE_MS = 3000;
+/** The second meaning of Help, under its word. */
+const HELP_HINT = 'hold: keeper comes out';
 
 const $ = <T extends HTMLElement>(id: string): T => {
   const el = document.getElementById(id);
@@ -483,6 +485,8 @@ function draw(): void {
       drawn.words[n] = word;
       p.word.textContent = word;
       p.icon.innerHTML = ICONS[word] ?? '';
+      // Help held for half a second also brings the keeper off his line (CONTROL.keeperOutHold): the button says so
+      p.el.dataset.hint = word === 'Help' ? HELP_HINT : '';
     }
     p.el.classList.toggle('defence', !menu && labels.modeOf(n) === 'defence');
     p.el.classList.toggle('slide', word === 'Slide');

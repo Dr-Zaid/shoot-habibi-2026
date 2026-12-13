@@ -68,6 +68,8 @@ export interface Facts {
   cup: readonly (readonly string[])[];
   /** The match just played was one of the cup's: its result leads back to the cup. */
   cupMatch: boolean;
+  /** A cup is in progress (saved, not over): the round you play next (0 quarter-final, 1 semi-final, 2 final), else null. */
+  cupWaiting?: number | null;
 }
 
 export interface Item {
@@ -223,6 +225,8 @@ export function rowsOf(s: MenuState, f: Facts): Row[] {
 function firstFocus(s: MenuState, f: Facts): string {
   if (s.screen === 'setup') return 'kickOff';
   if (s.screen === 'lineup') return `side${s.side}`;
+  // a cup is waiting for you (a reload in the middle of one): the Cup poster is where you are going
+  if (s.screen === 'main' && f.cupWaiting !== undefined && f.cupWaiting !== null) return 'cup';
   return rowsOf(s, f)[0]?.[0]?.id ?? '';
 }
 

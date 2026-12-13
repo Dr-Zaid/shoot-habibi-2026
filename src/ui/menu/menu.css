@@ -411,3 +411,8 @@ html.tvout #scene { z-index: 26; transform-origin: 0 0; transition: transform 46
 .learn span { text-align: center; text-wrap: balance; }
 .controls.two .dual td:first-child { width: 11rem; }
 .sheet .slash { margin: -2.2rem 0 2.8rem; font-size: 1.6rem; opacity: .85; }
+/* Help's second meaning, and the reminder at a penalty, a free kick or a goal */
+.dual small { display: block; font: 600 1.35rem/1.2 var(--body); color: var(--milk); opacity: .85; margin-top: .2rem; }
+#coach small { font: 600 1.25rem/1 var(--body); opacity: .8; margin-inline-start: .3rem; }
+#coach.on.moment { grid-template-columns: auto; }
+.poster .inCup { display: inline-block; margin-bottom: .7rem; padding: .4rem .8rem .3rem; border-radius: .4rem; background: var(--saffron); color: var(--kohl); font: 700 1.5rem/1.15 var(--body); white-space: normal; box-shadow: 0 0 0 .2rem var(--kohl); }

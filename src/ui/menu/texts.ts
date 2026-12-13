@@ -38,6 +38,7 @@ const en = {
     exhibitionLine: 'Choose both teams. Play the computer, or a friend with a second phone.',
     cup: 'Cup',
     cupLine: 'Eight teams, three matches, one trophy.',
+    cupOn: (round: string) => `Cup in progress: ${round}`,
     practice: 'Practice',
     practiceLine: 'An empty pitch, a ball and no pressure.',
     versus: (a: string, b: string) => `${a} v ${b}`,
@@ -138,11 +139,12 @@ const en = {
     recentre: 'Re-centre',
     recentreSay: 'Hold it the way you play: that is "no tilt"',
     dual: 'The four buttons change meaning when the ball changes hands.',
+    helpHold: 'Hold: your keeper comes out',
     pass: 'Pass', shoot: 'Shoot', through: 'Through', long: 'Long',
     press: 'Press', tackle: 'Tackle', switch: 'Switch', help: 'Help',
     say: {
       pass: 'To the teammate you point at', shoot: 'Hold for power, let go to strike', through: 'Into space ahead of a runner', long: 'High and far',
-      press: 'Hold to chase the ball', tackle: 'Slide in and win it', switch: 'Take the player nearest the ball', help: 'A teammate closes in too',
+      press: 'Hold to chase the ball', tackle: 'Slide in and win it', switch: 'Take the player nearest the ball', help: 'A teammate closes in too. Hold it half a second and your keeper comes off his line',
     },
     move: 'Run',
     moveSay: 'Push a little to walk with the ball close',
@@ -166,7 +168,7 @@ const en = {
     tackleMiss: { head: 'Closer!', phone: 'Run right up to him, then tap Tackle.', keyboard: 'Run right up to him with D, then tap K.' },
     good: ['Yes, habibi!', 'Nice ball!', 'What a strike!', 'It’s yours!'],
     doneHead: 'You know how to play',
-    doneBody: 'The four buttons change when you lose the ball. A small reminder stays on screen in your matches.',
+    doneBody: 'The four buttons change when you lose the ball. Hold Help and your keeper comes off his line to meet the attacker. A small reminder stays on screen in your matches.',
     play: 'Play a match',
     practice: 'Keep practising',
     menu: 'Menu',
@@ -237,6 +239,27 @@ const en = {
     second: 'Second half',
     extraGo: 'Extra time',
     auto: 'Starts by itself after 20 seconds with nobody pressing anything.',
+  },
+  /**
+   * The corner reminder and the phone's note at the moments that are not open play: a penalty or a free kick near goal (the taker, the keeper),
+   * and a goal's celebration and replay. The same words as the hint under the aim mark (src/render/aim-mark.ts).
+   */
+  coach: {
+    aim: 'Aim',
+    aimStick: 'Stick: aim',
+    aimTilt: 'Tilt: aim',
+    shoot: 'Hold Shoot, let go to shoot',
+    curl: 'Twist: curl',
+    dive: 'Dive as he strikes',
+    diveTilt: 'Tilt left or right to dive',
+    diveStick: 'Stick left or right to dive',
+    skip: 'Any button skips',
+    skipPhone: 'Any button skips',
+    takerTilt: 'Tilt to aim, hold Shoot, twist to curl',
+    takerStick: 'Stick to aim, hold Shoot, let go',
+    keeperTilt: 'Tilt left or right to dive as he strikes',
+    keeperStick: 'Stick left or right to dive as he strikes',
+    helpHold: 'hold: keeper out',
   },
   /** What a phone is told while it waits for something. */
   phone: {

@@ -273,3 +273,5 @@ body[data-screen='connect'] #note, body.menu #note { display: none; }
 #lostCard p { max-width: 30em; text-wrap: balance; }
 .seg button[disabled] { opacity: .45; }
 #tiltWhy { font: 500 12px/1.2 'Rubik', sans-serif; opacity: .8; }
+/* Help's second meaning, under its word (the keeper comes off his line while it is held) */
+.btn[data-hint]:not([data-hint=''])::after { content: attr(data-hint); display: block; margin-top: 2px; font: 600 clamp(10px, 3vh, 13px)/1.1 'Rubik', sans-serif; text-align: center; opacity: .85; }

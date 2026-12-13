@@ -77,8 +77,12 @@ async function toCup(page) {
   await page.waitForFunction(() => !!window.__game?.cup, null, { timeout: 20000 });
   await page.keyboard.press('Enter');
   await waitScreen(page, 'main');
-  await page.keyboard.press('ArrowRight');
-  await page.keyboard.press('ArrowRight');
+  // with a cup waiting (a reload in the middle of one) the focus starts on the Cup poster; otherwise on Quick match, two to its left
+  const waiting = await page.evaluate(() => !!document.querySelector('#menu .poster.cup .inCup'));
+  if (!waiting) {
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+  }
   if ((await focus(page)) !== 'cup') throw new Error(`the main menu's focus is ${await focus(page)}, not the Cup poster`);
   await page.keyboard.press('Enter');
   await waitScreen(page, 'cup');
@@ -223,8 +227,8 @@ try {
   await clickItem(page, 'quit');
   await clickItem(page, 'quit');
   await waitScreen(page, 'main');
-  await page.keyboard.press('ArrowRight');
-  await page.keyboard.press('ArrowRight');
+  const poster = await page.evaluate(() => document.querySelector('#menu .poster.cup .inCup')?.textContent ?? '');
+  check('back in the main menu the Cup poster says the cup is in progress, and has the focus', /Cup in progress: quarter-final/.test(poster) && (await focus(page)) === 'cup', `${poster} / focus ${await focus(page)}`);
   await page.keyboard.press('Enter');
   await waitScreen(page, 'cup');
   const left = await cupState(page);

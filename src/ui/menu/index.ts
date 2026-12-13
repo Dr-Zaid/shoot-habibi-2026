@@ -28,6 +28,9 @@ import { MatchStats, type MatchNumbers } from './stats';
 import { allTeams, awayKitFor, wearing, type MenuTeam } from './teams';
 import { t } from './texts';
 import { ct } from './cup-texts';
+import { coachHtml, type CoachMoment } from './coach';
+export type { CoachMoment } from './coach';
+import { cupWaiting } from './waiting-cup';
 import type { PhoneFact, View } from './view';
 
 export type { CupMode } from './screens/cup';
@@ -83,6 +86,8 @@ export interface GamePort {
   /** The match or practice being played; `playing` is null while only the backdrop runs. */
   now(): { playing: 'match' | 'practice' | null; match: Match | null; teams: readonly [Team, Team]; paused: boolean; canSubstitute: boolean };
   fps(): number;
+  /** The moment the corner reminder should speak of instead of the attack or defence words (null in open play). */
+  coach?(): CoachMoment | null;
   stage(): StageHooks | null;
   subs: PauseMenu;
 }
@@ -412,6 +417,7 @@ export class Front {
       canRecolour: stage?.setMarkerColours !== undefined,
       cup: this.cup?.rows() ?? [],
       cupMatch: this.cupPlaying,
+      cupWaiting: cupWaiting(this.cup?.state ?? null),
     };
   }
 
@@ -560,17 +566,15 @@ export class Front {
     const now = this.port.now();
     const on = this.state.screen === 'none' && now.playing === 'match' && this.options.hints && now.match !== null && !now.match.finished && now.match.control?.seats.length === 1;
     const phone = this.port.phones()[0].ready;
-    const mode = on ? (now.match!.control!.modeOf(0) ?? 'attack') : '';
-    const k = `${on}${mode}${phone}`;
+    const moment = on ? (this.port.coach?.() ?? null) : null;
+    const mode = on ? (moment ? moment.kind : (now.match!.control!.modeOf(0) ?? 'attack')) : '';
+    const k = `${on}${mode}${phone}${moment?.tilt ?? ''}`;
     if (k === this.coachKey) return;
     this.coachKey = k;
     this.coach.classList.toggle('on', on);
     if (!on) return;
-    const c = t.controls;
-    const words = mode === 'attack' ? [c.through, c.long, c.pass, c.shoot] : [c.switch, c.help, c.press, c.tackle];
-    const keys = ['U', 'I', 'J', 'K'];
-    this.coach.className = `on ${mode}`;
-    this.coach.innerHTML = `${words.map((w, i) => `<span>${phone ? '' : keycap(keys[i]!)}${w}</span>`).join('')}<span class="run">${phone ? '' : keycap('Shift')}${c.sprint}${phone ? `: ${c.sprintPhone.toLowerCase()}` : ''}</span>`;
+    this.coach.className = `on ${moment ? 'attack moment' : mode}`;
+    this.coach.innerHTML = coachHtml(moment, mode === 'attack' ? 'attack' : 'defence', phone);
   }
 
   /** The coffee shop's television (main menu): the live canvas, shrunk into the glass of the frame. Only CSS: the game draws as ever. */

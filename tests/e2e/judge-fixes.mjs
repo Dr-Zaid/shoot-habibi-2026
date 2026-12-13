@@ -111,6 +111,56 @@ try {
   const steps = (host) => g(host, () => window.__game.summary()?.steps ?? 0);
   const notice = (host) => g(host, () => { const e = document.getElementById('notice'); return e.classList.contains('on') ? e.textContent : ''; });
 
+  // ================================================================ the second judge: the reminder at a penalty; a cup waiting after a reload
+  {
+    const ctx = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1280, height: 720 } });
+    await remember(ctx, { learned: true, lastInput: 'keyboard', half: 3, difficulty: 'normal' });
+    const host = await openHost('?kickoff=0&half=3&difficulty=normal&gfx=low&seed=3', ctx);
+    const coach = () => g(host, () => { const e = document.getElementById('coach'); return e.classList.contains('on') ? e.textContent : ''; });
+    // a penalty for the home team (the keyboard's): the reminder says aim and shoot, not the defending words
+    const stage = (team) => host.evaluate((tm) => {
+      const g = window.__game;
+      g.restart(3);
+      g.advance(260, { feed: true });
+      g.match.awardPenalty(tm);
+      g.manual = false;
+      g.kickOff();
+    }, team);
+    await stage(0);
+    await waitFor(async () => /Aim/.test(await coach()), 8000, 'the taker\'s reminder').catch(() => {});
+    const taker = await coach();
+    check('2nd judge 1: at his penalty the corner reminder says aim and shoot, not Switch, Help, Press, Tackle', /Aim/.test(taker) && /Hold Shoot/.test(taker) && !/Switch|Help|Press|Tackle/.test(taker), taker);
+    await shot(host, 'j2-1-penalty-taker');
+    await stage(1);
+    await waitFor(async () => /[Dd]ive/.test(await coach()), 8000, 'the keeper\'s reminder').catch(() => {});
+    const keeper = await coach();
+    check('2nd judge 1: as the keeper facing one it says dive', /Dive as he strikes/.test(keeper) && !/Switch|Press|Tackle/.test(keeper), keeper);
+    await shot(host, 'j2-1-penalty-keeper');
+    await host.evaluate(() => { window.__game.manual = true; });
+    // a cup in progress, then a reload: the main menu shows it and the focus is on it
+    await host.evaluate(async () => {
+      const mod = await import('/src/ui/menu/cup-model.ts');
+      const ids = (await import('/src/ui/menu/teams.ts')).allTeams().map((x) => x.id);
+      let c = mod.newCup(ids, ids[0], 7);
+      c = mod.withYourResult(c, [2, 0], null, false, true, []);
+      new mod.CupStore(localStorage, ids).save(c);
+    });
+    await host.goto(`${BASE}/?menu=1&gfx=low`);
+    await waitScreen(host, 'title', 30000);
+    await host.keyboard.press('Enter');
+    await waitScreen(host, 'main');
+    await sleep(500);
+    const poster = await g(host, () => document.querySelector('#menu .poster.cup')?.textContent ?? '');
+    const focus = await g(host, () => window.__game.front.state.focus);
+    check('2nd judge 3: after a reload mid-cup the Cup poster says "Cup in progress: semi-final"', /Cup in progress: semi-final/.test(poster), poster);
+    check('2nd judge 3: and the focus is on it', focus === 'cup', focus);
+    await shot(host, 'j2-3-main-cup-waiting');
+    await host.keyboard.press('Enter');
+    await waitScreen(host, 'cup');
+    check('2nd judge 3: Enter goes straight to the cup', true);
+    await ctx.close();
+  }
+
   // ================================================================ 1b and 4: an unready Player 2 at Let's play; the kick-off waits
   {
     const ctx = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1280, height: 720 } });
@@ -155,6 +205,11 @@ try {
     const ball2 = await g(host, () => { const b = window.__game.match.world.ball; return Math.hypot(b.x, b.y); });
     check('4: after the wait the computer takes it: the match runs and the ball leaves the centre spot', ball > 0.3 || ball2 > 2, `ball ${ball.toFixed(2)} then ${ball2.toFixed(2)} m from the spot`);
     check('4: the prompts go away', !(await g(host, () => document.getElementById('kickPrompt').classList.contains('on'))) && (await one.state()).note === '');
+    // the second judge, 2: the phone's Help button says that holding it brings the keeper out
+    await waitFor(async () => (await one.state()).words.includes('Help'), 30000, 'the defending buttons').catch(() => {});
+    const hint = await one.page.evaluate(() => document.getElementById('bLong').dataset.hint ?? '');
+    check('2nd judge 2: the phone\'s Help button says "hold: keeper comes out"', /keeper comes out/.test(hint), hint || (await one.state()).words.join());
+    await shot(one.page, 'j2-2-phone-help');
     // Player 2 taps Ready now: he plays from the next match
     await two.ready();
     await sleep(500);

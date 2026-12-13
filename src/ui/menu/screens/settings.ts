@@ -51,7 +51,7 @@ export function controls(v: View): string {
     ['J', c.pass, c.press],
     ['K', c.shoot, `${c.tackleTap}<br>${c.slideHold}`],
     ['U', c.through, c.switch],
-    ['I', c.long, c.help],
+    ['I', c.long, `${c.help}<br><small>${c.helpHold}</small>`],
   ];
   const table = (first: (row: readonly [string, string, string]) => string): string =>
     `<table class="dual"><thead><tr><th></th><th>${c.attacking}</th><th>${c.defending}</th></tr></thead><tbody>${dual

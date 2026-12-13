@@ -13,7 +13,7 @@ import { PeerHostTransport } from '../net/transport';
 import { PLAYER_LOOKS, matchLooks, resolveKits } from '../render/kits';
 import { GoalShow } from '../render/replay';
 import { Stage } from '../render/stage';
-import { AimReader } from '../render/aim';
+import { AimReader, type SetPieceView } from '../render/aim';
 import { DIFFICULTIES, type Difficulty } from '../sim/ai';
 import { SIM } from '../sim/config';
 import { inputFromPad } from '../sim/input';
@@ -22,7 +22,8 @@ import { ModeTracker, type Holder } from '../sim/mode';
 import type { SimInput } from '../sim/world';
 import { NO_INPUT, World } from '../sim/world';
 import { Graphics } from '../ui/graphics';
-import { Front, type MatchChoice, type StageHooks } from '../ui/menu';
+import { Front, type CoachMoment, type MatchChoice, type StageHooks } from '../ui/menu';
+import { coachMoment, momentNote } from '../ui/menu/coach';
 import type { PhoneFact } from '../ui/menu/view';
 import type { Lesson } from '../ui/menu/lesson';
 import { Pairing } from '../ui/menu/pairing';
@@ -189,13 +190,27 @@ const padFeed = new PadFeed(room);
 let phonesMenu = false;
 
 /** What phone `h` shows about its player (see src/host/padfeed.ts). `menu` true turns the phone into arrows, OK and Back. */
+/**
+ * What human `h`'s buttons do at this moment, when it is not the usual play (finding 1 of the second judge): he takes a penalty or a free kick
+ * near goal, he is the keeper facing one, or a goal is being celebrated and replayed. The corner reminder, the phone's labels and its note all
+ * read this one answer, so they agree. Null in open play.
+ */
+function momentOf(h: number): CoachMoment | null {
+  const m = match;
+  if (mode !== 'match' || !m || backdrop || !started || m.finished || !seated(h)) return null;
+  return coachMoment({ goalShow: !!goalShow?.active, setPiece: lastSetPiece }, h, room.isReady(h) && room.getAim(h) !== null);
+}
+/** The penalty or free kick near goal as drawn on the last frame (src/render/aim.ts), for `momentOf`. */
+let lastSetPiece: SetPieceView | null = null;
+
 function padFacts(h: number): PadFacts {
   const menu = phonesMenu || (!!pauseMenu?.isOpen && pauseHuman === h);
   const m = match;
   if (mode !== 'match' || !m || backdrop) return backdrop ? { menu, note: '' } : { stamina: world.players[h]?.stamina, menu, note: '' };
   // what this phone waits for: its kick-off, or the next match (it was not on its play screen when this one started)
+  const moment = momentOf(h);
   const note =
-    started && kick.waiting?.human === h ? t.phone.kick : started && !m.finished && !seated(h) ? (cupMatch ? t.phone.watch : t.phone.leftOut) : '';
+    started && kick.waiting?.human === h ? t.phone.kick : moment ? momentNote(moment) : started && !m.finished && !seated(h) ? (cupMatch ? t.phone.watch : t.phone.leftOut) : '';
   const team = (m.control?.seats[h]?.team ?? h) as 0 | 1;
   const i = m.controlled(h);
   const cards = m.refEvents.filter((e) => e.foulingTeam === team && e.card !== 'none');
@@ -377,6 +392,7 @@ function rebuildMatch(seedOverride?: number): void {
   holdUntil = 0;
   kick.clear();
   breakCard.close();
+  lastSetPiece = null;
   hud.prompt('');
   if (holds.stopped) {
     holds.clear();
@@ -419,6 +435,7 @@ function drawBodies(of: 'match' | 'practice' | 'lesson'): void {
 function leave(next: Mode): void {
   goalShow?.cancel();
   holds.clear();
+  lastSetPiece = null;
   reasonsBefore = false;
   kick.clear();
   breakCard.close();
@@ -762,10 +779,11 @@ function drawFrame(frameDt: number): void {
       if (!goalShow.holding) hud.update(match, performance.now(), teams);
       return;
     }
+    lastSetPiece = aimReader.read(match);
     stage?.draw(world, frameDt, {
       controlled: (match.control?.snapshot() ?? []) as readonly number[],
       passTargets: Array.from({ length: seats }, (_, h) => match!.passPreview(h)),
-      setPiece: aimReader.read(match),
+      setPiece: lastSetPiece,
       keys: !room.isReady(0),
     });
     if (!backdrop) hud.update(match, performance.now(), teams);
@@ -848,7 +866,8 @@ function frame(nowMs: number): void {
       // the settled meaning of the buttons (hysteresis, see src/sim/mode.ts), never the raw owner: that flickers in a close duel
       for (let h = 0; h < 2; h++) {
         if (!room.isConnected(h)) continue;
-        room.setPossession(h, match.control?.modeOf(h) ?? 'attack');
+        // the taker of a penalty or a free kick shoots: his buttons say so, whatever the ball's owner says (finding 1)
+        room.setPossession(h, momentOf(h)?.kind === 'taker' ? 'attack' : (match.control?.modeOf(h) ?? 'attack'));
       }
     }
   } else {
@@ -965,6 +984,7 @@ function boot(): void {
       },
       now: () => ({ playing: backdrop || front?.lesson ? null : mode, match, teams, paused, canSubstitute: started && !!match && !match.finished }),
       fps: () => fps,
+      coach: () => momentOf(0),
       stage: () => stage as StageHooks | null,
       subs: pauseMenu,
     },
