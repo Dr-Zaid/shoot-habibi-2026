@@ -12,7 +12,7 @@
     "test:e2e": "node tests/e2e/pairing.mjs",
     "test:e2e:match": "node tests/e2e/match-keyboard.mjs",
     "verify:fast": "tsc --noEmit && vitest run --exclude tests/motion/budget.test.ts && vitest run tests/motion/budget.test.ts",
-    "verify": "tsc --noEmit && vitest run --exclude tests/motion/budget.test.ts && vitest run tests/motion/budget.test.ts && vite build && node tools/check-budgets.mjs && node tests/e2e/pairing.mjs && node tests/e2e/match-keyboard.mjs",
+    "verify": "tsc --noEmit && vitest run --exclude tests/motion/budget.test.ts && vitest run tests/motion/budget.test.ts && vite build && node tools/check-budgets.mjs && node tests/e2e/pairing.mjs && node tests/e2e/match-keyboard.mjs && node tests/e2e/menus.mjs && node tests/e2e/cup.mjs && node tests/e2e/judge-fixes.mjs",
     "check:budgets": "node tools/check-budgets.mjs",
     "balance": "node tools/balance.mjs"
   },

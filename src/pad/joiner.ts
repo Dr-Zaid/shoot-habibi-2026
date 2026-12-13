@@ -14,8 +14,11 @@ export type JoinState =
   | { s: 'looking'; slow: boolean }
   | { s: 'failed'; why: Trouble }
   | { s: 'live' }
-  /** The link dropped and is being looked for. `long` once it is taking a while. */
-  | { s: 'lost'; long: boolean };
+  /**
+   * The link dropped and is being looked for. `long` once it is taking a while. `gone` once the computer's room has not been there for
+   * `JOIN.goneMs`: the computer page was reloaded or closed and started a new game with a new code, so waiting here will not bring it back.
+   */
+  | { s: 'lost'; long: boolean; gone?: boolean };
 
 export const JOIN = {
   slowMs: 5000,
@@ -29,6 +32,11 @@ export const JOIN = {
   longMs: 6000,
   /** The computer speaks to the phone once a second. Nothing for this long, with the page in view, means the link is dead. */
   deafMs: 5000,
+  /**
+   * Lost this long, with the room answering "not found" meanwhile: the computer started a new game. A reloaded computer page asks for its old
+   * code back for about 8 s after it has loaded (src/net/transport.ts), so this is well past that.
+   */
+  goneMs: 18000,
 } as const;
 
 export function troubleOf(message: string): Trouble {
@@ -55,8 +63,9 @@ export class Joiner {
     private readonly now: () => number,
   ) {}
 
-  /** The first time, or "Try again". */
+  /** The first time, "Try again", or a new code typed after the computer started a new game. */
   join(room: string): void {
+    if (room !== this.room) this.roomMissing = false;
     this.room = room;
     if (this.state.s === 'lost') {
       this.tries = 0;
@@ -80,6 +89,7 @@ export class Joiner {
 
   /** Every second or so while the page is in view, and when the page comes back into view. */
   check(): void {
+    if (this.state.s === 'lost') this.noteGone();
     if (this.state.s !== 'live') return;
     if (!this.link?.open || this.now() - this.heardAt > JOIN.deafMs) this.dropped();
   }
@@ -108,6 +118,7 @@ export class Joiner {
         this.cancel();
         this.link = l;
         this.tries = 0;
+        this.roomMissing = false;
         this.heardAt = this.now();
         l.onMessage = (m) => {
           this.heardAt = this.now();
@@ -122,11 +133,20 @@ export class Joiner {
     );
   }
 
+  /** The words of the last attempt that failed (for the debug state). */
+  lastError = '';
+
   private failed(message: string): void {
+    this.lastError = message;
     this.cancel();
     if (this.state.s !== 'lost') {
       this.set({ s: 'failed', why: troubleOf(message) });
       return;
+    }
+    // the computer's room is not there: once that has lasted, say so (the phone keeps trying, in case it comes back with the same code)
+    if (troubleOf(message) === 'room') {
+      this.roomMissing = true;
+      this.noteGone();
     }
     const wait = JOIN.retryMs[Math.min(this.tries++, JOIN.retryMs.length - 1)] ?? 2000;
     this.later(wait, () => this.go());
@@ -140,13 +160,25 @@ export class Joiner {
       l.close();
     }
     this.tries = 0;
+    this.roomMissing = false;
     this.lostAt = this.now();
     this.set({ s: 'lost', long: false });
     this.go();
     setTimeout(() => this.noteLong(), JOIN.longMs);
+    // looked at again then, even while an attempt still waits for an answer that will not come
+    setTimeout(() => this.noteGone(), JOIN.goneMs + 20);
+  }
+
+  /** Lost for `JOIN.goneMs`, and the room has answered "not found" in that time: the computer started a new game. Said once. */
+  private noteGone(): void {
+    const st = this.state;
+    if (st.s !== 'lost' || st.gone || !this.roomMissing) return;
+    if (this.now() - this.lostAt >= JOIN.goneMs) this.set({ s: 'lost', long: true, gone: true });
   }
 
   private lostAt = 0;
+  /** The room has answered "not found" since the link was lost. */
+  private roomMissing = false;
   private noteLong(): void {
     if (this.state.s === 'lost' && !this.state.long && this.now() - this.lostAt >= JOIN.longMs - 50) this.set({ s: 'lost', long: true });
   }

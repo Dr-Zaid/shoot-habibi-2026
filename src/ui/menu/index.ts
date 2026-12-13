@@ -20,7 +20,7 @@ import type { PairingStatus } from './pairing';
 import { Pictures } from './pictures';
 import { cup as cupScreen, type CupMode } from './screens/cup';
 import { main as mainScreen } from './screens/main';
-import { lesson, lessonDone, pause, result } from './screens/match';
+import { halftime, lesson, lessonDone, pause, result } from './screens/match';
 import { controls, credits, settings } from './screens/settings';
 import { connect, ready, title, welcome } from './screens/start';
 import { lineup, setup, teams as teamScreen } from './screens/teams';
@@ -70,7 +70,10 @@ export interface GamePort {
   startBackdrop(home: Team, away: Team): void;
   /** The start card of an address with parameters was accepted. */
   start(): void;
-  resume(): void;
+  /** Resume, asked by phone 0 or 1 or by the computer's own keyboard and mouse (src/host/holds.ts decides whether that person may). */
+  resume(by: 0 | 1 | 'computer'): void;
+  /** The half-time card's Continue. */
+  continueMatch(): void;
   substitutions(human: 0 | 1): void;
   retryRoom(): void;
   phones(): [PhoneFact, PhoneFact];
@@ -94,7 +97,7 @@ export interface SoundControl {
 }
 
 const SCREENS: Partial<Record<Screen, (v: View) => string>> = {
-  ready, title, connect, welcome, main: mainScreen, cup: cupScreen, teams: teamScreen, setup, lineup, settings, controls, credits, lesson, lessonDone, pause, result,
+  ready, title, connect, welcome, main: mainScreen, cup: cupScreen, teams: teamScreen, setup, lineup, settings, controls, credits, lesson, lessonDone, pause, halftime, result,
 };
 
 const KEYS: Record<string, PauseKey> = {
@@ -140,6 +143,12 @@ export class Front {
   /** Buttons held down when a menu closed: they mean nothing to the game until they are let go. */
   private readonly held = [0, 0];
   private told: boolean | null = null;
+  /** When somebody last pressed, clicked or pushed something in a menu (ms): the half-time card's 20 seconds start again from it. */
+  inputAt = 0;
+  /** Who made the press being handled: a phone, or the computer's own keyboard and mouse. */
+  private source: 0 | 1 | 'computer' = 'computer';
+  /** The break card shown: half time or the one before extra time. */
+  private breakKind: 'half' | 'extra' = 'half';
   private closing = 0;
   private shown: Screen = 'none';
   private painted = false;
@@ -210,6 +219,13 @@ export class Front {
     if (this.state.screen !== 'none') this.show('none');
   }
 
+  /** The half-time card (or the one before extra time). */
+  halftime(kind: 'half' | 'extra'): void {
+    this.breakKind = kind;
+    this.inputAt = 0;
+    this.show('halftime');
+  }
+
   roomStatus(status: PairingStatus, code = '', url = ''): void {
     let svg = '';
     if (status === 'open') {
@@ -277,7 +293,10 @@ export class Front {
     if (!this.open) return false;
     const k = KEYS[e.code] ?? (screen === 'title' && !/Shift|Tab|CapsLock/.test(e.code) ? 'confirm' : undefined);
     if (!k) return false;
-    if (!e.repeat || (k !== 'confirm' && k !== 'back')) this.press(screen === 'title' ? 'confirm' : k, 0);
+    if (!e.repeat || (k !== 'confirm' && k !== 'back')) {
+      this.source = 'computer';
+      this.press(screen === 'title' ? 'confirm' : k, 0);
+    }
     return true;
   }
 
@@ -320,6 +339,7 @@ export class Front {
         const st = this.port.pad(i);
         if (!st) continue;
         for (const k of this.navs[i].read(st.stickX, st.stickY, st.buttons, nowMs)) {
+          this.source = i;
           if (this.open) this.press(k, i);
         }
       }
@@ -352,6 +372,7 @@ export class Front {
   // ------------------------------------------------------------------ inside
 
   private press(k: PauseKey, by: 0 | 1): void {
+    this.inputAt = performance.now();
     if (this.port.subs.isOpen) this.port.subs.key(k);
     else this.send({ t: 'key', key: k, by });
   }
@@ -368,6 +389,8 @@ export class Front {
     }
     const id = at?.dataset.f;
     if (!id) return;
+    this.source = 'computer';
+    if (what === 'press') this.inputAt = performance.now();
     this.send(what === 'focus' ? { t: 'focus', id } : at.dataset.v === undefined ? { t: 'press', id } : { t: 'press', id, value: at.dataset.v });
   }
 
@@ -377,7 +400,8 @@ export class Front {
     const stage = this.port.stage();
     return {
       room: this.room.status,
-      phones: [phones[0].connected, phones[1].connected],
+      // a phone counts in the menus once it is on its play screen: one that has not tapped Ready cannot press anything
+      phones: [phones[0].ready, phones[1].ready],
       teams: this.teams.map((x) => x.id),
       playing: now.playing,
       canSubstitute: now.canSubstitute,
@@ -459,7 +483,10 @@ export class Front {
         this.backdrop();
         break;
       case 'resume':
-        this.port.resume();
+        this.port.resume(this.source);
+        break;
+      case 'secondHalf':
+        this.port.continueMatch();
         break;
       case 'restart': {
         const { teams } = this.port.now();
@@ -508,7 +535,7 @@ export class Front {
       this.show('lessonDone');
       return;
     }
-    const k = `${l.index}${l.good}${l.needSprint}`;
+    const k = `${l.index}${l.good}${l.needSprint}${l.missed}`;
     if (k !== this.lessonKey) {
       this.lessonKey = k;
       this.render();
@@ -532,7 +559,7 @@ export class Front {
   private drawCoach(): void {
     const now = this.port.now();
     const on = this.state.screen === 'none' && now.playing === 'match' && this.options.hints && now.match !== null && !now.match.finished && now.match.control?.seats.length === 1;
-    const phone = this.port.phones()[0].connected;
+    const phone = this.port.phones()[0].ready;
     const mode = on ? (now.match!.control!.modeOf(0) ?? 'attack') : '';
     const k = `${on}${mode}${phone}`;
     if (k === this.coachKey) return;
@@ -587,6 +614,8 @@ export class Front {
       level: /(?:Auto → |Auto testing )(\w+)/.exec(document.getElementById('overlay')?.dataset.graphics ?? '')?.[1] ?? '',
       soundLabels: new Map(this.sounds.map((s) => [s.id, s.label])),
       cupHtml: null,
+      breakKind: this.breakKind,
+      breakNumbers: this.state.screen === 'halftime' ? (this.stats?.numbers() ?? null) : null,
     };
   }
 

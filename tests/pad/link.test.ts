@@ -59,6 +59,16 @@ describe('what the computer tells the phone', () => {
     expect(sent[1]!.m).toEqual({ t: 'hud', number: 7, name: 'Seven', stamina: 90 });
   });
 
+  it('a note (the kick-off prompt, "started without you") is sent once, and taken away with an empty one', () => {
+    const { sent, look } = setup();
+    look(facts({ note: 'Tap Pass to kick off' }));
+    expect(sent[0]!.m.note).toBe('Tap Pass to kick off');
+    look(facts({ note: 'Tap Pass to kick off' }));
+    expect(sent.length).toBe(1);
+    look(facts({ note: '' }));
+    expect(sent[1]!.m).toEqual({ t: 'hud', note: '' });
+  });
+
   it('a whole bar of stamina is at most 20 messages', () => {
     const { sent, look } = setup();
     for (let s = 1; s >= 0; s -= 0.002) look(facts({ stamina: s }));
@@ -201,6 +211,52 @@ describe('joining', () => {
     vi.setSystemTime(Date.now() + 2600);
     j.check();
     expect(j.state.s).toBe('lost');
+  });
+
+  it('the computer started a new game (its room stays "not found"): after a while the phone says so, keeps trying, and joins a typed new code', async () => {
+    const first = new Link();
+    const fresh = new Link();
+    const notFound = Array.from({ length: 40 }, () => 'That room was not found. Check the code on the computer screen.');
+    const { j, log } = setup([first, ...notFound]);
+    j.join('ABCD');
+    await pass(1);
+    first.onClose();
+    await pass(JOIN.goneMs - 2500);
+    expect(log.some((s) => s.s === 'lost' && s.gone)).toBe(false); // not yet: a reloaded computer may get its old code back
+    await pass(5000);
+    expect(log.at(-1)).toEqual({ s: 'lost', long: true, gone: true });
+    expect(log.filter((s) => s.s === 'lost' && s.gone).length).toBe(1); // said once
+    // the player types the new code from the big screen
+    const tokens: string[] = [];
+    (j as unknown as { transport: PadTransport }).transport.connect = (room) => {
+      tokens.push(room);
+      return Promise.resolve(fresh);
+    };
+    j.join('WXYZ');
+    await pass(1);
+    expect(tokens).toEqual(['WXYZ']);
+    expect(log.at(-1)).toEqual({ s: 'live' });
+  });
+
+  it('the computer is called gone on time even while a later attempt hangs without an answer', async () => {
+    const first = new Link();
+    const { j, log } = setup([first, 'That room was not found.', 'never']);
+    j.join('ABCD');
+    await pass(1);
+    first.onClose();
+    await pass(JOIN.goneMs + 500);
+    expect(log.at(-1)).toEqual({ s: 'lost', long: true, gone: true });
+  });
+
+  it('a room that comes back within a few seconds (the computer reloaded and kept its code) is never called gone', async () => {
+    const first = new Link();
+    const { j, log } = setup([first, 'That room was not found.', 'That room was not found.', 'That room was not found.', new Link()]);
+    j.join('ABCD');
+    await pass(1);
+    first.onClose();
+    await pass(10_000);
+    expect(log.at(-1)).toEqual({ s: 'live' });
+    expect(log.some((s) => s.s === 'lost' && s.gone)).toBe(false);
   });
 
   it('leaving is for good', async () => {

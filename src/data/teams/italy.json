@@ -5,7 +5,7 @@
   "type": "national",
   "placeholder": false,
   "draftNames": true,
-  "character": "The locked door. Nobody scores here, and nobody leaves un-tired.",
+  "character": "The locked door. Nobody scores here, and everybody goes home with sore legs.",
   "crest": "assets/crests/italy.svg",
   "kits": {
     "home": {

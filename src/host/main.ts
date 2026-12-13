@@ -32,7 +32,9 @@ import { CupHud } from '../ui/menu/cup-hud'; // [cup]
 import { ct } from '../ui/menu/cup-texts'; // [cup]
 import { t } from '../ui/menu/texts';
 import { BallTest } from './balltest';
+import { BreakCard, Holds, KickoffWait, type Source } from './holds';
 import { MatchHud } from './hud';
+import { loadKept, saveKept } from './keep';
 import { PadFeed, type PadFacts } from './padfeed';
 import { PauseMenu } from './pause';
 
@@ -85,9 +87,17 @@ let match: Match | null = null;
 let started = false;
 /** Test hook: the page stops running and drawing by itself and moves only when `__game.advance` says so. */
 let manual = false;
-/** The match is held (half-time) until this time (ms). */
+/** The match is held (a break in extra time) until this time (ms). */
 let holdUntil = 0;
+/** Why the match is held, and who may let it go (src/host/holds.ts). `paused` mirrors `holds.stopped` for the many readers below. */
+const holds = new Holds();
 let paused = false;
+/** The kick-off of a human's team waits for him (finding 4). */
+const kick = new KickoffWait();
+/** The half-time card, and the one before extra time (finding 5). */
+const breakCard = new BreakCard();
+/** The last line sent to the phones with the pause, so it is sent once. */
+let pauseLineSent = '';
 /** The substitutions list (Milestone 4, step 6), opened from the pause screen for the team of the human who paused. */
 let pauseMenu: PauseMenu | null = null;
 let pauseHuman = 0;
@@ -119,17 +129,22 @@ const room = new Room(
     onJoin: (player, reconnect) => {
       padFeed.joined(player);
       dropped[player] = false;
-      if (reconnect && paused) setPaused(false);
+      // a phone that comes back does not resume anything by itself: it is ready again when it says so (onCalibrated)
       if (mode === 'match' && !started) rebuildMatchIfSeatsChanged();
-      if (front.closed) front.notice(cupMatch && player === 1 ? ct.hud.watch : mode === 'match' && player === 1 && match?.control && match.control.seats.length < 2 ? t.hud.joinsNext : t.hud.joined(player + 1), 4000); // [cup] the cup is for one player
+      const waited = reconnect && holds.has('drop', player as 0 | 1);
+      if (front.closed || waited) front.notice(waited ? t.hud.back(player + 1) : t.hud.linked(player + 1), waited ? 60000 : 6000);
+      keepRoom();
       front.changed();
     },
     onDrop: (player) => {
       dropped[player] = true;
-      // a match waits for a phone that has a team: paused until it comes back
-      if (mode === 'match' && started && match && !match.finished && match.control && player < match.control.seats.length && !paused) setPaused(true, player);
+      // a match waits for a phone that has a team: held until it is back on its play screen
+      if (mode === 'match' && started && match && !match.finished && seated(player)) holds.drop(player as 0 | 1);
+      // its settings panel went with it, whatever else (practice, a phone with no seat)
+      else if (holds.has('gear', player as 0 | 1)) holds.gear(player as 0 | 1, false, performance.now(), mode === 'match');
       if (mode === 'match' && !started) rebuildMatchIfSeatsChanged();
       if (started || mode === 'practice') front.notice(t.hud.dropped(player + 1), 60000);
+      applyHolds();
       front.changed();
     },
     onFeint: (player, dir) => {
@@ -139,11 +154,32 @@ const room = new Room(
         if (idx >= 0) world.feint(idx, dir);
       } else world.feint(player, dir);
     },
-    onPause: (player) => {
-      if (front.lesson) front.send({ t: 'key', key: 'back', by: 0 }); // [menu] Pause on the phone skips the lesson
-      else if (paused || front.closed || front.state.screen === 'ready') setPaused(!paused, player);
+    onPause: (player, on) => {
+      if (front.lesson) {
+        if (on !== false) front.send({ t: 'key', key: 'back', by: 0 }); // [menu] Pause on the phone skips the lesson
+        return;
+      }
+      if (breakCard.open) return; // the break card has its own Continue
+      if (!(paused || front.closed || front.state.screen === 'ready')) return;
+      const r = holds.person(player as 0 | 1, on, performance.now());
+      if (r === 'refused') refused();
+      applyHolds();
     },
-    onCalibrated: () => front.changed(),
+    onCalibrated: (player) => {
+      if (mode === 'match' && !started) rebuildMatchIfSeatsChanged();
+      const back = holds.back(player as 0 | 1, performance.now());
+      if (front.closed && !back) front.notice(mode === 'match' && started && match && !match.finished && !seated(player) ? (cupMatch ? ct.hud.watch : t.hud.joinsNext) : t.hud.joined(player + 1), 4000);
+      else if (back) front.notice('', 0);
+      applyHolds();
+      front.changed();
+    },
+    onGear: (player, open) => {
+      if (!open && !holds.has('gear', player as 0 | 1)) return;
+      // only a phone that plays may hold the match: one left out of this match (or watching a cup match) may open its settings freely
+      if (open && (!live() || (mode === 'match' && !seated(player)))) return;
+      holds.gear(player as 0 | 1, open, performance.now(), mode === 'match'); // practice has nobody to catch out: no count-in
+      applyHolds();
+    },
   },
   () => performance.now(),
 );
@@ -156,7 +192,10 @@ let phonesMenu = false;
 function padFacts(h: number): PadFacts {
   const menu = phonesMenu || (!!pauseMenu?.isOpen && pauseHuman === h);
   const m = match;
-  if (mode !== 'match' || !m || backdrop) return backdrop ? { menu } : { stamina: world.players[h]?.stamina, menu };
+  if (mode !== 'match' || !m || backdrop) return backdrop ? { menu, note: '' } : { stamina: world.players[h]?.stamina, menu, note: '' };
+  // what this phone waits for: its kick-off, or the next match (it was not on its play screen when this one started)
+  const note =
+    started && kick.waiting?.human === h ? t.phone.kick : started && !m.finished && !seated(h) ? (cupMatch ? t.phone.watch : t.phone.leftOut) : '';
   const team = (m.control?.seats[h]?.team ?? h) as 0 | 1;
   const i = m.controlled(h);
   const cards = m.refEvents.filter((e) => e.foulingTeam === team && e.card !== 'none');
@@ -172,24 +211,86 @@ function padFacts(h: number): PadFacts {
     finished: m.finished,
     cards: cards.length,
     lastCard: c && c.card !== 'none' ? { card: c.card, number: shirtNumber(m, c.tackler) } : undefined,
+    note,
   };
 }
 
+/** A match or practice is being played (not the menus, not the backdrop, not over): a pause means something. */
+function live(): boolean {
+  if (front.lesson || backdrop) return false;
+  if (mode === 'practice') return front.closed || holds.paused;
+  return started && !!match && !match.finished;
+}
+
+/** A phone may sit in the match only when it is linked and on its play screen. */
+function seated(player: number): boolean {
+  return player < (match?.control?.seats.length ?? 0);
+}
+
+/** A phone asked to resume a pause another person made. */
+function refused(): void {
+  const by = holds.pausedBy;
+  if (typeof by === 'number') front.notice(t.hud.notYours(by + 1), 3000);
+}
+
+/** What the phones are told under "Paused": why, in a few words. */
+function pauseLine(now: number): string {
+  const n = holds.count(now);
+  if (n > 0) return t.hud.backIn(n);
+  const r = holds.reasons;
+  const drop = r.find((h) => h.kind === 'drop');
+  if (drop && drop.kind === 'drop') return t.hud.waitingFor(drop.player + 1);
+  const gear = r.find((h) => h.kind === 'gear');
+  if (gear && gear.kind === 'gear') return t.hud.inSettings(gear.player + 1);
+  const by = holds.pausedBy;
+  if (typeof by === 'number') return t.hud.pausedBy(by + 1);
+  if (r.some((h) => h.kind === 'hidden')) return t.hud.hiddenTab;
+  return by === 'computer' ? t.hud.pausedHere : '';
+}
+
 /**
- * Pauses or resumes the game (the phone's Pause button, or Escape on the computer). While it is being played this also opens the pause
- * screen; the substitutions in it are for the team of the human who paused, queued for the next stoppage.
+ * Makes the page match `holds`: the phones are told (with why), the pause screen opens while a reason holds the match, and closes when it is
+ * let go; during the count-in the big 3, 2, 1 is shown. While the game is being played the pause screen's substitutions are for the team of the
+ * person who paused.
  */
-function setPaused(on: boolean, human = 0): void {
-  paused = on;
-  room.broadcastPause(paused);
-  if (!on) {
-    pauseMenu?.close();
-    front.notice('', 0);
-    if (front.state.screen !== 'ready') front.close();
+/** A reason held the match at the last `applyHolds`. */
+let reasonsBefore = false;
+function applyHolds(now = performance.now()): void {
+  const was = paused;
+  const hadReasons = reasonsBefore;
+  reasonsBefore = holds.paused;
+  const wasHeld = front.state.screen === 'pause';
+  paused = holds.stopped;
+  const line = paused ? pauseLine(now) : '';
+  if (paused !== was || line !== pauseLineSent) {
+    pauseLineSent = line;
+    room.broadcastPause(paused, line);
+  }
+  hud.countIn(holds.count(now));
+  if (holds.paused) {
+    const by = holds.pausedBy;
+    if (mode === 'match') pauseHuman = Math.min(typeof by === 'number' ? by : 0, Math.max(0, (match?.control?.seats.length ?? 1) - 1));
+    // a phone's settings panel alone holds the match without the pause screen: a line says why, and the phones stay as they are
+    if (holds.reasons.every((h) => h.kind === 'gear')) {
+      front.notice(pauseLine(now), 60000);
+      return;
+    }
+    if (mode === 'practice' || (started && match && !match.finished)) front.paused();
     return;
   }
-  if (mode === 'match') pauseHuman = Math.min(human, Math.max(0, (match?.control?.seats.length ?? 1) - 1));
-  if (mode === 'practice' || (started && match && !match.finished)) front.paused();
+  // the line that said why ("in the phone settings", "dropped") goes once nothing holds the match, as the count-in starts
+  if (hadReasons) front.notice('', 0);
+  if (was || wasHeld) {
+    pauseMenu?.close();
+    const st = front.state;
+    if (st.screen === 'pause' || st.trail.some((x) => x.screen === 'pause')) front.close();
+  }
+}
+
+/** The computer's keyboard or mouse, or the tab being hidden: a pause or a resume from the computer itself. */
+function computerPause(want?: boolean): void {
+  holds.person('computer', want, performance.now());
+  applyHolds();
 }
 
 // ------------------------------------------------------------------ the room
@@ -212,9 +313,25 @@ function padOrigin(): string {
 }
 
 /** [menu] Asks the pairing service for a room code, again and again until there is one; the menus say how it is going. */
+/** sessionStorage: the room code and the seats survive a reload of this page (finding 2). */
+let sessionStore: Storage | null = null;
+try {
+  sessionStore = window.sessionStorage;
+} catch {
+  // private browsing: a reload gets a new code
+}
+const kept = loadKept(sessionStore);
+if (kept) room.restore(kept.tokens);
+const hostTransports: PeerHostTransport[] = [];
+/** Writes the room code and the seats down for a reload. */
+function keepRoom(): void {
+  if (roomCode) saveKept(sessionStore, { code: roomCode, tokens: room.tokens() });
+}
+
 const pairing = new Pairing({
   transport: () => {
-    const transport = new PeerHostTransport();
+    const transport = new PeerHostTransport(undefined, kept?.code ?? null);
+    hostTransports.push(transport);
     transport.onLink = (link) => room.handleLink(link);
     // after the code is there a service error costs nothing: phones already linked stay linked, and the transport reconnects by itself
     transport.onError = (m) => console.warn('pairing service:', m);
@@ -223,6 +340,7 @@ const pairing = new Pairing({
   opened: (code) => {
     roomCode = code;
     pad = padUrl(padOrigin(), roomCode, import.meta.env.BASE_URL);
+    keepRoom();
   },
   changed: () => front.roomStatus(pairing.status, roomCode, pad),
   after: (ms, fn) => void setTimeout(fn, ms),
@@ -233,7 +351,8 @@ const pairing = new Pairing({
 /** The humans of a match: the home team always; the away team too when a second phone has joined. */
 function seatsNow(): { team: 0 | 1 }[] {
   if (cupMatch) return [{ team: 0 }]; // [cup] one player
-  return room.isReserved(1) ? [{ team: 0 }, { team: 1 }] : [{ team: 0 }];
+  // only a phone on its play screen takes a seat: a linked phone that never tapped Ready is left out, and the computer plays that side
+  return room.isReady(1) ? [{ team: 0 }, { team: 1 }] : [{ team: 0 }];
 }
 
 /** A fresh match from the present choices. The seed is the address's, or a new one each time (the host page may use a clock; the simulation never does). */
@@ -256,6 +375,13 @@ function rebuildMatch(seedOverride?: number): void {
   backdrop = false;
   started = false;
   holdUntil = 0;
+  kick.clear();
+  breakCard.close();
+  hud.prompt('');
+  if (holds.stopped) {
+    holds.clear();
+    applyHolds();
+  }
   prevKick[0] = prevKick[1] = false;
   refSeen = 0;
   subsSeen = 0;
@@ -273,6 +399,12 @@ function rebuildMatchIfSeatsChanged(): void {
   if (had !== seatsNow().length) rebuildMatch();
 }
 
+/** A phone that is linked but not on its play screen when a match starts is left out: both screens say so (finding 1b). */
+function tellLeftOut(): void {
+  if (cupMatch || mode !== 'match') return;
+  if (room.isConnected(1) && !room.isReady(1)) front.notice(t.hud.leftOut(2, teams[1].shortName), 6000);
+}
+
 /** The bodies on the pitch now, so the same two teams are not built twice (the backdrop, then Quick match). */
 let bodies = '';
 function drawBodies(of: 'match' | 'practice' | 'lesson'): void {
@@ -286,8 +418,15 @@ function drawBodies(of: 'match' | 'practice' | 'lesson'): void {
 /** [menu] Everything stops and play is somewhere else: what every change of scene begins with. */
 function leave(next: Mode): void {
   goalShow?.cancel();
+  holds.clear();
+  reasonsBefore = false;
+  kick.clear();
+  breakCard.close();
+  hud.countIn(0);
+  hud.prompt('');
   if (paused) {
     paused = false;
+    pauseLineSent = '';
     room.broadcastPause(false);
   }
   pauseMenu?.close();
@@ -344,6 +483,8 @@ function kickOff(): void {
   started = true;
   acc = 0;
   front.close();
+  if (!manual) kick.kickoff();
+  tellLeftOut();
 }
 
 function playAgain(): void {
@@ -402,7 +543,9 @@ function stepMatchOnce(inputs: (SimInput | null)[], feed: boolean, now: number):
   if (!manual) goalShow?.stepped(m);
   const afterReplay = (then: () => void): void => (goalShow ? goalShow.after(then) : then());
   refereeCaptions(m, now);
-  if (cupHud?.stepped(m, teams, hud, now)) afterReplay(() => (holdUntil = performance.now() + 2500)); // [cup] extra time and the shoot-out
+  // [cup] extra time: the break before it is a card like half time; the break between its two halves a short hold
+  if (cupHud?.stepped(m, teams, hud, now)) afterReplay(() => (m.knockout?.period === 1 && !manual ? openBreak('extra') : (holdUntil = performance.now() + 2500)));
+  if (ev.restart === 'kickoff' && !manual) kick.kickoff();
   while (subsSeen < m.squads.book.made.length) {
     const c = m.squads.book.made[subsSeen++]!;
     const on = teams[c.team].players[c.bench]?.number;
@@ -413,8 +556,11 @@ function stepMatchOnce(inputs: (SimInput | null)[], feed: boolean, now: number):
   if (ev.halfTime) {
     afterReplay(() => {
       const t = performance.now();
-      hud.say('Half time. The sides change ends', 3500, t);
-      holdUntil = t + 2500;
+      // a test that drives the page step by step gets the caption only; a person gets the half-time card, which waits for him
+      if (manual) {
+        hud.say('Half time. The sides change ends', 3500, t);
+        holdUntil = t + 2500;
+      } else openBreak('half');
     });
   }
   if (ev.fullTime) {
@@ -423,6 +569,38 @@ function stepMatchOnce(inputs: (SimInput | null)[], feed: boolean, now: number):
       hud.say('Full time', 0, performance.now());
     });
   }
+}
+
+/** The half-time card (or the one before extra time): the match waits behind it, the phones are menus (finding 5). */
+function openBreak(kind: 'half' | 'extra'): void {
+  breakCard.start(kind, performance.now());
+  hud.say('', 0, 0);
+  front.halftime(kind);
+}
+
+/** Continue on the card, or nobody touched anything for 20 s: the second half (or extra time) kicks off, waiting for its human as ever. */
+function closeBreak(): void {
+  if (!breakCard.open) return;
+  breakCard.close();
+  pauseMenu?.close();
+  if (front.state.screen !== 'none') front.close();
+}
+
+/** The human whose team kicks off now, or -1 when the computer's team does. */
+function kickHuman(): number {
+  const m = match;
+  if (!m?.control) return -1;
+  return m.control.seats.findIndex((x) => x.team === m.kickoffTeam);
+}
+
+/** He pushed his stick or pressed a button. */
+const acting = (i: SimInput | undefined): boolean => !!i && (Math.hypot(i.x, i.y) > 0.3 || i.pass || i.shoot || i.through || i.long);
+
+/** What the kick-off prompt says on the big screen, for the human it waits for. */
+function kickPromptText(h: number): string {
+  const seats = match?.control?.seats.length ?? 1;
+  const who = seats > 1 ? `${t.connect.player(h + 1)}: ` : '';
+  return who + (room.isReady(h) ? t.hud.kickPhone : t.hud.kickKeys);
 }
 
 // ------------------------------------------------------------------ inputs
@@ -469,15 +647,17 @@ function readHumanInputs(now: number): SimInput[] {
   const out: SimInput[] = [];
   for (let h = 0; h < seats; h++) {
     let state: PadState | null = null;
-    if (room.isConnected(h)) state = padState(h);
+    // a phone plays only from its play screen; until then (or without one) the keyboard plays for the first human
+    const phone = room.isReady(h);
+    if (phone) state = padState(h);
     else if (h === 0) state = keyboard.read(now);
-    if (state && goalShow) state = { ...state, buttons: (state.buttons & ~KICKS) | goalShow.buttons(room.isConnected(h) ? h : 2, state.buttons & KICKS, paused) };
+    if (state && goalShow) state = { ...state, buttons: (state.buttons & ~KICKS) | goalShow.buttons(phone ? h : 2, state.buttons & KICKS, paused) };
     const input = state ? inputFromPad(state) : { ...NO_INPUT };
     out.push(input);
     if (!started && state && (Math.abs(state.stickX) > 25 || Math.abs(state.stickY) > 25)) kickOff();
-    const kick = !!state && (state.buttons & KICKS) !== 0;
-    if (match?.finished && !goalShow?.active && kick && !prevKick[h] && room.isConnected(h)) front.skipToResult();
-    prevKick[h] = kick;
+    const kicking = !!state && (state.buttons & KICKS) !== 0;
+    if (match?.finished && !goalShow?.active && kicking && !prevKick[h] && phone) front.skipToResult();
+    prevKick[h] = kicking;
   }
   return out;
 }
@@ -586,7 +766,7 @@ function drawFrame(frameDt: number): void {
       controlled: (match.control?.snapshot() ?? []) as readonly number[],
       passTargets: Array.from({ length: seats }, (_, h) => match!.passPreview(h)),
       setPiece: aimReader.read(match),
-      keys: !room.isConnected(0),
+      keys: !room.isReady(0),
     });
     if (!backdrop) hud.update(match, performance.now(), teams);
   } else {
@@ -598,11 +778,13 @@ function frame(nowMs: number): void {
   const realDt = (nowMs - last) / 1000;
   /** The drawing's delta stays short (camera easing, animation); the simulation gets the real one, bounded by MAX_CATCH_UP. */
   const frameDt = Math.min(0.1, realDt);
-  const owed = Math.min(MAX_CATCH_UP, realDt);
+  // a frame this late is a tab that was hidden or frozen: that time is dropped whole, so a frozen tab never fast-forwards the match
+  const owed = realDt > STALL ? 0 : Math.min(MAX_CATCH_UP, realDt);
   if (realDt > MAX_CATCH_UP && realDt <= STALL && !paused && (mode !== 'match' || started)) noteBehind(realDt - MAX_CATCH_UP);
   last = nowMs;
   room.update();
   front.poll(nowMs); // [menu]
+  if (holds.tick(nowMs) || holds.count(nowMs) > 0) applyHolds(nowMs); // the count-in: 3, 2, 1, then play
   if (manual) {
     // a test drives the page (`__game.advance`), so the page neither steps nor draws by itself
     requestAnimationFrame(frame);
@@ -625,7 +807,7 @@ function frame(nowMs: number): void {
   } else if (front.lesson) {
     // [menu] the lesson: one person, two helpers
     const lesson = front.lesson;
-    const you = padToSim(room.isConnected(0) ? padState(0) : keyboard.read(nowMs));
+    const you = padToSim(room.isReady(0) ? padState(0) : keyboard.read(nowMs));
     acc += owed;
     catchUp(() => {
       world.step(lesson.inputs(you));
@@ -637,14 +819,26 @@ function frame(nowMs: number): void {
     });
     if (room.isConnected(0)) room.setPossession(0, (practiceModes[0] as ModeTracker).mode);
   } else if (mode === 'match') {
-    // the keyboard or a phone's stick closes the start card and kicks off; nothing runs before that, and not while paused or held
+    // the keyboard or a phone's stick closes the start card and kicks off; nothing runs before that, and not while paused, held or behind a card
     const humanIn = readHumanInputs(nowMs);
-    if (started && !paused && nowMs >= holdUntil && !goalShow?.holding) {
+    if (breakCard.open) {
+      if (front.inputAt > 0) breakCard.touched(front.inputAt);
+      if (breakCard.expired(nowMs, !!pauseMenu?.isOpen) || front.state.screen === 'none') closeBreak();
+    }
+    const free = started && !paused && !breakCard.open && nowMs >= holdUntil && !goalShow?.holding;
+    // the kick-off of a human's team waits for his first push, or 6 s, then the computer taps Pass for him (finding 4)
+    if (free && kick.pending) kick.begin(kickHuman(), nowMs);
+    if (free && kick.waiting) kick.look(acting(humanIn[kick.waiting.human]), nowMs);
+    hud.prompt(free && kick.waiting ? kickPromptText(kick.waiting.human) : '');
+    if (free && kick.free) {
       acc += goalShow ? goalShow.pace(owed) : owed;
       catchUp(() => {
-        if (goalShow?.holding) return;
+        if (goalShow?.holding || !kick.free || breakCard.open) return;
         const skipping = goalShow?.skipping;
-        stepMatchOnce(humanIn, true, nowMs);
+        const tap = kick.autoPass();
+        const h = kickHuman();
+        const inputs = tap !== null && h >= 0 ? humanIn.map((x, i) => (i === h ? { ...x, pass: tap } : x)) : humanIn;
+        stepMatchOnce(inputs, true, nowMs);
         if (skipping && !goalShow?.skipping) acc = SIM.dt; // the celebration was run through at once: play starts from here, not half a second on
       });
     } else {
@@ -751,10 +945,20 @@ function boot(): void {
       startLesson: (lesson) => startPractice(lesson),
       startBackdrop,
       start: () => (mode === 'match' ? kickOff() : front.close()),
-      resume: () => setPaused(false),
-      substitutions: () => pauseMenu?.open((match?.control?.seats[pauseHuman]?.team ?? 0) as 0 | 1),
+      resume: (by: Source) => {
+        const r = holds.person(by, false, performance.now());
+        if (r === 'refused') refused();
+        applyHolds();
+      },
+      continueMatch: () => closeBreak(),
+      substitutions: (by: 0 | 1) => {
+        // the person who pressed it: on the pause screen the one who paused may let the other choose for his own team too
+        const seats = match?.control?.seats.length ?? 1;
+        const h = breakCard.open ? Math.min(by, seats - 1) : seats > 1 ? by : pauseHuman;
+        pauseMenu?.open((match?.control?.seats[h]?.team ?? 0) as 0 | 1);
+      },
       retryRoom: () => pairing.retry(),
-      phones: () => [0, 1].map((i) => ({ connected: room.isConnected(i), ready: room.info(i).calibrated, dropped: dropped[i] === true })) as [PhoneFact, PhoneFact],
+      phones: () => [0, 1].map((i) => ({ connected: room.isConnected(i), ready: room.isReady(i), dropped: dropped[i] === true })) as [PhoneFact, PhoneFact],
       pad: (i) => room.getInput(i),
       phonesInMenu: (on) => {
         phonesMenu = on;
@@ -775,7 +979,7 @@ function boot(): void {
   } catch {
     // private browsing: the cup lasts for this visit
   }
-  cupMode = new Cup({ teams: allTeams(), match: () => match, changed: () => front.changed(), storage, twoPhones: () => room.isConnected(1) });
+  cupMode = new Cup({ teams: allTeams(), match: () => match, changed: () => front.changed(), storage, twoPhones: () => room.isReady(1) });
   front.useCup(cupMode);
   front.boot();
   if (direct && mode === 'match') {
@@ -796,8 +1000,8 @@ function boot(): void {
     }
     // Escape pauses the game and opens the pause screen
     if (e.code === 'Escape' && !e.repeat) {
-      if (paused) setPaused(false);
-      else if (mode === 'practice' || (started && match && !match.finished)) setPaused(true, 0);
+      if (paused) computerPause(!holds.paused); // during the count-in Escape pauses again
+      else if (live() && !breakCard.open) computerPause(true);
       e.preventDefault();
       return;
     }
@@ -811,6 +1015,17 @@ function boot(): void {
       else if (match?.finished) front.skipToResult();
       else kickOff();
     }
+  });
+  // A hidden tab (another tab, the window minimised) pauses the match; the pause screen is there when it comes back (finding 11).
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'hidden' || !live() || breakCard.open) return;
+    holds.hidden();
+    applyHolds();
+  });
+  // the broker frees this page's room code at once, so a reload gets the same code back quickly (finding 2)
+  window.addEventListener('pagehide', () => {
+    keepRoom();
+    for (const tr of hostTransports) tr.close();
   });
   // Keyboard play closes the start card too, through readInputs (practice) and readHumanInputs (match).
   setInterval(renderOverlay, 200);
@@ -900,6 +1115,12 @@ function boot(): void {
       goalShow?.cancel();
       manual = v;
       acc = 0;
+      kick.clear();
+      if (breakCard.open) closeBreak();
+    },
+    /** Why the match is held, the kick-off wait and the break card, for the tests. */
+    get holds() {
+      return { reasons: holds.reasons.map((h) => ({ ...h })), stopped: holds.stopped, count: holds.count(performance.now()), kickWaiting: kick.waiting?.human ?? -1, kickPending: kick.pending, breakOpen: breakCard.open };
     },
     /**
      * Moves a match by `n` simulation steps with the inputs the page reads now (the keyboard, a phone), read once, as a frame does.

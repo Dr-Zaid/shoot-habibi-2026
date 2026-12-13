@@ -598,6 +598,9 @@ function environment(rig: Rig): Environment {
   };
 }
 
+const LALEZAR = new URL('../ui/menu/fonts/lalezar-latin.woff2', import.meta.url).href;
+const RUBIK = new URL('../ui/menu/fonts/rubik-latin.woff2', import.meta.url).href;
+
 const STYLE = `
 #benchWrap { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; background:rgba(8,11,16,0.72); z-index:40; }
 #benchWrap .card { max-width:640px; width:calc(100vw - 32px); text-align:left; }
@@ -620,6 +623,19 @@ const STYLE = `
 #benchWrap .bad { color:var(--bad); font-size:13px; margin:6px 0; }
 #benchWrap .privacy { color:var(--dim); font-size:12.5px; text-align:center; margin-top:10px; }
 #benchStatus { position:fixed; left:50%; top:14px; transform:translateX(-50%); z-index:41; background:var(--panel); border:1px solid var(--line); border-radius:999px; padding:8px 18px; font:600 14px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color:var(--text); }
+/* the game's own look (the menus' colours and lettering, src/ui/menu/menu.css): pomegranate card, milk words, saffron button */
+@font-face { font-family:'Lalezar'; src:url('${LALEZAR}') format('woff2'); font-display:block; }
+@font-face { font-family:'Rubik'; src:url('${RUBIK}') format('woff2'); font-weight:400 800; font-display:swap; }
+#benchWrap, #benchStatus { --panel:#b4122e; --line:rgb(255 246 228 / .22); --text:#fff6e4; --dim:rgb(255 246 228 / .72); --accent:#ffb51f; --warn:#ffb51f; --bad:#ffd0c8; }
+#benchWrap { background:rgb(42 11 28 / .82); font-family:'Rubik', system-ui, sans-serif; }
+#benchWrap .card { background:#b4122e; color:#fff6e4; border:0; border-radius:18px; padding:28px 34px 22px; box-shadow:0 12px 0 #6b0a22, 0 0 0 5px #2a0b1c; font-family:'Rubik', system-ui, sans-serif; }
+#benchWrap h1 { font:400 44px/1 'Lalezar', 'Rubik', sans-serif; margin:0 0 8px; }
+#benchWrap .big { font:400 76px/1 'Lalezar', 'Rubik', sans-serif; color:#ffb51f; }
+#benchWrap .big small { font-family:'Rubik', system-ui, sans-serif; }
+#benchWrap .actions button { font:400 22px/1 'Lalezar', 'Rubik', sans-serif; padding:12px 28px 9px; border-radius:12px; }
+#benchWrap .actions .main { background:#ffb51f; color:#2a0b1c; box-shadow:0 5px 0 #6b0a22, 0 0 0 3px #2a0b1c; }
+#benchWrap .actions .quiet { background:#2a0b1c; color:#fff6e4; border:0; }
+#benchStatus { background:#2a0b1c; border:0; box-shadow:0 0 0 3px #ffb51f; font-family:'Rubik', system-ui, sans-serif; }
 `;
 
 const esc = (s: string): string => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] ?? c);

@@ -32,8 +32,12 @@ export interface RoomEvents {
   onJoin: (player: number, reconnect: boolean) => void;
   onDrop: (player: number) => void;
   onFeint: (player: number, dir: -1 | 1) => void;
-  onPause: (player: number) => void;
+  /** The Pause button: `on` true asks for a pause, false to resume, undefined is a toggle (an older phone). */
+  onPause: (player: number, on?: boolean) => void;
+  /** The phone is on its play screen: Ready was tapped (again after every link, see `handleHello`). */
   onCalibrated: (player: number) => void;
+  /** The phone's settings panel opened or closed. */
+  onGear?: (player: number, open: boolean) => void;
 }
 
 interface Slot {
@@ -131,7 +135,10 @@ export class Room {
         this.events.onFeint(idx, m.dir);
         break;
       case 'pause':
-        this.events.onPause(idx);
+        this.events.onPause(idx, m.on);
+        break;
+      case 'gear':
+        this.events.onGear?.(idx, m.open);
         break;
       default:
         break;
@@ -171,7 +178,9 @@ export class Room {
     slot.lastStateAt = 0;
     slot.aim = null;
     slot.lastAimAt = 0;
-    slot.calibrated = reconnect ? slot.calibrated : false;
+    // Ready counts for one link only. A phone that comes back may be a reloaded page on its ready screen: it is ready again when it says so
+    // (a phone that goes straight back to its play screen says so at once, see src/pad/main.ts).
+    slot.calibrated = false;
     slot.tracker.reset();
     slot.delay.reset();
     slot.pingSent.clear();
@@ -291,8 +300,9 @@ export class Room {
     this.slots[player]?.link?.sendControl(m);
   }
 
-  broadcastPause(paused: boolean): void {
-    for (const s of this.slots) s.link?.sendControl({ t: 'pause', paused });
+  /** `line`: why, in a few words, shown under "Paused" on the phones (left out: nothing). */
+  broadcastPause(paused: boolean, line = ''): void {
+    for (const s of this.slots) s.link?.sendControl(line ? { t: 'pause', paused, line } : { t: 'pause', paused });
   }
 
   /** The newest input for a player, or null when the phone is gone or silent. */
@@ -323,6 +333,33 @@ export class Room {
   /** True when the player number has been taken by a phone at some point (even if it dropped). */
   isReserved(player: number): boolean {
     return this.slots[player]?.token != null;
+  }
+
+  /** A phone that is linked and on its play screen: the only kind that takes a seat in a match. */
+  isReady(player: number): boolean {
+    const s = this.slots[player];
+    return !!s?.link && s.calibrated;
+  }
+
+  /** Which phone holds each player number (its token), for keeping the seats across a reload of this page. */
+  tokens(): (string | null)[] {
+    return this.slots.map((s) => s.token);
+  }
+
+  /**
+   * After a reload of this page: the phones of the page before keep their numbers. Each is held as a phone that dropped just now, so it comes
+   * back as a reconnect and gets its number back; a phone that never returns frees its number after `FREE_SLOT_AFTER_MS`, as any other drop.
+   */
+  restore(tokens: readonly (string | null)[]): void {
+    const now = this.now();
+    tokens.forEach((token, i) => {
+      const slot = this.slots[i];
+      if (!slot || slot.token !== null || slot.link || typeof token !== 'string' || token === '') return;
+      if (this.slots.some((s) => s.token === token)) return;
+      slot.token = token;
+      slot.droppedAt = now;
+      slot.calibrated = false;
+    });
   }
 
   info(player: number): ControllerInfo {

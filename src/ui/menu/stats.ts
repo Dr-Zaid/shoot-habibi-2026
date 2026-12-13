@@ -34,6 +34,8 @@ export interface BestPlayer {
   saves: number;
   tackles: number;
   passesDone: number;
+  /** He is a goalkeeper: his shirt is the keeper's kit. */
+  keeper?: boolean;
 }
 
 export interface MatchNumbers {
@@ -82,7 +84,7 @@ export class MatchStats {
     const key = `${team}:${p?.number ?? -index}`;
     let man = this.men.get(key);
     if (!man) {
-      man = { team, name: p?.name ?? '', number: p?.number ?? 0, goals: 0, saves: 0, tackles: 0, passesDone: 0, onTarget: 0, assists: 0, conceded: 0 };
+      man = { team, keeper: p?.position === 'GK', name: p?.name ?? '', number: p?.number ?? 0, goals: 0, saves: 0, tackles: 0, passesDone: 0, onTarget: 0, assists: 0, conceded: 0 };
       this.men.set(key, man);
     }
     return man;

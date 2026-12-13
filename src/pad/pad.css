@@ -253,3 +253,23 @@ input.room {
   .title { font-size: 31vw; }
   #connect { gap: 22px; }
 }
+
+/* ---------------------------------------------------------------- what the computer says (src/pad/main.ts: onHud note, pause line) */
+.small.wide { grid-auto-flow: column; gap: 5px; padding: 0 11px 0 8px; font-size: 14px; }
+.small.wide svg { width: 20px; height: 20px; }
+#overlayLine { position: absolute; left: 0; right: 0; top: calc(50% + 44px); z-index: 21; display: none; text-align: center; pointer-events: none; font: 600 18px/1.2 'Rubik', sans-serif; color: var(--saffron); }
+#overlayLine.on { display: block; }
+.menu #overlayLine { display: none; }
+#note { position: fixed; z-index: 35; left: 50%; top: calc(10px + var(--safe-t, 0px)); transform: translateX(-50%); display: none; max-width: calc(100% - 40px); padding: 9px 18px 7px; border-radius: 999px; background: var(--saffron); color: var(--kohl); font: 700 16px/1.2 'Rubik', sans-serif; text-align: center; pointer-events: none; box-shadow: 0 0 0 3px var(--kohl); }
+#note.on { display: block; }
+/* on the play screen: over the stick's side, under the top bar, clear of the buttons; on the ready screen: at the foot */
+body[data-screen='play'] #note { top: calc(66px + var(--safe-t)); left: calc((100% - var(--side) + var(--safe-l)) / 2); max-width: calc(100% - var(--side) - 24px); }
+.stick-right[data-screen='play'] #note { left: auto; right: calc((100% - var(--side) + var(--safe-r)) / 2); transform: translateX(50%); }
+body[data-screen='calibrate'] #note { top: auto; bottom: calc(8px + var(--safe-b)); }
+body[data-screen='connect'] #note, body.menu #note { display: none; }
+#newRoomRow { display: none; }
+#lostCard.gone #newRoomRow { display: block; }
+#lostCard.gone #lostHead { color: var(--saffron); }
+#lostCard p { max-width: 30em; text-wrap: balance; }
+.seg button[disabled] { opacity: .45; }
+#tiltWhy { font: 500 12px/1.2 'Rubik', sans-serif; opacity: .8; }

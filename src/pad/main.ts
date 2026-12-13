@@ -106,6 +106,8 @@ let motionListening = false;
 let calibrated = false;
 let inPlay = false;
 let menu = false;
+/** The computer says the match is paused. */
+let paused = false;
 let seq = 0;
 let aimSeq = 0;
 let possession: Possession = 'attack';
@@ -132,11 +134,21 @@ function show(name: Screen): void {
   if (name === 'play') layout();
 }
 
-/** "Paused", and nothing else, sits over the pad. */
-function overlay(text: string | null): void {
+/** "Paused", and nothing else, sits over the pad; `line` under it says why ("Player 2 paused", "Back in 3"). */
+function overlay(text: string | null, line = ''): void {
   const el = $('overlayMsg');
   el.textContent = text ?? '';
   el.classList.toggle('on', text !== null);
+  const l = $('overlayLine');
+  l.textContent = text === null ? '' : line;
+  l.classList.toggle('on', text !== null && line !== '');
+}
+
+/** A message from the computer that stays until it changes: "Tap Pass to kick off", "This match started without you". */
+function note(text: string): void {
+  const el = $('note');
+  el.textContent = text;
+  el.classList.toggle('on', text !== '');
 }
 
 /** Black or milk letters on a team colour. */
@@ -174,6 +186,7 @@ function onHud(m: HudMessage): void {
   if (m.link !== undefined) $('link').dataset.bars = String(m.link);
   if (m.menu !== undefined && m.menu !== menu) setMenu(m.menu);
   if (m.moment) showMoment(m.moment, m.line);
+  if (m.note !== undefined) note(m.note);
 }
 
 const MOMENT_WORDS: Record<Moment, string> = { goal: 'Goal!', yellow: 'Yellow card', red: 'Red card', half: 'Half time', full: 'Full time' };
@@ -549,6 +562,7 @@ function setMotion(s: MotionState): void {
   }
   $('motionHelp').textContent = text;
   applyTiltMode();
+  refreshSettings();
   if (document.body.dataset.screen === 'calibrate') startSteady();
 }
 
@@ -617,6 +631,15 @@ function onJoinState(s: JoinState): void {
   document.body.classList.toggle('lost', lost);
   $('lostChip').classList.toggle('on', lost && !s.long);
   $('lostCard').classList.toggle('on', lost && s.long);
+  // the computer started a new game with a new code: say so, and let him type the new letters (finding 2)
+  const gone = lost && s.gone === true;
+  $('lostCard').classList.toggle('gone', gone);
+  $('lostHead').textContent = gone ? 'The computer started a new game' : 'Lost the computer';
+  $('lostText').textContent = gone
+    ? 'Scan the new code on the big screen with your camera, or type its 4 letters here:'
+    : 'Your place is kept. This page keeps trying by itself.';
+  $('retryBtn').textContent = gone ? 'Join' : 'Try again';
+  if (lost) closeSettings(false);
   if (lost) $('link').dataset.bars = '0';
   if (s.s === 'looking') connectMsg(s.slow ? 'Still looking. The first time can take a little longer.' : 'Looking for the computer...');
   if (s.s === 'failed') {
@@ -632,9 +655,14 @@ function onHostMessage(m: HostMessage): void {
     case 'welcome':
       welcomePlayer(m.player);
       overlay(null);
+      note('');
+      closeSettings(false);
       if (menu) setMenu(false);
-      if (m.reconnect && calibrated) show('play');
-      else show('calibrate');
+      // straight back to play: the computer counts a phone as ready only once it says so on this link, so say it again
+      if (m.reconnect && calibrated) {
+        show('play');
+        joiner.link?.sendControl({ t: 'calibrated' });
+      } else show('calibrate');
       break;
     case 'full':
       joiner.leave();
@@ -649,7 +677,8 @@ function onHostMessage(m: HostMessage): void {
       redraw();
       break;
     case 'pause':
-      overlay(m.paused ? 'Paused' : null);
+      paused = m.paused;
+      overlay(m.paused ? 'Paused' : null, m.line ?? '');
       break;
     case 'hud':
       onHud(m);
@@ -777,7 +806,15 @@ function setupSettings(): void {
     sizeSeg: { get: () => settings.buttonSize, set: (v) => (settings.buttonSize = v as Settings['buttonSize']) },
   };
   const refresh = () => {
-    for (const [id, s] of Object.entries(segs)) for (const b of $(id).querySelectorAll('button')) b.classList.toggle('on', b.dataset.v === s.get());
+    // a phone that gives no tilt cannot sprint by tilting: the choice shows Button, Tilt is greyed, and the label says why
+    const noTilt = motion === 'denied' || motion === 'unsupported';
+    for (const [id, s] of Object.entries(segs))
+      for (const b of $(id).querySelectorAll('button')) {
+        const off = id === 'tiltSeg' && noTilt;
+        b.classList.toggle('on', off ? b.dataset.v === 'off' : b.dataset.v === s.get());
+        b.disabled = off && b.dataset.v === 'on';
+      }
+    $('tiltWhy').textContent = noTilt ? (motion === 'denied' ? '(motion not allowed)' : '(this phone gives no tilt)') : '';
     tilt.sensitivity = settings.sensitivity;
     audio.on = settings.sound;
     applyTiltMode();
@@ -794,10 +831,24 @@ function setupSettings(): void {
   }
   onTap($('gearBtn'), () => {
     letGo();
+    refresh();
     panel.classList.add('on');
+    // the match waits while the settings are open (finding 10); the computer decides whether it is a match being played
+    if (inPlay) joiner.link?.sendControl({ t: 'gear', open: true });
   });
-  onTap($('closeSettings'), () => panel.classList.remove('on'));
+  onTap($('closeSettings'), () => closeSettings(true));
+  refreshSettings = refresh;
   refresh();
+}
+
+let refreshSettings: () => void = () => {};
+
+/** The settings panel closes (Done, or the link changed under it). `tell`: the computer is told, so the match goes on. */
+function closeSettings(tell: boolean): void {
+  const panel = $('settings');
+  if (!panel.classList.contains('on')) return;
+  panel.classList.remove('on');
+  if (tell) joiner.link?.sendControl({ t: 'gear', open: false });
 }
 
 // ------------------------------------------------------------------ boot
@@ -845,7 +896,20 @@ function boot(): void {
   onTap($('setBtn'), onSetTap);
   onTap($('recalBtn'), () => show('calibrate'));
   onTap($('pauseBtn'), () => joiner.link?.sendControl({ t: 'pause' }));
-  onTap($('retryBtn'), () => joiner.join(room));
+  onTap($('retryBtn'), () => {
+    const typed = normaliseRoomCode($<HTMLInputElement>('newRoomInput').value);
+    if ($('lostCard').classList.contains('gone') && isValidRoomCode(typed)) {
+      room = typed;
+      $('roomLabel').textContent = `Room ${room}`;
+      try {
+        history.replaceState(null, '', `${location.pathname}?room=${room}`);
+      } catch {
+        // not allowed here: the address keeps the old code, nothing else changes
+      }
+      $<HTMLInputElement>('newRoomInput').blur();
+    }
+    joiner.join(room);
+  });
 
   // the sweet zone is drawn from the same numbers that judge it
   buttonEls.shoot.querySelector<SVGElement>('.sweet')!.style.strokeDasharray = `0 ${SWEET.from * 100} ${(SWEET.to - SWEET.from) * 100} 100`;
@@ -892,6 +956,12 @@ function boot(): void {
         charging: audio.charging,
         zoomMessage: isZoomed(),
         liftClose: settings.liftClose,
+        paused,
+        note: $('note').textContent,
+        overlayLine: $('overlayLine').textContent,
+        settingsOpen: $('settings').classList.contains('on'),
+        lastError: joiner.lastError,
+        lost: joiner.state.s === 'lost' ? (joiner.state.gone ? 'gone' : joiner.state.long ? 'long' : 'short') : '',
       };
     },
   };

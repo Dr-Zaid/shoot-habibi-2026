@@ -37,7 +37,8 @@ function setup() {
     onJoin: (p, r) => log.push(`join ${p}${r ? ' again' : ''}`),
     onDrop: (p) => log.push(`drop ${p}`),
     onFeint: (p, d) => log.push(`feint ${p} ${d}`),
-    onPause: (p) => log.push(`pause ${p}`),
+    onPause: (p, on) => log.push(`pause ${p}${on === undefined ? '' : on ? ' on' : ' off'}`),
+    onGear: (p, open) => log.push(`gear ${p} ${open ? 'open' : 'closed'}`),
     onCalibrated: (p) => log.push(`cal ${p}`),
   };
   const room = new Room(events, () => now);
@@ -168,6 +169,55 @@ describe('room', () => {
       { t: 'possession', v: 'defence' },
       { t: 'possession', v: 'attack' },
     ]);
+  });
+
+  it('a phone is ready only once it has tapped Ready on this link: a reloaded phone on its ready screen is not (finding 1a)', () => {
+    const { room, add } = setup();
+    const a = add('a');
+    expect(room.isConnected(0)).toBe(true);
+    expect(room.isReady(0)).toBe(false);
+    a.say({ t: 'calibrated' });
+    expect(room.isReady(0)).toBe(true);
+    a.onClose();
+    expect(room.isReady(0)).toBe(false);
+    // the same phone, its page reloaded: linked again, not ready until it says so again
+    const again = add('a');
+    expect(again.sent[0]).toEqual({ t: 'welcome', player: 0, reconnect: true });
+    expect(room.isReady(0)).toBe(false);
+    again.say({ t: 'calibrated' });
+    expect(room.isReady(0)).toBe(true);
+  });
+
+  it('passes on what a pause asks for, and the settings panel opening and closing', () => {
+    const { add, log } = setup();
+    const gear: string[] = [];
+    const a = add('a');
+    a.say({ t: 'pause', on: true });
+    a.say({ t: 'pause', on: false });
+    a.say({ t: 'gear', open: true });
+    a.say({ t: 'gear', open: false });
+    expect(log.slice(-4)).toEqual(['pause 0 on', 'pause 0 off', 'gear 0 open', 'gear 0 closed']);
+    void gear;
+  });
+
+  it('after a reload of the computer page the phones of the page before get their own numbers back, in any order (finding 2)', () => {
+    const { room, add, advance } = setup();
+    room.restore(['phone-a', 'phone-b']);
+    expect(room.isReserved(0) && room.isReserved(1)).toBe(true);
+    expect(room.isConnected(0)).toBe(false);
+    const b = add('phone-b'); // player 2 is quicker
+    const a = add('phone-a');
+    expect(b.sent[0]).toEqual({ t: 'welcome', player: 1, reconnect: true });
+    expect(a.sent[0]).toEqual({ t: 'welcome', player: 0, reconnect: true });
+    expect(room.tokens()).toEqual(['phone-a', 'phone-b']);
+    // a stranger meanwhile gets "full"; a kept number nobody comes back for is freed like any drop
+    const { room: r2, add: add2, advance: adv2 } = setup();
+    r2.restore(['gone', null]);
+    adv2(61_000);
+    r2.update();
+    expect(r2.isReserved(0)).toBe(false);
+    expect(add2('new').sent[0]).toEqual({ t: 'welcome', player: 0, reconnect: false });
+    void advance;
   });
 
   it('closes a link that never says hello', () => {

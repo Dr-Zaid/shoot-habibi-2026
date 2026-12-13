@@ -29,6 +29,9 @@ export interface View {
   soundLabels: ReadonlyMap<string, string>;
   /** The Cup screen's own markup, once Cup mode is plugged in. */
   cupHtml: string | null;
+  /** The break card: half time or the one before extra time, and the numbers of the match so far. */
+  breakKind?: 'half' | 'extra';
+  breakNumbers?: MatchNumbers | null;
 }
 
 /** A button. The focus is a class, so a phone, the keyboard and the mouse share one. */
@@ -54,7 +57,7 @@ export const isGraphics = (x: string): boolean => (GRAPHICS_CHOICES as readonly 
 export const tabs = SETTINGS_TABS;
 
 /** The line at the foot of a screen that says how to move. It names the phone's buttons once a phone is there. */
-export const helpLine = (v: View): string => `<p class="help">${v.phones[0].connected || v.phones[1].connected ? t.help.phone : t.help.keys}</p>`;
+export const helpLine = (v: View): string => `<p class="help">${v.phones[0].ready || v.phones[1].ready ? t.help.phone : t.help.keys}</p>`;
 
 /** A button that goes back, at the top of a screen, for the mouse; the keyboard and the phone have their own. */
 export const heading = (text: string, sub = ''): string => `<header class="head"><h1>${text}</h1>${sub ? `<p>${sub}</p>` : ''}</header>`;

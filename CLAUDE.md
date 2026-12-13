@@ -91,7 +91,7 @@ Run from the project folder (quote the path: it has spaces). All were run in Mil
 - `npm run test:e2e`: headless pairing test. Starts its own dev server on port 5183, drives headless Chromium from `~/Library/Caches/ms-playwright/`, and needs internet for the public PeerJS broker. Exit code 2 means the broker was unreachable. Set `E2E_SHOTS=<folder>` to save two screenshots.
 - `npm run build`: typecheck, then `vite build` into `dist/` (two pages: host and pad).
 - `npm run verify:fast`: type check and unit tests. Seconds, offline.
-- `npm run verify`: type check, unit tests (the movement budget timing test in its own pass), build, size budgets, the headless pairing test (practice mode) and the headless match keyboard test, in that order. Minutes, needs internet. This is the check that closes a queue item.
+- `npm run verify`: type check, unit tests (the movement budget timing test in its own pass), build, size budgets, then the headless browser tests: pairing, match with the keyboard, menus with simulated phones, a whole Cup, and the judge's fixes (reconnects, unready phones, host reload, kick-off wait, half time). Minutes, needs internet. Browsers start through `tests/e2e/launch.mjs` (headless shell, on the graphics chip on a Mac). This is the check that closes a queue item.
 - `node tools/shots.mjs <folder>`: headless screenshots of every screen into a folder (uses port 5193).
 - `node tools/motion-sheets.mjs <folder> [prefix] [actions] [cameras]`: headless frame sheets of the player's movements from the review page (uses port 5193; never run it at the same time as shots.mjs).
 - `npm run balance`: 200 computer-against-computer matches (about 20 s), writes `docs/plans/balance-m4.md`. Not part of `verify`. Run it after any change to `src/sim/`.

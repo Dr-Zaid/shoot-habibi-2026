@@ -295,3 +295,24 @@ describe('the Players choice in Settings > Picture', () => {
     expect([...m.PLAYER_CHOICES]).toEqual([...PLAYER_STYLES]);
   });
 });
+
+describe('the half-time card (finding 5)', () => {
+  const during = facts({ playing: 'match', canSubstitute: true, phones: [true, true] });
+  it('takes the phones, offers Second half first and Substitutions, and Continue kicks off the second half', () => {
+    const m = menu('none', LEARNED, during).send({ t: 'open', screen: 'halftime' });
+    expect(capturesInput('halftime')).toBe(true);
+    expect(m.s.focus).toBe('secondHalf');
+    expect(rowsOf(m.s, m.f).flat().map((i) => i.id)).toEqual(['secondHalf', 'subs']);
+    m.key('right');
+    m.send({ t: 'key', key: 'confirm', by: 1 });
+    expect(m.effects.some((e) => e.e === 'substitutions' && e.by === 1)).toBe(true);
+    m.key('left', 'confirm');
+    expect(m.did('secondHalf')).toBe(true);
+    expect(m.s.screen).toBe('none');
+  });
+  it('Back or Escape on the card does nothing: it never leaves the match', () => {
+    const m = menu('none', LEARNED, during).send({ t: 'open', screen: 'halftime' }).key('back', 'back');
+    expect(m.s.screen).toBe('halftime');
+    expect(m.did('quit')).toBe(false);
+  });
+});

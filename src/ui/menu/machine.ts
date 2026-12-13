@@ -28,6 +28,8 @@ export type Screen =
   | 'lesson'
   | 'lessonDone'
   | 'pause'
+  /** The half-time card (and the one before extra time in the cup): the score, a few numbers, Substitutions and Continue. */
+  | 'halftime'
   | 'result';
 
 export const SETTINGS_TABS = ['match', 'controls', 'picture', 'sound', 'access'] as const;
@@ -116,6 +118,8 @@ export type Effect =
   | { e: 'lesson' }
   | { e: 'lessonEnd' }
   | { e: 'resume' }
+  /** The half-time card's Continue: the second half (or extra time) kicks off. */
+  | { e: 'secondHalf' }
   | { e: 'restart' }
   | { e: 'quit' }
   | { e: 'substitutions'; by: 0 | 1 }
@@ -208,6 +212,8 @@ export function rowsOf(s: MenuState, f: Facts): Row[] {
       return [[b('quick'), b('practice'), b('main')]];
     case 'pause':
       return f.playing === 'practice' ? each('resume', 'lesson', 'controls', 'settings', 'quit') : each('resume', ...(f.canSubstitute ? ['subs'] : []), 'settings', 'controls', 'restart', 'quit');
+    case 'halftime':
+      return [[b('secondHalf'), ...(f.canSubstitute ? [b('subs')] : [])]];
     case 'result':
       return f.cupMatch ? each('toCup') : [[b('rematch'), b('changeTeams'), b('menu')]];
   }
@@ -279,6 +285,7 @@ export function reduce(state: MenuState, ev: MenuEvent, f: Facts): Step {
     switch (s.screen) {
       case 'title':
       case 'ready':
+      case 'halftime':
       case 'result':
       case 'main':
       case 'none':
@@ -398,6 +405,10 @@ export function reduce(state: MenuState, ev: MenuEvent, f: Facts): Step {
         break;
       case 'subs':
         effects.push({ e: 'substitutions', by });
+        break;
+      case 'secondHalf':
+        effects.push({ e: 'secondHalf' });
+        enter('none', []);
         break;
       case 'restart':
         sure(id, () => {

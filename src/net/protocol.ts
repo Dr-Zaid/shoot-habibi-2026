@@ -251,7 +251,13 @@ export type PadMessage =
   | { t: 'pong'; id: number }
   | { t: 'calibrated' }
   | { t: 'feint'; dir: -1 | 1 }
-  | { t: 'pause' }
+  /**
+   * The Pause button. `on` says what the phone wants (true: pause, false: resume); left out it is a toggle (an older phone). The host decides:
+   * a pause made by a person stays until that person resumes it (src/host/holds.ts).
+   */
+  | { t: 'pause'; on?: boolean }
+  /** The phone's settings panel opened (`open` true) or closed: the match waits while it is open. An older host ignores it. */
+  | { t: 'gear'; open: boolean }
   | { t: 'state'; a: number[] } // fallback only: the 8 state bytes as numbers
   | { t: 'aim'; a: number[] }; // fallback only: the 6 aim bytes as numbers (Milestone 4, step 3)
 
@@ -261,7 +267,8 @@ export type HostMessage =
   | { t: 'full' }
   | { t: 'ping'; id: number }
   | { t: 'possession'; v: Possession }
-  | { t: 'pause'; paused: boolean }
+  /** `line`: why, or what happens next, in a few words ("Player 2 paused", "Back in 3"). An older phone ignores it. */
+  | { t: 'pause'; paused: boolean; line?: string }
   | HudMessage;
 
 /** Something worth feeling in the hand: your team scored, your player was booked, the half is over. */
@@ -288,11 +295,18 @@ export interface HudMessage {
   moment?: Moment;
   /** One short line under the moment, such as the score. */
   line?: string;
+  /**
+   * A message for this phone that stays until the next one replaces it ('' takes it away): "Press Pass to kick off", "The match started without
+   * you". Up to 60 characters. An older phone ignores the field.
+   */
+  note?: string;
 }
 
 const optional = (v: unknown, ok: (v: unknown) => boolean): boolean => v === undefined || ok(v);
 const isNumber = (v: unknown): boolean => typeof v === 'number' && Number.isFinite(v);
 const isText = (v: unknown): boolean => typeof v === 'string' && v.length <= 40;
+/** The longest `note` a phone takes. */
+export const NOTE_MAX = 60;
 
 function isHud(o: Record<string, unknown>): boolean {
   return (
@@ -303,7 +317,8 @@ function isHud(o: Record<string, unknown>): boolean {
     optional(o.link, isNumber) &&
     optional(o.menu, (v) => typeof v === 'boolean') &&
     optional(o.moment, (v) => MOMENTS.includes(v as string)) &&
-    optional(o.line, isText)
+    optional(o.line, isText) &&
+    optional(o.note, (v) => typeof v === 'string' && v.length <= NOTE_MAX)
   );
 }
 
@@ -316,8 +331,11 @@ export function isPadMessage(m: unknown): m is PadMessage {
     case 'pong':
       return typeof o.id === 'number';
     case 'calibrated':
-    case 'pause':
       return true;
+    case 'pause':
+      return o.on === undefined || typeof o.on === 'boolean';
+    case 'gear':
+      return typeof o.open === 'boolean';
     case 'feint':
       return o.dir === -1 || o.dir === 1;
     case 'state':
@@ -341,7 +359,7 @@ export function isHostMessage(m: unknown): m is HostMessage {
     case 'possession':
       return o.v === 'attack' || o.v === 'defence';
     case 'pause':
-      return typeof o.paused === 'boolean';
+      return typeof o.paused === 'boolean' && (o.line === undefined || (typeof o.line === 'string' && o.line.length <= NOTE_MAX));
     case 'hud':
       return isHud(o);
     default:

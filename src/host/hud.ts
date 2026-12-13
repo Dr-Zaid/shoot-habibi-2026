@@ -31,6 +31,33 @@ export class MatchHud {
   private lastCaption = '';
   private lastCards = '';
   private resultOn = false;
+  /** The big 3, 2, 1 before play goes on after a phone came back, and the kick-off prompt. Made here so the page needs no new markup. */
+  private readonly count = HudAdded.box('countIn', 'status');
+  private readonly kick = HudAdded.box('kickPrompt', 'status');
+  private lastCount = 0;
+  private lastPrompt = '';
+
+  /** The count-in number, or 0 to hide it. */
+  countIn(n: number): void {
+    if (n === this.lastCount) return;
+    this.lastCount = n;
+    this.count.textContent = n > 0 ? String(n) : '';
+    this.count.classList.toggle('on', n > 0);
+    // a new number plays its little pop again
+    if (n > 0) {
+      this.count.classList.remove('pop');
+      void this.count.offsetWidth;
+      this.count.classList.add('pop');
+    }
+  }
+
+  /** "Press J (Pass) to kick off": shown while the kick-off waits for its human, '' to hide it. */
+  prompt(text: string): void {
+    if (text === this.lastPrompt) return;
+    this.lastPrompt = text;
+    this.kick.textContent = text;
+    this.kick.classList.toggle('on', text !== '');
+  }
 
   /** Shows the two teams: short names and a chip in the kit colour each plays in. */
   setTeams(home: Team, away: Team): void {
@@ -120,6 +147,14 @@ export class MatchHud {
 
 /** The little "+N" next to the clock. */
 const HudAdded = {
+  /** A box of its own on the page, after the match display. */
+  box(id: string, role: string): HTMLElement {
+    const e = document.createElement('div');
+    e.id = id;
+    e.setAttribute('role', role);
+    document.body.append(e);
+    return e;
+  },
   make(clock: HTMLElement): HTMLElement {
     const span = document.createElement('span');
     span.id = 'hudAdded';

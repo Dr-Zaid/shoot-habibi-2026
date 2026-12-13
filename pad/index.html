@@ -61,7 +61,7 @@
       </div>
       <div id="topbar">
         <button id="pauseBtn" class="small ui" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
-        <button id="recalBtn" class="small ui" aria-label="Set the neutral tilt">Set</button>
+        <button id="recalBtn" class="small ui wide" aria-label="Re-centre the tilt: hold the phone the way you play and keep still"><svg viewBox="0 0 24 24"><rect x="7" y="3.5" width="10" height="17" rx="2.4" transform="rotate(-22 12 12)"/><path d="M3 18.5a9.5 9.5 0 0 1 2.4-4.6M21 5.5a9.5 9.5 0 0 1-2.4 4.6"/></svg><span>Re-centre</span></button>
         <button id="gearBtn" class="small ui" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M3 7h7M16 7h5M3 17h4M13 17h8"/><circle cx="13" cy="7" r="2.6"/><circle cx="10" cy="17" r="2.6"/></svg></button>
       </div>
     </div>
@@ -77,21 +77,26 @@
     </div>
     <div id="sprintBtn" class="btn" data-bit="16"><b class="word">Sprint</b></div>
     <div id="overlayMsg"></div>
+    <div id="overlayLine"></div>
     <div id="moment"><div class="card"></div><div class="say"><b id="momentWord"></b><span id="momentLine"></span></div></div>
     <div id="tiltShow">
       <div class="demo" aria-hidden="true"><div class="phone"><i class="s"></i><i class="b"></i><i class="b"></i><i class="b"></i><i class="b"></i></div><div class="speed"><i></i></div></div>
       <div class="say"><b>Lay it flatter to sprint</b><span>Tilt the top edge away from you. The flatter, the faster.</span></div>
     </div>
     <div id="lostChip">Reconnecting...</div>
-    <div id="lostCard" class="ui"><h1>Lost the computer</h1><p>Your place is kept. This page keeps trying by itself.</p><button id="retryBtn" class="big ui">Try again</button></div>
+    <div id="lostCard" class="ui"><h1 id="lostHead">Lost the computer</h1><p id="lostText">Your place is kept. This page keeps trying by itself.</p>
+      <div id="newRoomRow"><input id="newRoomInput" class="room ui" maxlength="4" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="The new room letters" /></div>
+      <button id="retryBtn" class="big ui">Try again</button></div>
   </section>
+
+  <div id="note" role="status"></div>
 
   <section id="settings" class="ui">
     <div class="top"><h1>Settings</h1><button id="closeSettings" class="big">Done</button></div>
     <div class="rows">
       <div class="row"><label>Tilt sensitivity</label>
         <div class="seg" id="sensSeg"><button data-v="low">Low</button><button data-v="normal">Normal</button><button data-v="high">High</button></div></div>
-      <div class="row"><label>Sprint by</label>
+      <div class="row"><label>Sprint by <small id="tiltWhy"></small></label>
         <div class="seg" id="tiltSeg"><button data-v="on">Tilt</button><button data-v="off">Button</button></div></div>
       <div class="row"><label>Lift for close control</label>
         <div class="seg" id="liftSeg"><button data-v="off">Off</button><button data-v="on">On</button></div></div>

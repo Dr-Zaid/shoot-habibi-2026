@@ -368,3 +368,46 @@ html.tvout #scene { z-index: 26; transform-origin: 0 0; transition: transform 46
 /* ---- less movement */
 .calm #menu *, .calm #hud *, .calm #result, .calm .awning { animation: none !important; transition: none !important; }
 @media (prefers-reduced-motion: reduce) { #menu *, #hud *, #result { animation: none !important; transition: none !important; } }
+
+/* ---- the judge's fixes (2026-12-13) */
+/* the address to type, under the code */
+.code .addr { margin: 1.6rem 0 0; font-size: 1.6rem; line-height: 1.35; text-align: start; max-width: 37rem; overflow-wrap: anywhere; }
+.code .addr b { font-weight: 700; }
+.readyCard .code .addr, .phonesBox .code .addr { font-size: 1.35rem; margin-top: 1rem; max-width: 30rem; }
+/* the welcome card: Skip as tall as Show me how, on the same line */
+.sheet .row .btn.big:not(.f) { box-shadow: 0 .5rem 0 var(--pom-deep), 0 0 0 .3rem var(--kohl); transform: translateY(-.3rem); }
+/* the pause title sits over the boards: a dark band behind it */
+.pauseBox { padding: 1.6rem 3.2rem 2.4rem; margin-inline-start: -3.2rem; background: linear-gradient(90deg, rgb(42 11 28 / .92) 60%, rgb(42 11 28 / 0)); border-radius: 1rem; }
+/* the controls: Keyboard and Phone, each with its attacking and defending words */
+.board.controls.two { padding-top: 2.2rem; }
+.controls.two .head p { font-size: 1.7rem; margin-top: .4rem; }
+.controls.two .cols { gap: 4.4rem; margin-top: 1rem; }
+.controls.two .phone { width: 30rem; margin: 0 0 1rem; }
+.dual { width: 100%; border-collapse: collapse; font-size: 1.7rem; }
+.dual th { font: 600 1.5rem/1 var(--body); text-align: start; opacity: .85; padding: 0 0 .6rem; }
+.dual td { padding: .35rem 0; vertical-align: middle; } .dual td:first-child { width: 9rem; }
+.dual b { font: 400 2.2rem/1.05 var(--show); color: var(--saffron); } .dual b.def { color: var(--milk); }
+.pbtn { display: inline-grid; place-items: center; min-width: 3.2rem; height: 3.2rem; padding: 0 .7rem; border-radius: .6rem; background: var(--kohl); color: var(--milk); font: 400 1.6rem/1 var(--show); }
+.controls ul.plain { list-style: none; margin: 1.2rem 0 1.4rem; padding: 1rem 1.4rem; background: var(--pom-deep); border-radius: .8rem; display: grid; gap: .55rem; }
+.controls ul.plain li { display: grid; grid-template-columns: 15rem auto 1fr; gap: 1rem; align-items: center; font-size: 1.5rem; }
+.controls ul.plain .k { display: flex; gap: .3rem; } .controls ul.plain b { font: 400 2rem/1 var(--show); }
+.controls ul.plain kbd { min-width: 2.7rem; height: 2.7rem; font-size: 1.4rem; box-shadow: 0 .25rem 0 var(--kohl); }
+/* the half-time card */
+.board.breakCard { position: absolute; left: 50%; top: 50%; width: 84rem; transform: translate(-50%, -50%); display: grid; gap: 2.4rem; justify-items: center; animation: none; }
+.breakCard .kicker { margin: 0; font: 400 5.4rem/1 var(--show); }
+.breakCard .final { grid-template-columns: 1fr 22rem 1fr; height: 12rem; }
+.breakCard .hs { display: flex; align-items: center; gap: 1.6rem; padding: 0 2.4rem; background: var(--bg); color: var(--ink); font: 400 4rem/1 var(--show); }
+.breakCard .hs:last-child { flex-direction: row-reverse; }
+.breakCard .hs .crestBox { width: 6.4rem; height: 7.6rem; flex: none; }
+.breakCard #breakScore { background: var(--kohl); display: grid; place-content: center; font: 400 7rem/.8 var(--show); white-space: nowrap; }
+.breakCard .stats { width: 52rem; }
+.breakCard .soft { margin: 0; font-size: 1.6rem; opacity: .85; text-align: center; }
+/* the count-in after a phone came back, and the kick-off prompt */
+#countIn { position: fixed; left: 0; right: 0; top: 26%; z-index: 44; text-align: center; display: none; font: 400 20rem/1 var(--show); color: var(--saffron); text-shadow: 0 .6rem 0 var(--kohl), 0 0 2rem rgb(0 0 0 / .5); pointer-events: none; }
+#countIn.on { display: block; } #countIn.pop { animation: stamp 420ms var(--snap) both; }
+#kickPrompt { position: fixed; left: 50%; top: 7.4rem; transform: translateX(-50%); z-index: 44; display: none; padding: 1rem 2.2rem .8rem; border-radius: .6rem; background: var(--kohl); color: var(--milk); font: 400 2.4rem/1 var(--show); box-shadow: 0 0 0 .3rem var(--saffron); pointer-events: none; animation: breathe 1.6s ease-in-out infinite; }
+#kickPrompt.on { display: block; }
+#menu:not([data-screen='none']) ~ #kickPrompt { display: none; }
+.learn span { text-align: center; text-wrap: balance; }
+.controls.two .dual td:first-child { width: 11rem; }
+.sheet .slash { margin: -2.2rem 0 2.8rem; font-size: 1.6rem; opacity: .85; }

@@ -2,6 +2,7 @@
  * What the computer tells each phone about its player: number, name, team colour, stamina, how good the link is, whether a menu is open,
  * and the moments (a goal, a card, half time). Only what changed is sent, looked at a few times a second. Pure: the room and the facts come in.
  */
+import { NOTE_MAX } from '../net/protocol';
 import type { HudMessage, Moment } from '../net/protocol';
 
 export interface PadFacts {
@@ -18,6 +19,8 @@ export interface PadFacts {
   /** How many cards this team has been shown so far, and the newest one. */
   cards?: number;
   lastCard?: { card: 'yellow' | 'red'; number?: number };
+  /** A message that stays on the phone until it changes ('' for none): "Tap Pass to kick off", "This match started without you". */
+  note?: string;
 }
 
 export interface LinkFacts {
@@ -74,6 +77,7 @@ export class PadFeed {
         stamina: f.stamina === undefined ? undefined : Math.round(f.stamina * 20) * 5,
         link: linkGrade(link),
         menu: f.menu,
+        note: f.note === undefined ? undefined : f.note.slice(0, NOTE_MAX),
       };
       const m: HudMessage = { t: 'hud' };
       let any = false;

@@ -151,7 +151,7 @@ try {
   await pressKey(host, 'Enter', 'connect');
   check('the code to scan is on screen', (await host.isVisible('#qr svg')) && (await host.textContent('#roomCode')) === code, code);
   const one = await newPhone('tok-menu-1');
-  await waitFor(async () => /Tap Set/.test(await slot(0)), 5000, 'slot 1 filled');
+  await waitFor(async () => /Tap Ready/.test(await slot(0)), 5000, 'slot 1 filled');
   check('a phone that links fills the first place and is told what is left to do', /Player 1/.test(await slot(0)), await slot(0));
   await one.set();
   await waitFor(async () => /You are in!/.test(await slot(0)), 5000, 'slot 1 ready');
@@ -215,9 +215,13 @@ try {
   await two.button('#bShoot');
   await waitFor(() => host.evaluate(() => !document.querySelector('#pauseMenu')), 4000, 'the list closed');
   check('Back closes them and the pause screen is still there', (await screenOf(host)) === 'pause');
+  // a pause made by a person stays until that person resumes it (finding 1a): Player 1's Back does not end Player 2's pause
   await one.button('#bShoot');
+  await sleep(400);
+  check('Back on the pause screen from the other player does not resume (the pause is Player 2\'s)', (await screenOf(host)) === 'pause' && (await host.evaluate(() => window.__game.paused)));
+  await two.button('#bShoot');
   await waitScreen(host, 'none');
-  check('Back on the pause screen resumes', (await menusClosed(host)) && (await host.evaluate(() => !window.__game.paused)));
+  check('Back on the pause screen from the player who paused resumes', (await menusClosed(host)) && (await host.evaluate(() => !window.__game.paused)));
 } catch (e) {
   if (exitCode !== 2) {
     exitCode = 1;

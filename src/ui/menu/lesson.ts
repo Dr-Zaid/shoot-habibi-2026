@@ -19,6 +19,14 @@ const MATE = 2;
 const PRAISE = 1.1;
 const GIVE_UP = 3.2;
 const SPRINT_FOR = 0.45;
+/**
+ * The tackle step (finding 12): a beginner wins the ball in a few seconds. A tap of Tackle this close to the carrier (m, centre to centre) wins
+ * it, a little further than a match allows; the carrier walks slowly at you; a miss is set up again at once, with a hint.
+ */
+export const TACKLE_HELP_REACH = 2.6;
+const OPPONENT_WALK = 0.3;
+/** Seconds the hint stays before a missed tackle is set up again. */
+const MISS_PAUSE = 0.9;
 
 export class Lesson {
   readonly world = new World([
@@ -32,12 +40,18 @@ export class Lesson {
   finished = false;
   /** Running to the ball went without a sprint: ask for it. */
   needSprint = false;
+  /** A tackle went wrong (pressed too far away, or he walked past): the card says how to do it. Stays until the step is done. */
+  missed = false;
   /** Set when the men were put in new places, so the drawing cuts instead of sliding. The page reads and clears it. */
   moved = true;
   private clock = 0;
   private sprinted = 0;
   private kickedAt = -1;
   private seenKick = -1;
+  /** The Tackle button was down on the last step (a tap is the step it goes down). */
+  private tackleWas = false;
+  /** When the miss being shown happened (lesson clock), or -1. */
+  private missAt = -1;
 
   constructor() {
     this.world.autoRestart = false;
@@ -52,6 +66,7 @@ export class Lesson {
     const w = this.world;
     this.clock = 0;
     this.kickedAt = -1;
+    this.missAt = -1;
     this.seenKick = w.lastKick.step;
     this.moved = true;
     const put = (you: number, ball: number, opponent: number | null, mate: number | null): void => {
@@ -74,14 +89,15 @@ export class Lesson {
         put(37, 37.5, null, null);
         break;
       case 'tackle':
-        put(16, 28.5, 29, null);
+        put(19, 26.5, 27, null);
         break;
     }
   }
 
   /** The three men's inputs for the next simulation step: yours, and the two helpers'. */
   inputs(you: SimInput | null): SimInput[] {
-    const opponent = this.step === 'tackle' && !this.good ? { ...NO_INPUT, x: -0.45 } : { ...NO_INPUT };
+    const walking = this.step === 'tackle' && !this.good && this.missAt < 0;
+    const opponent = walking ? { ...NO_INPUT, x: -OPPONENT_WALK } : { ...NO_INPUT };
     return [you ?? { ...NO_INPUT }, opponent, { ...NO_INPUT }];
   }
 
@@ -119,16 +135,40 @@ export class Lesson {
         if (kicked === 'shoot') this.done();
         else if (waited > GIVE_UP || Math.hypot(p.x - 37, p.y) > 24 || (b.owner < 0 && this.clock > 12)) this.setUp();
         break;
-      case 'tackle':
-        if (b.owner === YOU) this.done();
-        else if (w.players[OPPONENT]!.x < -6 || (kicked !== null && waited > GIVE_UP)) this.setUp();
+      case 'tackle': {
+        const o = w.players[OPPONENT]!;
+        const tap = !!you?.shoot && !this.tackleWas;
+        this.tackleWas = !!you?.shoot;
+        if (b.owner === YOU) {
+          this.done();
+          break;
+        }
+        if (this.missAt >= 0) {
+          if (this.clock - this.missAt >= MISS_PAUSE) this.setUp();
+          break;
+        }
+        const near = Math.hypot(b.x - p.x, b.y - p.y);
+        if (tap && b.owner === OPPONENT && near <= TACKLE_HELP_REACH) {
+          // the lesson's help: the ball comes loose at his feet and he takes it, as a tackle in a match does a little closer
+          w.placeBall(p.x + (b.x - p.x) * 0.25, p.y + (b.y - p.y) * 0.25);
+          break;
+        }
+        // too early: the hint ("Closer!"), and he keeps coming, so the next tap can win it
+        if (tap && near > TACKLE_HELP_REACH) this.missed = true;
+        // he walked past: the hint, and the same picture again in a moment
+        if (o.x < p.x - 1.5 || o.x < -6) {
+          this.missed = true;
+          this.missAt = this.clock;
+        }
         break;
+      }
     }
   }
 
   private done(): void {
     this.good = true;
     this.needSprint = false;
+    this.missed = false;
     this.clock = 0;
   }
 }

@@ -1,4 +1,5 @@
 /** The screens around a match: pause, the result, and the words of the lesson. */
+import { resolveKits } from '../../../render/kits';
 import { crest, key, marks, painting, phone, shirt } from '../art';
 import { cx, esc } from '../html';
 import { LESSON_STEPS } from '../lesson';
@@ -18,6 +19,30 @@ export function pause(v: View): string {
     ? `${button(v, 'resume', p.resume)}${v.f.canSubstitute ? button(v, 'subs', p.subs) : ''}${button(v, 'settings', p.settings)}${button(v, 'controls', p.controls)}${button(v, 'restart', sure === 'restart' ? p.restartSure : p.restart, sure === 'restart' ? 'sure' : '')}${button(v, 'quit', sure === 'quit' ? p.quitSure : p.quit, sure === 'quit' ? 'sure' : '')}`
     : `${button(v, 'resume', p.resume)}${button(v, 'lesson', p.lesson)}${button(v, 'controls', p.controls)}${button(v, 'settings', p.settings)}${button(v, 'quit', p.quit)}`;
   return `<div class="shade left"></div><div class="pauseBox"><h1>${p.heading}</h1>${line}<nav class="list">${list}</nav></div>${helpLine(v)}`;
+}
+
+/**
+ * The half-time card (and the one before extra time in the cup): the score, three numbers of the match so far, Second half (or Extra time)
+ * and Substitutions. The match waits behind it; it starts by itself after 20 seconds with nobody pressing anything.
+ */
+export function halftime(v: View): string {
+  const x = t.break;
+  const m = v.match;
+  if (!m) return '';
+  const n = v.breakNumbers;
+  const stat = (name: string, a: number, b: number, unit = ''): string => {
+    const share = a + b === 0 ? 50 : (a / (a + b)) * 100;
+    return `<div class="stat"><b>${a}${unit}</b><span>${name}</span><b>${b}${unit}</b><div class="tug" style="--s:${share.toFixed(1)}%"></div></div>`;
+  };
+  const numbers = n
+    ? `<div class="stats" style="--a:${m.home.kits.home.main};--b:${m.away.kits.home.main}">${stat(x.shots, n.sides[0].shots, n.sides[1].shots)}${stat(x.onTarget, n.sides[0].onTarget, n.sides[1].onTarget)}${stat(x.possession, n.sides[0].possession, n.sides[1].possession, '%')}</div>`
+    : '';
+  const side = (team: MenuTeam): string => `<div class="hs" style="${colours(team)}"><div class="crestBox">${crest(team, v.pictures)}</div><b>${esc(team.shortName)}</b></div>`;
+  const extra = v.breakKind === 'extra';
+  return (
+    `<div class="shade"></div><div class="board breakCard"><p class="kicker">${extra ? x.extra : x.half}</p><div class="final">${side(m.home)}<b id="breakScore">${m.score[0]} - ${m.score[1]}</b>${side(m.away)}</div>${numbers}` +
+    `<div class="row">${button(v, 'secondHalf', extra ? x.extraGo : x.second, 'big')}${v.f.canSubstitute ? button(v, 'subs', x.subs, 'big') : ''}</div><p class="soft">${v.f.canSubstitute ? `${x.subsFree} ` : ''}${x.auto}</p></div>${helpLine(v)}`
+  );
 }
 
 export function result(v: View): string {
@@ -41,9 +66,16 @@ export function result(v: View): string {
   return (
     `<div class="shade"></div><div class="resultBox"><div class="final">${side(m.home, 0)}<div class="sc"><em>${m.after ? esc(m.after) : r.heading}</em><b id="finalScore">${m.score[0]} - ${m.score[1]}</b></div>${side(m.away, 1)}</div>` +
     `<div class="under2">${goals(0)}<div class="stats" style="--a:${m.home.kits.home.main};--b:${m.away.kits.home.main}">${stat(r.shots, (s) => s.shots)}${stat(r.onTarget, (s) => s.onTarget)}${stat(r.possession, (s) => s.possession, '%')}${stat(r.passes, (s) => s.passesDone)}<div class="stat flat">${cards(a)}<span>${r.cards}</span>${cards(b)}</div></div>${goals(1)}</div>` +
-    (best ? `<div class="best">${shirt(bestTeam.kits.home, best.number)}<div><em>${r.best}</em><b>${esc(best.name)}</b><span>${facts.join(', ')}</span></div></div>` : '') +
+    (best ? `<div class="best">${shirt(best.keeper ? keeperKit(m.home, m.away, best.team) : bestTeam.kits.home, best.number)}<div><em>${r.best}</em><b>${esc(best.name)}</b><span>${facts.join(', ')}</span></div></div>` : '') +
     `<div class="row">${v.f.cupMatch ? button(v, 'toCup', r.toCup, 'big') : `${button(v, 'rematch', r.rematch, 'big')}${button(v, 'changeTeams', r.changeTeams, 'big')}${button(v, 'menu', r.menu, 'big')}`}</div></div>${helpLine(v)}`
   );
+}
+
+/** The goalkeeper's kit of a side, as the match drew it (src/render/kits.ts picks it clear of both outfield kits). */
+function keeperKit(home: MenuTeam, away: MenuTeam, team: 0 | 1) {
+  const k = resolveKits(home, away);
+  const kk = team === 0 ? k.homeKeeper : k.awayKeeper;
+  return { main: kk.shirt, second: kk.shorts, numberColour: kk.number, pattern: 'plain' as const };
 }
 
 /** The card above the pitch during the lesson: what to do now, and which button it is. */
@@ -52,7 +84,7 @@ export function lesson(v: View): string {
   if (!l) return '';
   const x = t.lesson;
   const onPhone = v.phones[0].connected;
-  const words = l.step === 'run' && l.needSprint ? x.runSprint : x[l.step];
+  const words = l.step === 'run' && l.needSprint ? x.runSprint : l.step === 'tackle' && l.missed ? x.tackleMiss : x[l.step];
   const c = t.controls;
   const pad = l.step === 'tackle' ? { pass: c.press, shoot: c.tackle, through: c.switch, long: c.help } : { pass: c.pass, shoot: c.shoot, through: c.through, long: c.long };
   const lit = l.step === 'run' ? 'stick' : l.step === 'pass' ? 'pass' : 'shoot';
@@ -61,7 +93,7 @@ export function lesson(v: View): string {
     : `<div class="keys">${l.step === 'run' ? `${key('Shift', true)}${key('D', true)}` : `${key('D', true)}${key(l.step === 'pass' ? 'J' : 'K', true)}`}</div>`;
   const body = l.good
     ? `<div class="praise" data-k="g${l.index}"><b>${x.good[l.index] ?? x.good[0]}</b></div>`
-    : `<div class="task" data-k="t${l.index}${l.needSprint}">${picture}<div><h2>${words.head}</h2><p>${onPhone ? words.phone : words.keyboard}</p></div></div>`;
+    : `<div class="task" data-k="t${l.index}${l.needSprint}${l.missed}">${picture}<div><h2>${words.head}</h2><p>${onPhone ? words.phone : words.keyboard}</p></div></div>`;
   return `<div class="${cx('lessonCard', l.good && 'good')}">${marks(l.index + 1, LESSON_STEPS.length, 'prog')}${body}</div><button type="button" tabindex="-1" data-f="back" class="skipLesson">${onPhone ? x.skipPhone : `${x.skip} ${key('Esc')}`}</button>`;
 }
 

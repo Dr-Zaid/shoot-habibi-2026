@@ -32,7 +32,8 @@ export function fits(slot: number, bench: MenuPlayer): boolean {
 /** "Changes 1 of 5 · windows 1 of 3 · 2 waiting for the next stoppage": where the limits stand. */
 export function limitsText(v: MenuView): string {
   const waiting = v.queued > 0 ? ` · ${v.queued} waiting for the next stoppage` : '';
-  return `Changes ${v.changesMade} of 5 · stoppages used ${v.windowsUsed} of 3 (half-time is free)${waiting}`;
+  // (the simulation makes the half-time changes on the step the half ends; a change chosen later, on the half-time card, waits for a stoppage)
+  return `Changes ${v.changesMade} of 5 · stoppages used ${v.windowsUsed} of 3${waiting}`;
 }
 
 /** The ratings that matter for a position, for the one line of text beside each man. */
@@ -226,7 +227,7 @@ export interface PauseHost {
 
 const REASONS: Record<string, string> = {
   changes: 'No changes left (five at most)',
-  windows: 'No stoppage left for a change (three at most; half-time is free)',
+  windows: 'No stoppage left for a change (three at most)',
   duplicate: 'That change is already waiting',
   notOnPitch: 'He is not on the pitch',
   notOnBench: 'He cannot come on',

@@ -1,5 +1,5 @@
 /** Settings in five groups, and the picture of the controls. */
-import { key, phone } from '../art';
+import { key } from '../art';
 import { cx } from '../html';
 import { t } from '../texts';
 import { button, choice, heading, helpLine, onOff, tabs, type View } from '../view';
@@ -41,18 +41,40 @@ export function credits(v: View): string {
 </ul><div class="foot">${button(v, 'back', t.credits.back, 'big')}</div></div>${helpLine(v)}`;
 }
 
+/**
+ * The controls in two clear columns, Keyboard and Phone. The four kick keys and buttons mean one thing when you have the ball and another when
+ * they have it: each row says both, in the words the phone's buttons show (src/input/labels.ts).
+ */
 export function controls(v: View): string {
   const c = t.controls;
-  const say = c.say;
-  const col = (head: string, cls: string, ids: readonly [keyof typeof say, string, string][]): string =>
-    `<section class="${cls}"><h2>${head}</h2>${phone(
-      cls === 'attack' ? { pass: c.pass, shoot: c.shoot, through: c.through, long: c.long } : { pass: c.press, shoot: c.tackle, through: c.switch, long: c.help },
-    )}<dl>${ids.map(([id, name, k]) => `<div><dt>${key(k)}<b>${name}</b></dt><dd>${say[id]}</dd></div>`).join('')}</dl></section>`;
+  const dual: readonly (readonly [string, string, string])[] = [
+    ['J', c.pass, c.press],
+    ['K', c.shoot, `${c.tackleTap}<br>${c.slideHold}`],
+    ['U', c.through, c.switch],
+    ['I', c.long, c.help],
+  ];
+  const table = (first: (row: readonly [string, string, string]) => string): string =>
+    `<table class="dual"><thead><tr><th></th><th>${c.attacking}</th><th>${c.defending}</th></tr></thead><tbody>${dual
+      .map((r) => `<tr><td>${first(r)}</td><td><b>${r[1]}</b></td><td><b class="def">${r[2]}</b></td></tr>`)
+      .join('')}</tbody></table>`;
+  const line = (what: string, name: string, say = ''): string => `<li><span class="k">${what}</span><b>${name}</b>${say ? `<span>${say}</span>` : ''}</li>`;
+  const keyboard =
+    `<section class="kb"><h2>${c.keyboard}</h2>${table((r) => key(r[0]))}<ul class="plain">` +
+    line(`${key('W')}${key('A')}${key('S')}${key('D')}`, c.move) +
+    line(key('Shift'), c.sprint, c.sprintKeys) +
+    line(key('C'), c.close, c.closeSay) +
+    line(key('Esc'), c.pause) +
+    `</ul></section>`;
+  const phoneCol =
+    `<section class="ph"><h2>${c.phone}</h2>${table((r) => `<span class="pbtn">${r[1]}</span>`)}<ul class="plain">` +
+    line(`<span class="pbtn">${c.stick}</span>`, c.move, c.moveSay) +
+    line('<span class="pbtn">↗</span>', c.sprint, c.sprintTilt) +
+    line('<span class="pbtn">↻</span>', c.feint, c.feintSay) +
+    line('<span class="pbtn">❚❚</span>', c.pause, c.pauseSay) +
+    line('<span class="pbtn">⟲</span>', c.recentre, c.recentreSay) +
+    `</ul></section>`;
   return (
-    `<div class="shade"></div><div class="board controls">${heading(c.heading)}<div class="cols">` +
-    col(c.attack, 'attack', [['pass', c.pass, 'J'], ['shoot', c.shoot, 'K'], ['through', c.through, 'U'], ['long', c.long, 'I']]) +
-    col(c.defence, 'defend', [['press', c.press, 'J'], ['tackle', c.tackle, 'K'], ['switch', c.switch, 'U'], ['help', c.help, 'I']]) +
-    `</div><div class="always"><div>${key('W')}${key('A')}${key('S')}${key('D')}<b>${c.move}</b><span>${c.moveSay}</span></div><div>${key('Shift')}<b>${c.sprint}</b><span>${c.sprintPhone}</span></div><div><b>${c.feint}</b><span>${c.feintPhone}</span></div><div>${key('C')}<b>${c.close}</b></div><div>${key('Esc')}<b>${c.pause}</b></div></div>` +
+    `<div class="shade"></div><div class="board controls two">${heading(c.heading, c.dual)}<div class="cols">${keyboard}${phoneCol}</div>` +
     `<div class="foot">${button(v, 'back', c.back, 'big')}${v.f.playing === 'match' ? '' : button(v, 'lesson', c.lesson, 'big')}</div></div>${helpLine(v)}`
   );
 }

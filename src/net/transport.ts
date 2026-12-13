@@ -207,21 +207,54 @@ class PeerControllerLink implements ControllerLink {
   }
 }
 
+/**
+ * Registers a room: the kept code first (again while the broker still says it is taken, see `KEEP_TRIES`), then new codes. Pure apart from
+ * the `register` it is handed, so it is tested without the broker (tests/room-keep.test.ts).
+ */
+export async function registerRoom(
+  register: (code: string) => Promise<'ok' | 'taken' | string>,
+  makeCode: () => string,
+  keep: string | null,
+  wait: (ms: number) => Promise<void>,
+): Promise<string> {
+  if (keep) {
+    for (let i = 0; i < KEEP_TRIES; i++) {
+      const result = await register(keep);
+      if (result === 'ok') return keep;
+      if (result !== 'taken') throw new Error(result);
+      if (i < KEEP_TRIES - 1) await wait(KEEP_WAIT_MS);
+    }
+  }
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const code = makeCode();
+    const result = await register(code);
+    if (result === 'ok') return code;
+    if (result !== 'taken') throw new Error(result);
+  }
+  throw new Error('Could not find a free room code. Reload the page.');
+}
+
+/** A reloaded page asks for its old code this many times, this far apart (about 8 s in all), before it takes a new one. */
+export const KEEP_TRIES = 6;
+export const KEEP_WAIT_MS = 1500;
+
 export class PeerHostTransport implements HostTransport {
   onLink: (link: ControllerLink) => void = () => {};
   onError: (message: string) => void = () => {};
   private peer: Peer | null = null;
 
-  constructor(private readonly makeCode: () => string = makeRoomCode) {}
+  /**
+   * `keep`: the code this page had before it was reloaded (sessionStorage). It is asked for first, and again for a few seconds while the broker
+   * still holds it for the page that went away, so the phones of that page find this one by themselves. Then a new code.
+   */
+  constructor(
+    private readonly makeCode: () => string = makeRoomCode,
+    private readonly keep: string | null = null,
+    private readonly wait: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
+  ) {}
 
-  async open(): Promise<string> {
-    for (let attempt = 0; attempt < 8; attempt++) {
-      const code = this.makeCode();
-      const result = await this.tryRegister(code);
-      if (result === 'ok') return code;
-      if (result !== 'taken') throw new Error(result);
-    }
-    throw new Error('Could not find a free room code. Reload the page.');
+  open(): Promise<string> {
+    return registerRoom((code) => this.tryRegister(code), this.makeCode, this.keep, this.wait);
   }
 
   private tryRegister(code: string): Promise<'ok' | 'taken' | string> {
@@ -390,8 +423,11 @@ export class PeerPadTransport implements PadTransport {
           link.sendControl(hello);
           resolve(link);
         });
-        conn.on('error', (err) => fail(`Link error (${err.type}): ${err.message}`));
-        conn.on('close', () => fail('The computer closed the link.'));
+        // a link to a room that is not there also closes; the broker's "not found" comes a moment later and is the true reason, so it wins
+        // (the phone tells a computer that started a new game apart from a bad link by it: src/pad/joiner.ts)
+        const later = (msg: string) => setTimeout(() => fail(msg), 600);
+        conn.on('error', (err) => later(`Link error (${err.type}): ${err.message}`));
+        conn.on('close', () => later('The computer closed the link.'));
       });
     });
   }
