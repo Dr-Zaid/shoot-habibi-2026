@@ -16,7 +16,7 @@ import { World } from '../../src/sim/world';
 
 // ------------------------------------------------------------------ a real goal, recorded as the page records it (no browser, no bodies)
 
-interface Taped { rec: Recorder; skeletons: Skeleton[]; facts: GoalFacts; match: Match; seed: number }
+interface Taped { rec: Recorder; skeletons: Skeleton[]; facts: GoalFacts; match: Match; seed: number; headed: boolean }
 
 /** The first match from `seed` on that has a goal by `pick` (which match that is changes whenever the simulation does). */
 function tape(seed: number, pick: (m: Match) => boolean): Taped {
@@ -46,6 +46,7 @@ function tapeMatch(seed: number, pick: (m: Match) => boolean): Taped | null {
   const w = m.world;
   const p: StepPicture = { rigs: feed.rigs, keeper: (i) => w.players[i]!.keeper.side !== 0, ball: [0, 0, 0], ballTurn: [0, 0, 0, 1], ballSpin: [0, 0, 0], ballCut: false, time: 0, moodHome: 0, moodAway: 0, netSide: 0, net: null, kicker: -1 };
   let facts: GoalFacts | null = null;
+  let headed = false;
   const last = [0, 0, 0];
   for (let k = 0; k < 900; k++) {
     m.step([], [null]);
@@ -60,13 +61,14 @@ function tapeMatch(seed: number, pick: (m: Match) => boolean): Taped | null {
     p.time = w.time;
     p.kicker = w.lastKick.step === w.steps - 1 ? w.lastKick.player : -1;
     rec.push(p);
+    if (m.lastEvents.goal >= 0) headed = w.lastKick.part === 'header';
     if (m.lastEvents.goal >= 0) facts = { frame: rec.newest, last: rec.newest, side: w.ball.inNet as -1 | 1, scorer: feed.lastToucher, ownGoal: m.teamOf(feed.lastToucher) !== m.lastEvents.goal };
     if (facts && m.state !== 'goal') break;
   }
   if (!facts) throw new Error('the goal did not come again');
   rec.trim(rec.newest - 1);
   facts.last = rec.newest;
-  return { rec, skeletons, facts, match: m, seed };
+  return { rec, skeletons, facts, match: m, seed, headed };
 }
 
 const goals: Taped[] = [];
@@ -259,14 +261,15 @@ describe('slow motion', () => {
 
 describe('the director', () => {
   it('finds the kick, the man and the net in real goals', () => {
-    for (const { rec, facts } of goals) {
+    for (const { rec, facts, headed } of goals) {
       const s = tellGoal(rec, facts);
       expect(rec.kicker(s.contact)).toBe(facts.scorer);
       expect(s.contact).toBeLessThan(s.frame);
       expect(s.hit).toBeGreaterThan(s.frame);
       expect(Math.abs(s.crossY)).toBeLessThan(SIM.goal.width / 2);
       expect(s.dirX * facts.side).toBeGreaterThan(0);
-      expect(s.header).toBe(false);
+      // (Track P, 2026-12-13: there are headers now, and one of these goals is one; the story must say which)
+      expect(s.header).toBe(headed);
     }
   });
 

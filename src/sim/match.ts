@@ -121,7 +121,7 @@ export interface RefereeEvent {
   half: 1 | 2;
   /** The clock as the screen shows it when it happened. */
   clock: { minute: number; second: number };
-  kind: 'slide' | 'stand' | 'offside';
+  kind: 'slide' | 'stand' | 'air' | 'offside';
   /** The man who committed the offence: the tackler of a foul, the offside man of an offside (then `victim` is -1). */
   tackler: number;
   victim: number;

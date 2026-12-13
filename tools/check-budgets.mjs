@@ -1,6 +1,7 @@
 // Reads dist/ after `vite build` and checks the size budgets of the player code (queue Q3, plan steps 7 and 8):
 // - the `motion` chunk (everything under src/motion/, split out in vite.config.ts) must be under 100,000 bytes minified;
 // - the `goalkeeper` chunk (src/motion/keeper/, the goalkeeper's movements) must be under 30,000 bytes minified;
+// - the `airmoves` chunk (src/motion/air.ts, the headers, cushions, volleys and the standing tackle's poke) must be under 20,000 bytes minified;
 // - the `character` chunk (src/render/character.ts, the body built in code) must be under 60,000 bytes minified.
 // Fails if a chunk is missing, or if there is more than one of a kind, or if three.js has been inlined into it, or if
 // it is over its budget. Prints the gzip size too (for reference, not a bar). Run: node tools/check-budgets.mjs [distFolder]
@@ -12,6 +13,7 @@ const dist = resolve(process.argv[2] ?? 'dist');
 const BUDGETS = [
   { name: 'motion', what: 'movement', budget: 100_000 }, // bytes, minified (the plan quotes bytes)
   { name: 'goalkeeper', what: 'goalkeeper', budget: 30_000 }, // src/motion/keeper/, beside the movement code and not counted in it
+  { name: 'airmoves', what: 'air movements', budget: 20_000 }, // src/motion/air.ts (Track P: headers, cushions, volleys, the standing tackle's poke), beside it too
   { name: 'character', what: 'body', budget: 60_000 },
 ];
 // three.js has no business inside either chunk: motion is plain TypeScript, and the body imports three from its own chunk

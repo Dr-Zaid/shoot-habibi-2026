@@ -62,7 +62,7 @@ const intParam = (name: string): number | null => {
   return Number.isInteger(n) ? n : null;
 };
 let mode: Mode = params.get('mode') === 'practice' || params.has('ball') ? 'practice' : 'match';
-/** `?ball=curl|dip|chip|plain`: practice with the ball in front of the goal and a choice of shots (src/host/balltest.ts). */
+/** `?ball=curl|dip|chip|plain`: practice with the ball in front of the goal and a choice of shots; `?ball=cross`: crosses to head and volley (src/host/balltest.ts). */
 const ballTest = params.has('ball') ? new BallTest(params.get('ball')) : null;
 let halfMinutes: HalfMinutes = (HALF_MINUTES_OPTIONS as readonly number[]).includes(intParam('half') ?? -1) ? (intParam('half') as HalfMinutes) : 5;
 let difficulty: Difficulty = (DIFFICULTIES as readonly string[]).includes(params.get('difficulty') ?? '') ? (params.get('difficulty') as Difficulty) : 'normal';

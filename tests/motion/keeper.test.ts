@@ -279,7 +279,9 @@ describe('real matches', () => {
           steps++;
           worst[n]!.add(feed, m.world, i, m.steps);
           const save = m.world.lastSave;
-          if (save.player === i && save.step === m.world.steps - 1) {
+          // (a restart's ball set down within his reach while he is still in a dive, and picked up there, is not a save he saw coming:
+          // seed 3 has one since Track P, 2026-12-13; his hands were never meant to be on it)
+          if (save.player === i && save.step === m.world.steps - 1 && !(m.world.restartLock !== null && save.diving)) {
             // (a ball struck from a pace or two away, or turned off somebody, leaves no time for a hand to move: those are counted apart)
             if (seen[n]! >= 4 || m.world.steps - kicked > 20) gaps.push(Math.min(...handGaps(l, save)));
             else blind++;

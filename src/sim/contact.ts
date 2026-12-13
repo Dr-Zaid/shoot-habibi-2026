@@ -3,8 +3,8 @@
  * Pure geometry and one bounce: the world decides who can be hit and what a touch means (`World.ballMeetsBodies`).
  *
  * The test is swept: the ball's whole way during a sub-step is looked at, in the frame of the moving player, so the fastest shot cannot
- * jump over a leg between two positions. Nothing here knows about headers, chest control or volleys; a deliberate touch (the next step)
- * can use the same `sweepBody` to find the part and the height and then decide the ball's new way itself.
+ * jump over a leg between two positions. Nothing here knows about headers, chest control or volleys: those deliberate touches are the
+ * world's (`World.airTouch`); a man who is about to make one is left out of this bounce until his touch is decided.
  */
 import { SIM } from './config';
 import type { BallMotion } from './ballphysics';
@@ -33,8 +33,8 @@ export interface Capsule {
 
 const upright = (part: BodyPart, wx: number, wy: number, z0: number, z1: number, radius: number): Capsule => ({ part, ax: 0, ay: 0, az: z0, bx: 0, by: 0, bz: z1, radius, wx, wy });
 
-/** The body of a player of this height (m) on his feet, facing `heading`: the legs side by side, a torso as wide as the arms, a head. */
-export function standingBody(height: number, heading: number): Capsule[] {
+/** The body of a player of this height (m) on his feet, facing `heading`: the legs side by side, a torso as wide as the arms, a head. `lift`: his feet are this far off the ground (a jump). */
+export function standingBody(height: number, heading: number, lift = 0): Capsule[] {
   const lx = -Math.sin(heading); // to his left
   const ly = Math.cos(heading);
   const leg = C.legApart / 2;
@@ -42,9 +42,9 @@ export function standingBody(height: number, heading: number): Capsule[] {
   const hip = C.hip * height;
   const top = C.shoulder * height - C.torsoRadius;
   return [
-    upright('legs', lx * leg, ly * leg, 0, hip, C.legRadius),
-    upright('torso', lx * tor, ly * tor, hip, top, C.torsoRadius),
-    upright('head', 0, 0, C.head * height, C.head * height, C.headRadius),
+    upright('legs', lx * leg, ly * leg, lift, hip + lift, C.legRadius),
+    upright('torso', lx * tor, ly * tor, hip + lift, top + lift, C.torsoRadius),
+    upright('head', 0, 0, C.head * height + lift, C.head * height + lift, C.headRadius),
   ];
 }
 

@@ -361,6 +361,83 @@ export const SIM = {
   },
 
   /**
+   * The ball in the air (Track P, step 1 of the mechanics): headers, chest and thigh control, volleys. A kick button let go while the ball
+   * is loose and up (not at his feet) plans a touch: the world plays the ball's own flight ahead (`pathOf`) and takes the first moment in
+   * `windowSeconds` at which a part of him can meet it there in time: the head (standing, stooping, or after a jump), or the foot (a volley,
+   * below `volleyTop`). He then goes to that spot, crouches and jumps when he must, and the touch happens when the ball is really there.
+   * Chest and thigh control need no button: a dropping ball that is coming at him at chest or thigh height is cushioned by itself.
+   * Numbers: research 10.9 (jump height, header ball speed); the rest is our choice and says so.
+   */
+  air: {
+    /** How far ahead a press looks for the ball (s), and the fewest steps to a touch it plans. */
+    windowSeconds: 0.9,
+    minLeadSteps: 2,
+    /** A volley is a swing of the leg: it needs at least this many steps (the kick's own contact delay for a shot, 0.13 s). */
+    volleyLeadSteps: 8,
+    /** A press for a ball not yet in reach is kept this long (s) and taken up as soon as the ball can be met. */
+    waitSeconds: 0.5,
+    /** His jump (m the feet leave the ground by, at the top), by heading rating 1, 75, 99. Research 10.9: countermovement jumps of 36 to 42 cm, more with a run and an arm swing. */
+    jump: { lo: 0.3, mid: 0.45, hi: 0.58 },
+    /** The countermovement before he leaves the ground (s), and how long he needs on landing before he moves freely again (s). */
+    crouchSeconds: 0.15,
+    landSeconds: 0.2,
+    /** The ball may be met this far below the middle of his head by bending at the waist (m, a stooping header). */
+    stoop: 0.5,
+    /** How far his head or his foot reaches out sideways from where his body gets to (m): a lean, a stretch. */
+    lean: 0.35,
+    /** The touch happens when the ball is within the part's radius + the ball's + this (m) of where the part is. */
+    slack: 0.1,
+    /** A foot reaches a volley from `volleyLow` (a half-volley just off the ground) up to `volleyTop` (the ball's centre, m). */
+    volleyLow: 0.18,
+    volleyTop: 1.0,
+    /** Where the volleying foot meets the ball from his body (m): ahead and to the side, as for a kick. */
+    volleyAhead: 0.55,
+    /** Chest and thigh: the bands of the ball's centre, as shares of his height (thigh 0.30 to 0.55, chest 0.62 to 0.82). */
+    thighLow: 0.3,
+    thighTop: 0.55,
+    chestLow: 0.62,
+    chestTop: 0.82,
+    /** Chest and thigh control: the ball must come at him from his front half, slower than `controlMax` m/s (relative: a harder ball is a block, not a touch); it is planned this far ahead (s). */
+    controlMax: 17,
+    controlLook: 0.35,
+    /** A cushion needs the ball seen coming: at least this many steps before it arrives (0.15 s; our choice, a reaction). Later, it hits him. */
+    controlLeadSteps: 9,
+    /** A cushion sends the ball off at `cushion` m/s along the stick (up `cushionUp` m/s), more for a poor touch (`cushionBad`, rising with the ball's speed). Our choice. */
+    cushion: 0.55,
+    cushionUp: 0.3,
+    cushionThigh: 0.35,
+    /** A chest or a thigh reaches out from his body only this far (m) to meet the ball; he has to be there (a head or a foot stretches `lean`). */
+    controlLean: 0.12,
+    cushionBad: 6.5,
+    /** Below this quality (0 to 1) the touch is a bad one: it bounces off him. */
+    badBelow: 0.32,
+    /** How the ball leaves a header (m/s and degrees above level), by what he meant: at goal, a pass, a clearance, a flick-on. Research 10.9: 13 m/s balls headed for power left faster than they came; 18 m/s is cited for match headers. */
+    headShot: { min: 12, max: 20, pitch: -7 },
+    headPass: { min: 6, max: 12, pitch: 16 },
+    headClear: { min: 13, max: 19, pitch: 38 },
+    headFlick: { keep: 0.65, pitch: 8 },
+    /** Of the ball's own speed into him, this share comes back on top (a header redirects a fast ball, it does not stop it). */
+    headCarry: 0.3,
+    /** The spread of a header's aim (rad, one standard deviation) at heading 1 and 99, and how much worse the worst timing makes it. Our choice. */
+    headSpreadLo: (14 * Math.PI) / 180,
+    headSpreadHi: (3.5 * Math.PI) / 180,
+    timingSpread: 1.2,
+    /** A volley: the shot's own speed times `volleyKeep` (worse timed, slower), the spread and the extra lift for a ball met high. Our choice. */
+    volleyKeep: 0.9,
+    volleySpread: (7 * Math.PI) / 180,
+    volleyLift: 0.35,
+    /** The best time between letting go of the button and the touch (s) beyond what the jump needs; pressed earlier than `earlyFree` past it costs accuracy. */
+    earlyFree: 0.25,
+    /** In the air he cannot steer: he keeps at most this much of his speed along the ground (m/s). */
+    flightSpeed: 2.5,
+    /** Two men rising for the same ball: who wins (heading, strength, timing, how much higher he gets). A foul in the air is rare: a push or a high foot from a loser who came in late and fast. */
+    duelRange: 1.4,
+    duelSteps: 6,
+    foulShare: 0.08,
+    foulLate: 0.35,
+  },
+
+  /**
    * The goalkeeper's body and hands (Milestone 3, step 4). Only a player marked as a keeper (`World.setKeeper`) has hands,
    * and only inside his own penalty area. The hands are an ellipsoid round his body centre: a ball inside it is his.
    * Numbers: the dive is sized to research section 10.5 (a side dive about 0.6 s over about 3 m, a stretch to the top

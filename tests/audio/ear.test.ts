@@ -2,7 +2,10 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { whistleRank, MatchEar, type Cue } from '../../src/audio/ear';
 import { QUIET_HIT } from '../../src/audio/goal';
 import { AWAY_TEST, HOME_TEST } from '../../src/data/teams';
+import { SIM } from '../../src/sim/config';
 import { Match, type MatchEvents, type RefereeEvent } from '../../src/sim/match';
+
+const HALF = SIM.pitch.length / 2;
 
 /**
  * Whole matches, listened to step by step. What the ear says is compared with what the match itself recorded, so "once and only once" is a
@@ -14,6 +17,9 @@ interface Note {
   ev: MatchEvents;
   cues: Cue[];
   target: number;
+  /** How far behind its goal line the ball is (m; 0 in front of it) and whether the match counts it as in the goal. */
+  depth: number;
+  inNet: number;
 }
 interface Heard {
   match: Match;
@@ -44,12 +50,13 @@ function listen(seed: number): Heard {
   while (!match.finished) {
     match.step();
     const cues = ear.observe(match);
-    notes.push({ step: match.steps, state: match.state, ev: { ...match.lastEvents }, cues, target: ear.target });
+    notes.push({ step: match.steps, state: match.state, ev: { ...match.lastEvents }, cues, target: ear.target, depth: Math.max(0, Math.abs(match.world.ball.x) - HALF), inNet: match.world.ball.inNet });
   }
   return { match, notes, frame };
 }
 
-const SEEDS = [3, 8, 19, 24, 30, 46, 57, 62, 64];
+// (seed 1 added 2026-12-13, Track P: with headers and crosses none of the other nine matches hits the frame any more; the sim changed, not the ear)
+const SEEDS = [1, 3, 8, 19, 24, 30, 46, 57, 62, 64];
 let all: Heard[] = [];
 beforeAll(() => {
   all = SEEDS.map(listen);
@@ -113,28 +120,47 @@ describe('the goal, in real matches', () => {
     expect(hits).toBeGreaterThan(0);
   });
 
-  it('sounds the net once for every goal, before the roar', () => {
+  it('sounds the net once for every goal that goes into it, before the roar, and never for a goal that does not', () => {
+    // The truth is the simulation's own record of the ball: a goal whose ball goes on into the goal reaches the cords; a goal given for a
+    // ball whose centre was only just over the line when the keeper or a body sent it back out never gets deep enough to touch them.
     let goals = 0;
+    let netted = 0;
     let inTime = 0;
+    let shallow = 0;
     for (const h of all) {
-      const scored = h.notes.filter((n) => n.ev.goal >= 0);
-      goals += scored.length;
       const nets = of(h, 'net');
-      expect(nets).toHaveLength(scored.length);
-      scored.forEach((n, i) => {
+      const nettedBefore = netted;
+      h.notes.forEach((n, at) => {
+        if (n.ev.goal < 0) return;
+        goals++;
+        // the ball's way from the goal until it is out of the goal again (the restart puts it on the centre spot)
+        let end = at + 1;
+        while (end < h.notes.length && h.notes[end]!.inNet !== 0) end++;
+        const until = h.notes[Math.min(end, h.notes.length - 1)]!.step;
+        const deepest = Math.max(...h.notes.slice(at, end).map((x) => x.depth));
+        const heard = nets.filter((c) => c.step > n.step && c.step <= until);
         const roar = n.cues.find((c) => c.kind === 'crowd' && (c.reaction === 'goalHome' || c.reaction === 'goalAway'));
         expect(roar).toMatchObject({ reaction: n.ev.goal === 0 ? 'goalHome' : 'goalAway' });
-        const netAfter = (nets[i]!.step - n.step) / 60;
-        expect(netAfter).toBeGreaterThan(0);
+        if (deepest < 0.5) {
+          shallow++;
+          expect(heard, `goal at step ${n.step}, the ball no deeper than ${deepest.toFixed(2)} m`).toHaveLength(0);
+          return;
+        }
+        netted++;
+        expect(heard, `goal at step ${n.step}, the ball ${deepest.toFixed(2)} m deep`).toHaveLength(1);
+        const netAfter = (heard[0]!.step - n.step) / 60;
         // the stands wait for the net up to 0.6 s: a ball that only trickles over the line is roared at before it has crept that far
         if (roar?.kind !== 'crowd') return;
         if (netAfter < 0.55) expect(roar.delay).toBeGreaterThan(netAfter);
         else expect(roar.delay).toBe(0.6);
         inTime += netAfter < 0.55 ? 1 : 0;
       });
+      // and no net sound anywhere but after a goal that went in
+      expect(nets).toHaveLength(netted - nettedBefore);
     }
     expect(goals).toBeGreaterThan(4);
-    expect(inTime / goals).toBeGreaterThan(0.75);
+    expect(shallow).toBeLessThan(goals / 4);
+    expect(inTime / netted).toBeGreaterThan(0.75);
   });
 });
 

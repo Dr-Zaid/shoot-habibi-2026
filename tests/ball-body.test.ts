@@ -73,7 +73,8 @@ describe('a ball in the air bounces off a man instead of going through him', () 
       run(w, 1);
       if (w.ball.owner === 1) controlled = i;
     }
-    expect(w.bodyHits).toBeGreaterThan(0);
+    // (Track P) a slow ball dropping on his chest is cushioned now (src/sim/air.ts), no longer a bare bounce off him
+    expect(w.bodyHits + w.airTouches.chest + w.airTouches.thigh).toBeGreaterThan(0);
     expect(controlled).toBeGreaterThan(5);
   });
 
@@ -87,6 +88,7 @@ describe('a ball in the air bounces off a man instead of going through him', () 
   it('a running man gives the ball his own speed', () => {
     const hit = (speed: number) => {
       const w = shotAt(12, 0, 1.25, { d: 3 });
+      w.cushions = false; // (Track P) the bare bounce is what is measured here: a 12 m/s ball at his chest would be cushioned
       w.players[1]!.speed = speed;
       for (let i = 0; i < 30 && w.bodyHits === 0; i++) w.step([NO_INPUT, { ...NO_INPUT, x: -1, sprint: speed > 5 ? 1 : 0 }]);
       expect(w.bodyHits).toBe(1);

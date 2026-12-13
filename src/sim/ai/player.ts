@@ -11,7 +11,8 @@ import { pathOf } from '../ballphysics';
 import { SIM } from '../config';
 import type { Rng } from '../rng';
 import { wrapPi, type Player, type SimInput } from '../world';
-import { carrierDecide, considerTackle, interceptPoint, isReceiver } from './ball';
+import { meetPoint } from './air';
+import { carrierDecide, considerTackle, isReceiver } from './ball';
 import { defenceOf, pressDecide } from './defend';
 import { keeperDecide } from './keeper';
 import { setMove } from './steer';
@@ -53,7 +54,7 @@ export function decide(t: TeamBrain, slot: number, m: AiMatch, rng: Rng): void {
   if (play && isReceiver(t, index) && ball.owner !== index) {
     pb.state = 'chase';
     if (ball.owner < 0) {
-      const at = interceptPoint(m, w.players[index]!);
+      const at = meetPoint(m, w.players[index]!, t.pass?.cross !== true);
       pb.tx = at.x;
       pb.ty = at.y;
     } else {
@@ -67,8 +68,8 @@ export function decide(t: TeamBrain, slot: number, m: AiMatch, rng: Rng): void {
     if (t.chaser === slot) {
       pb.state = 'chase';
       if (play) {
-        // a loose ball: run to where he can meet it
-        const at = interceptPoint(m, w.players[index]!);
+        // a loose ball: run to where he can meet it (in the air, where his head or his chest can)
+        const at = meetPoint(m, w.players[index]!);
         pb.tx = at.x;
         pb.ty = at.y;
       } else {

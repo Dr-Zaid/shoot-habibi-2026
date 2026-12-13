@@ -35,6 +35,10 @@
  * flicker near the opponent" bug): at the press it is defence when the other team holds the ball and attack when his own does; with
  * the ball loose it is the settled mode (src/sim/mode.ts, with hysteresis: it turns to defence only after the other team has held the
  * ball for a quarter of a second). The same settled mode is what the phone writes on its buttons, so the labels never flicker.
+ * The ball in the air (Track P): while the ball is loose and up and his man can get to it (`World.airChance`), a button pressed means a
+ * touch on it whoever had the ball last: Shoot a header (or a volley) at goal, Pass a headed pass, Long a clearance, Through a flick-on. The
+ * assist turns a header at goal to the goal and a headed pass to the teammate the stick points at (`airAssist`). While his own team's
+ * lofted ball is in the air, control moves to the teammate it is meant for, so he can go up for it.
  * Pure and deterministic: its only random numbers are its own generator's (seeded from the match's seed, so the match's
  * own sequence is untouched).
  */
@@ -84,6 +88,13 @@ export const CONTROL = {
   engaged: 4,
   /** Call help held this many steps (30 = half a second) sends the keeper out; he stays out while it is held. */
   keeperOutHold: 30,
+  /** His team's lofted ball has been in the air this many steps (12 = 0.2 s) before control moves to the teammate it is for. */
+  airSwitchSteps: 12,
+  /** The air assist: a header at goal is turned to the goal when the stick is within this angle of it; a headed pass goes to the teammate nearest the stick within `airPassCone`. */
+  airGoalCone: (60 * Math.PI) / 180,
+  airPassCone: (35 * Math.PI) / 180,
+  /** How far ahead (s) a ball in the air is looked at when a button is pressed: a little longer than the world's own window, so a press as it comes is read as one. */
+  airLook: 1.2,
 } as const;
 
 export interface HumanSeat {
@@ -103,6 +114,7 @@ export interface SwitchRecord {
 }
 
 const KICKS: readonly KickKind[] = ['pass', 'shoot', 'through', 'long'];
+const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /**
  * Who a kick would go to if he let go of the button right now, as a player index, or -1 (nobody: he does not hold the ball, or nobody is
@@ -150,6 +162,8 @@ export class HumanControl {
   /** Each button's state on the last step, and the meaning it got when it was pressed (true: defence). Kept until it is let go. */
   private readonly down: Record<KickKind, boolean[]> = { pass: [], shoot: [], through: [], long: [] };
   private readonly defMeaning: Record<KickKind, boolean[]> = { pass: [], shoot: [], through: [], long: [] };
+  /** The button was pressed for a ball in the air (Track P): a header, a volley, a clearance. Kept until it is let go. */
+  private readonly airMeaning: Record<KickKind, boolean[]> = { pass: [], shoot: [], through: [], long: [] };
   /** A kick button with the defence meaning, or held while the settled mode is defence, is used up until it is let go (by button): it never starts a kick, or charges one, afterwards. */
   private readonly spent: Record<KickKind, boolean[]> = { pass: [], shoot: [], through: [], long: [] };
   /** Call help: the button was pressed while defending and is still down; how many steps it has been held. */
@@ -185,6 +199,7 @@ export class HumanControl {
         this.spent[k].push(false);
         this.down[k].push(false);
         this.defMeaning[k].push(false);
+        this.airMeaning[k].push(false);
       }
       this.helpOn.push(false);
       this.helpHeld.push(0);
@@ -394,19 +409,23 @@ export class HumanControl {
    * attack when his own does, the settled mode when the ball is loose) and keeps it until it is let go; a button held while
    * the settled mode is defence is used up too (it never starts a kick). Called once a step for each human, before anything reads it.
    */
-  private readButtons(h: number, hin: SimInput, holder: Holder): void {
+  private readButtons(h: number, hin: SimInput, holder: Holder, air = false): void {
     const mode = (this.tracker[h] as ModeTracker).mode;
     for (const k of KICKS) {
       if (!hin[k]) {
         this.down[k][h] = false;
         this.defMeaning[k][h] = false;
+        this.airMeaning[k][h] = false;
         this.spent[k][h] = false;
         continue;
       }
       if (!this.down[k][h]) {
         this.down[k][h] = true;
-        this.defMeaning[k][h] = holder === 'theirs' || (holder === 'loose' && mode === 'defence');
+        // a ball in the air that his man can get to: every button is a touch on it (Track P), whoever had it last
+        this.airMeaning[k][h] = air && holder === 'loose';
+        this.defMeaning[k][h] = !this.airMeaning[k][h] && (holder === 'theirs' || (holder === 'loose' && mode === 'defence'));
       }
+      if (this.airMeaning[k][h] && holder === 'loose') continue;
       if (this.defMeaning[k][h] || mode === 'defence' || holder === 'theirs') this.spent[k][h] = true;
     }
   }
@@ -430,7 +449,7 @@ export class HumanControl {
     // the settled mode, then the meaning of each button that was just pressed; a button pressed (or held) while the other team has
     // the ball, or while the settled mode is defence, is used up until it is let go, so it never starts a kick afterwards
     (this.tracker[h] as ModeTracker).update(this.holderOf(m, h));
-    this.readButtons(h, hin, this.holderOf(m, h));
+    this.readButtons(h, hin, this.holderOf(m, h), this.airFor(m, cur));
 
     // Call help (button 4): a press while defending asks a second teammate to press; held for half a second the keeper comes out
     const tb = m.brains?.teams[team];
@@ -470,6 +489,16 @@ export class HumanControl {
     }
 
     if (this.busy(pCur)) return;
+
+    // his own team's ball in the air, meant for a teammate: he takes that teammate, so he can go up for it (Track P)
+    const tp = m.brains?.teams[team].pass;
+    if (owner === null && tp && tp.to !== cur && tp.from === ball.lastTouch && w.steps - w.lastKick.step >= CONTROL.airSwitchSteps && (ball.z > 1 || ball.vz > 2)) {
+      const to = tp.to;
+      if (to % STARTERS !== 0 && !this.heldByOther(h, to) && (w.players[to] as Player).active && !this.busy(w.players[to] as Player)) {
+        this.setControl(m, h, to, 'receive');
+        return;
+      }
+    }
 
     // attacking: control goes to the teammate who holds the ball
     if (owner !== null && owner.team === team) {
@@ -583,7 +612,71 @@ export class HumanControl {
       }
       break;
     }
+    // a button let go for a ball in the air: the assist turns a header at goal to the goal, a headed pass to the teammate the stick points at
+    for (const kind of KICKS) {
+      if (!this.assist || !p.prev[kind] || out[kind] || !this.airMeaning[kind][h]) continue;
+      const a = this.airAssist(m, idx, kind, out.x, out.y);
+      if (!a) break;
+      const len = Math.min(1, Math.max(CONTROL.releaseStick, Math.hypot(out.x, out.y)));
+      out.x = a.dx * len;
+      out.y = a.dy * len;
+      if (a.to >= 0 && m.brains) m.brains.teams[p.team as 0 | 1].pass = { from: idx, to: a.to, x: (w.players[a.to] as Player).x, y: (w.players[a.to] as Player).y, until: m.steps + 180 };
+      break;
+    }
     return out;
+  }
+
+  /** Can his man get to the ball in the air now (it is loose and up, and a header or a volley is in reach)? */
+  private airFor(m: Match, idx: number): boolean {
+    const w = m.world;
+    const p = w.players[idx] as Player | undefined;
+    if (!p || w.ball.owner >= 0) return false;
+    if (w.ball.z <= SIM.possession.gainMaxHeight + 0.1 && w.ball.vz <= 1.5) return false;
+    return w.airChance(idx, Math.cos(p.heading), Math.sin(p.heading), CONTROL.airLook) !== null || p.air.active;
+  }
+
+  /**
+   * Where the assist sends a touch in the air: a header or volley at goal (Shoot) to the goal when the stick is within `airGoalCone` of
+   * it (the far half of the goal from the keeper); a headed pass or flick-on (Pass, Through) to the teammate nearest the stick within
+   * `airPassCone`; anything else along the stick. The world adds the header's own spread.
+   */
+  private airAssist(m: Match, idx: number, kind: KickKind, x: number, y: number): { dx: number; dy: number; to: number } | null {
+    const w = m.world;
+    const p = w.players[idx] as Player;
+    const b = w.ball;
+    const mag = Math.hypot(x, y);
+    const aim = mag > SIM.player.stickDeadzone ? Math.atan2(y, x) : p.heading;
+    const team = p.team as 0 | 1;
+    const dir = m.attackDir[team] as number;
+    if (kind === 'shoot') {
+      const gx = dir * (SIM.pitch.length / 2);
+      const gk = w.players[(1 - team) * STARTERS] as Player;
+      const half = SIM.goal.width / 2 - 0.7;
+      const ty = gk.y > 0 ? -half * 0.6 : half * 0.6;
+      const a = Math.atan2(ty - b.y, gx - b.x);
+      if (Math.abs(wrapAngle(a - aim)) > CONTROL.airGoalCone) return null;
+      return { dx: Math.cos(a), dy: Math.sin(a), to: -1 };
+    }
+    if (kind === 'long') return null;
+    let best = -1;
+    let bestOff = CONTROL.airPassCone;
+    for (let s = 1; s < STARTERS; s++) {
+      const j = team * STARTERS + s;
+      if (j === idx) continue;
+      const q = w.players[j] as Player;
+      if (!q.active) continue;
+      const d = Math.hypot(q.x - b.x, q.y - b.y);
+      if (d < 3 || d > 30) continue;
+      const off = Math.abs(wrapAngle(Math.atan2(q.y - b.y, q.x - b.x) - aim));
+      if (off < bestOff) {
+        bestOff = off;
+        best = j;
+      }
+    }
+    if (best < 0) return null;
+    const q = w.players[best] as Player;
+    const a = Math.atan2(q.y - b.y, q.x - b.x);
+    return { dx: Math.cos(a), dy: Math.sin(a), to: best };
   }
 
   private passUsed(h: number): boolean {

@@ -16,7 +16,9 @@ import type { DribbleView } from '../motion/dribble';
 import { CELEB } from '../motion/celebrate';
 import type { Locomotion } from '../motion/locomotion';
 import { makeActionView, type ActionView } from '../motion/action';
-import { fillActionView } from '../render/feed';
+import { makeAirView, type AirView } from '../motion/air';
+import { fillActionView, fillAirView } from '../render/feed';
+import { BallPath } from '../sim/ballphysics';
 
 export interface TraceStep {
   /** Step index from 0 and time in seconds. */
@@ -71,6 +73,8 @@ export interface TraceStep {
   pushed: boolean;
   // ---- the slide, the knock-down and the throw-in (Milestone 4 drawing): what the movement solver reads, as the game page fills it
   act: ActionView;
+  // ---- Track P: the touch in the air or the standing tackle's poke, as the game page fills it
+  air: AirView;
 }
 
 export interface TraceSegment {
@@ -99,6 +103,10 @@ export interface TraceDef {
   p2?: { x: number; y: number; heading: number; input: (t: number) => SimInput };
   /** Milestone 4: he takes a throw-in: the ball is in his hands at the start and the restart is locked to him (what the match does). */
   throwIn?: boolean;
+  /** Track P: the ball is sent through the air on step `at` from (x, y, z) at (vx, vy, vz), and drawn. */
+  launch?: { at: number; x: number; y: number; z: number; vx: number; vy: number; vz: number };
+  /** Track P: the opponent (player 2) has the ball at his feet at the start, and it is drawn. */
+  p2Ball?: boolean;
   /**
    * Step 6: called on every step, before the solver steps, with the time (s) and the solver: the place to start a
    * celebration, set the look target and the call-for-the-ball flag. Never changes the simulation. Used by the review page and
@@ -654,7 +662,82 @@ export const TRACE_THROW: TraceDef = {
   ],
 };
 
+// ------------------------------------------------------------------ Track P: the ball in the air, and the standing tackle
+
+/**
+ * A ball sent along +x at `speed` m/s from `from` metres short of (tx, ty), starting `z0` high, whose middle comes down through `z` over that
+ * spot: the upward speed found by playing the ball's own flight (`BallPath`). Returns the launch and the step it gets there.
+ */
+function ballOnto(tx: number, ty: number, z: number, from: number, speed: number, z0: number): { launch: NonNullable<TraceDef['launch']>; steps: number } {
+  for (let up = z0 > 1 ? -3 : 2; up < 12; up += 0.05) {
+    const path = new BallPath({ x: tx - from, y: ty, z: z0, vx: speed, vy: 0, vz: up, wx: 0, wy: 0, wz: 0 });
+    path.upTo(300);
+    for (let i = 1; i < 300; i++) {
+      const pz = path.z[i] as number;
+      if (pz >= z - 0.03 && pz <= z + 0.03 && pz < (path.z[i - 1] as number)) {
+        if (Math.abs((path.x[i] as number) - tx) < 0.4) return { launch: { at: 0, x: tx - from, y: ty, z: z0, vx: speed, vy: 0, vz: up }, steps: i };
+        break;
+      }
+    }
+  }
+  throw new Error('no flight found');
+}
+
+/** One touch in the air by a man standing at (-20, 0) facing the ball (it comes along +x): the ball sent 0.5 s in, the button (if any) pressed `press` steps before it arrives and held `hold` steps, aimed along (ax, ay). */
+function airTrace(name: string, z: number, from: number, speed: number, z0: number, button: KickKind | null, press: number, hold: number, ax: number, ay: number, dx = 0): TraceDef {
+  const x0 = -20;
+  const b = ballOnto(x0 + dx, 0, z, from, speed, z0);
+  const at = 30;
+  const arrive = at + b.steps;
+  const down = arrive - press;
+  return {
+    name,
+    startX: x0,
+    startY: 0,
+    startHeading: Math.PI,
+    launch: { ...b.launch, at },
+    segments: [
+      stand('stand', down * SIM.dt),
+      { name: 'press', seconds: hold * SIM.dt, input: () => ({ ...NO_INPUT, ...(button ? { [button]: true } : {}), x: button ? ax : 0, y: button ? ay : 0 }) },
+      { name: 'let go', seconds: SIM.dt, input: () => ({ ...NO_INPUT, x: button ? ax * 0.2 : 0, y: button ? ay * 0.2 : 0 }) },
+      stand('after', 2.2),
+    ],
+  };
+}
+
+/** A jumping header back the way the ball came, pressed in good time. */
+export const TRACE_HEADER = airTrace('jumping header', 2.15, 18, 14, 0.11, 'shoot', 46, 8, -1, 0);
+/** A standing header, pressed late (no time to jump). */
+export const TRACE_HEADER_STAND = airTrace('standing header', 1.5, 14, 12, 0.11, 'pass', 14, 5, 0, 1);
+/** A dropping ball cushioned on the chest (no button). */
+export const TRACE_CHEST = airTrace('chest control', 1.32, 7, 9, 2.4, null, 10, 1, 0, 0, 0.2);
+/** A low lob taken on the thigh (no button). */
+export const TRACE_THIGH = airTrace('thigh control', 0.8, 4, 8, 0.11, null, 10, 1, 0, 0, 0.2);
+/** A volley back the way the ball came, at hip height. */
+export const TRACE_VOLLEY = airTrace('volley', 0.6, 14, 11, 0.11, 'shoot', 30, 6, -1, -0.3, -0.5);
+
+/** The standing tackle: an opponent stands with the ball 1.7 m away; a tap of the tackle button, the step and the poke. */
+export const TRACE_POKE: TraceDef = {
+  name: 'standing tackle',
+  startX: -20,
+  startY: 0,
+  startHeading: 0,
+  p2: { x: -18.5, y: 0.3, heading: Math.PI, input: () => ({ ...NO_INPUT }) },
+  p2Ball: true,
+  segments: [
+    stand('stand', 0.6),
+    { name: 'tackle', seconds: SIM.dt, input: () => ({ ...NO_INPUT, tackle: true }) },
+    stand('after', 1.6),
+  ],
+};
+
 export const TRACES: Record<string, TraceDef> = {
+  header: TRACE_HEADER,
+  headerStand: TRACE_HEADER_STAND,
+  chest: TRACE_CHEST,
+  thigh: TRACE_THIGH,
+  volley: TRACE_VOLLEY,
+  poke: TRACE_POKE,
   slide: TRACE_SLIDE,
   slideJog: TRACE_SLIDE_JOG,
   knocked: TRACE_KNOCKED,
@@ -681,6 +764,7 @@ export const TRACES: Record<string, TraceDef> = {
 
 /** Run a trace through the real simulation. Player 0 is the only active player. */
 const actScratch = makeActionView();
+const airScratch = makeAirView();
 
 export function runTrace(def: TraceDef): TraceStep[] {
   const world = new World();
@@ -708,12 +792,21 @@ export function runTrace(def: TraceDef): TraceStep[] {
     world.ball.x = def.startX + Math.cos(def.startHeading) * SIM.possession.gapWalk;
     world.ball.y = def.startY + Math.sin(def.startHeading) * SIM.possession.gapWalk;
   }
+  if (def.p2 && def.p2Ball) {
+    world.placeBall(def.p2.x + Math.cos(def.p2.heading) * 0.6, def.p2.y + Math.sin(def.p2.heading) * 0.6);
+    world.ball.owner = 1;
+  }
   const out: TraceStep[] = [];
   const inputs: (SimInput | null)[] = [null, null];
   let i = 0;
   for (const seg of def.segments) {
     const n = Math.round(seg.seconds / SIM.dt);
     for (let s = 0; s < n; s++) {
+      if (def.launch && i === def.launch.at) {
+        const L = def.launch;
+        world.placeBall(L.x, L.y);
+        Object.assign(world.ball, { z: L.z, vx: L.vx, vy: L.vy, vz: L.vz });
+      }
       inputs[0] = seg.input(s * SIM.dt, n > 1 ? s / (n - 1) : 1);
       inputs[1] = def.p2 ? def.p2.input(i * SIM.dt) : null;
       world.step(inputs);
@@ -769,6 +862,7 @@ export function runTrace(def: TraceDef): TraceStep[] {
         touchSteps: p.touchSteps,
         pushed: world.lastPush.player === 0 && world.lastPush.step === world.steps - 1,
         act: { ...fillActionView(world, 0, p, actScratch) },
+        air: { ...fillAirView(world, p, airScratch) },
       });
       i++;
     }

@@ -114,6 +114,11 @@ export class MatchStats {
       this.lastKickStep = k.step;
       const team = m.teamOf(k.player);
       const man = this.man(k.player);
+      // (Track P) a pass met in the air by a teammate, with a header or a volley on, reached him
+      if (this.pending && k.part !== 'foot' && team === this.pending.team && k.player !== this.pending.from) {
+        this.side[team]!.passesDone++;
+        this.pending.man.passesDone++;
+      }
       this.pending = null;
       this.kicker = { team, man, step: now };
       if (k.kind === 'shoot') {
@@ -122,7 +127,9 @@ export class MatchStats {
       } else {
         this.shot = null;
         if (this.cleared[team]! >= 0 && now - this.cleared[team]! < steps(6)) this.cleared[team] = -1;
-        else {
+        else if (k.part !== 'foot' && k.kind === 'long') {
+          // (Track P) a header or a volley sent long is a clearance, as in the balance tool
+        } else {
           this.side[team]!.passes++;
           this.pending = { team, from: k.player, man };
         }

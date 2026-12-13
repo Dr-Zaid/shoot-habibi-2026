@@ -1052,7 +1052,8 @@ export class KeeperLocomotion extends Locomotion {
       // (a foot coming down or rolled up has its toes on the grass, not in it)
       let toes = false;
       for (let f = 0; f < 2; f++) {
-        const z = this.fk.pos[(ANKLES[f]! + 1) * 3 + 2]!;
+        // (the toes at their bone, the ankle at its skin)
+        const z = Math.min(this.fk.pos[(ANKLES[f]! + 1) * 3 + 2]!, this.fk.pos[ANKLES[f]! * 3 + 2]! - FLESH[ANKLES[f]!]! * this.size);
         if ((this.foot[f] === AIR && !this.flying()) || z > -0.004) continue;
         // (a trailing foot bends up a little; past that he is lifted)
         if (this.foot[f] === AIR && this.raise[f]! >= 0.08) continue;
@@ -1360,7 +1361,7 @@ export class KeeperLocomotion extends Locomotion {
     const { q, p3, fk } = this;
     for (let f = 0; f < 2; f++) {
       const h = HIPS[f]!, n = KNEES[f]!, a = ANKLES[f]!;
-      const deep = Math.max(-fk.pos[(a + 1) * 3 + 2]!, 0.03 - fk.pos[a * 3 + 2]!);
+      const deep = Math.max(-fk.pos[(a + 1) * 3 + 2]!, FLESH[a]! * this.size - fk.pos[a * 3 + 2]!);
       // (bent out of the grass only while the knee has room to fold; past that he is lifted, below)
       if (deep < 0.01 || Math.hypot(fk.pos[a * 3]! - fk.pos[h * 3]!, fk.pos[a * 3 + 1]! - fk.pos[h * 3 + 1]!, fk.pos[a * 3 + 2]! + deep - fk.pos[h * 3 + 2]!) < 0.13 * this.skel.height) continue;
       rotateVec(p3, 3, fk.rot, h * 4, 1, 0, 0);
@@ -1374,7 +1375,7 @@ export class KeeperLocomotion extends Locomotion {
     }
     forwardKinematics(this.skel, b, fk);
     let deep = 0;
-    deep = Math.max(-fk.pos[J.toeL * 3 + 2]!, -fk.pos[J.toeR * 3 + 2]!);
+    deep = Math.max(-fk.pos[J.toeL * 3 + 2]!, -fk.pos[J.toeR * 3 + 2]!, FLESH[J.ankleL]! * this.size - Math.min(fk.pos[J.ankleL * 3 + 2]!, fk.pos[J.ankleR * 3 + 2]!));
     if (deep < 0.01) return;
     // (the hips come down no faster than the knees can fold)
     b.rootPos[2] = Math.min(b.rootPos[2]! + deep, Math.max(b.rootPos[2]! + (this.asleep ? 0.12 : 0.04), this.last.rootPos[2]!));

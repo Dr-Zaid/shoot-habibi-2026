@@ -39,6 +39,12 @@ import {
   TRACE_SLIDE_JOG,
   TRACE_KNOCKED,
   TRACE_THROW,
+  TRACE_HEADER,
+  TRACE_HEADER_STAND,
+  TRACE_CHEST,
+  TRACE_THIGH,
+  TRACE_VOLLEY,
+  TRACE_POKE,
   fillDribbleView,
   fillKickView,
   runTrace,
@@ -188,6 +194,7 @@ class TraceDriver {
       }
       this.def.control?.(s.t, loco);
       loco.setAction(s.act);
+      loco.setAir(s.air);
       loco.setKick(fillKickView(s, this.view));
       loco.setDribble(fillDribbleView(s, this.dview));
       if (s.act.throwState !== 0) {
@@ -230,8 +237,10 @@ class TraceDriver {
         return { x: this.hands[0]! - this.def.startX, y: this.hands[1]! - this.def.startY, z: this.hands[2]! };
       }
     }
-    if (!(this.def.withBall || this.def.throwIn) || !this.steps || this.done === 0) return null;
+    if (!(this.def.withBall || this.def.throwIn || this.def.launch || this.def.p2Ball) || !this.steps || this.done === 0) return null;
     const s = this.steps[this.done - 1]!;
+    // a touch in the air: the ball is drawn where it was met on that step
+    if (s.air.touched) return { x: s.air.ballX - this.def.startX, y: s.air.ballY - this.def.startY, z: s.air.ballZ };
     // on the step it is kicked, the ball is drawn at the spot it leaves from (where the foot meets it); the simulation
     // has already moved it on by one step of flight by the end of that step
     if (s.released) return { x: s.releaseX - this.def.startX, y: s.releaseY - this.def.startY, z: s.releaseZ };
@@ -335,6 +344,13 @@ export const ACTIONS: Record<string, ActionDef> = {
   throwIn: traceAction('Throw-in: held behind the head, charged, thrown', TRACE_THROW, ['hold', 0.4], 3.2, [0.0, 2.4], 0),
   // the goalkeeper: every save he makes, from the keeper's scenes (src/review/keeper-scenes.ts)
   ...KEEPER_ACTIONS,
+  // Track P: the ball in the air (the ball comes along +x at him) and the standing tackle; frame 0 is a moment before the body is taken
+  header: traceAction('Jumping header: crouch, jump, the neck through the ball, landing', TRACE_HEADER, ['press', -0.1], 2.6, [0.0, 1.5], 0),
+  headerStand: traceAction('Standing header, pressed late', TRACE_HEADER_STAND, ['press', -0.15], 2.2, [0.0, 0.9], 0),
+  chest: traceAction('Chest control: lean back, cushion, the ball drops in front', TRACE_CHEST, ['press', -0.25], 2.2, [0.0, 1.0], 0),
+  thigh: traceAction('Thigh control: the knee up under the ball', TRACE_THIGH, ['press', -0.25], 2.2, [0.0, 0.9], 0),
+  volley: traceAction('Volley at hip height: the body over the ball, the foot through it', TRACE_VOLLEY, ['press', -0.05], 2.4, [0.0, 1.1], 0),
+  poke: traceAction('Standing tackle: a step and a side-foot poke with the foot nearest the ball', TRACE_POKE, ['tackle', -0.1], 2, [0.0, 0.8], 0),
   // step 7: the body at rest. The page orbits the camera round it (one degree a frame) for the turnaround, and stands
   // six different looks side by side for the lineup (frame 0 front, 1 back, 2 to 7 a portrait of each).
   turnaround: {

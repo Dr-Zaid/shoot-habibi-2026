@@ -7,6 +7,7 @@
  * attacking goal line at +52.5) and `v` (across, the player's left is +). A team attacking towards -x is the mirror
  * image: world x and y are both multiplied by its direction (+1 or -1) to get u and v.
  */
+import type { AirAct } from './air';
 import { SIM } from '../config';
 import { NEUTRAL_STYLE, STARTERS, type FormationName, type TeamStyle } from '../../data/team';
 import { playSpots, type PlaySpot } from '../shorthanded';
@@ -78,6 +79,8 @@ export interface KickAct {
   shot: boolean;
   /** A throw-in's throw: the button is Pass, the ball is led by the throw's own flight time. */
   thrown?: boolean;
+  /** A cross (ai/air.ts): aimed at the planned point in the box, not led again from where the receiver is. */
+  cross?: boolean;
 }
 
 /** A pass on its way (or about to be): who is meant to get it, and where. Read by the receiver and by the team's chaser choice. */
@@ -88,6 +91,8 @@ export interface PassRecord {
   y: number;
   /** The step after which it no longer counts. */
   until: number;
+  /** A cross (ai/air.ts): the receiver attacks it with his head instead of letting it drop to his chest. */
+  cross?: boolean;
 }
 
 /** What the goalkeeper remembers between steps (step 4): whether a shot is on its way, when he reacts to it, and what he decided. */
@@ -150,6 +155,8 @@ export class PlayerBrain {
   dribbleDir = Number.NaN;
   /** The kick he is making, if any. */
   act: KickAct | null = null;
+  /** A button held for a ball in the air (ai/air.ts), if any. */
+  air: AirAct | null = null;
   // ---- defending
   /** At his last decision he sees a chance to tackle, dives in from too far (defend.ts), and how wrong he times his foot (s). */
   tackleGate = false;
@@ -244,7 +251,7 @@ export class TeamBrain {
   /** For how many steps the ball has stayed within `AI.scrum.radius` of one place in live play (the same number for both teams; `Brains` sets it). */
   scrumSteps = 0;
   /** How many times the carrier chose each kind of action so far (for tests and balance reports). */
-  readonly chosen: Record<string, number> = { pass: 0, long: 0, shoot: 0, clear: 0, dribble: 0 };
+  readonly chosen: Record<string, number> = { pass: 0, long: 0, shoot: 0, clear: 0, dribble: 0, cross: 0 };
 
   constructor(team: 0 | 1, formation: FormationName, rng: Rng) {
     this.team = team;

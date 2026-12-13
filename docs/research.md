@@ -555,6 +555,30 @@ What changed on the pitch: a 12 to 18 m/s pass rolls about as far as before (a 1
 
 The computer's pass maths, the human's pass assist, the keeper's look ahead and the heavy touch all read one file (`src/sim/ballphysics.ts`) instead of the old closed form `v^2 = v0^2 - 2 a d`, so passes still arrive. `tests/ball-physics.test.ts` checks the tables against the running world.
 
+### 10.9 The ball in the air: headers, chest control, crosses (Track P, 2026-12-13)
+
+Looked up on 2026-12-13 for the headers, the chest and thigh control, the volleys and the crosses (src/sim/air.ts, src/sim/ai/air.ts). Status words as in section 9.
+
+| Question | Finding | Status |
+| --- | --- | --- |
+| How high does a footballer jump? | Countermovement jump, hands on the hips, best of several, pre-season: 39.95 cm (spread 4.74) for 35 senior men of two professional teams (Portuguese 2nd and 4th divisions), 36.49 cm for 41 under-19s. By position (seniors): defenders 41.65, midfielders 39.34, forwards 37.88, keepers 35.85 (only 2 keepers: unreliable). The authors call the position comparison exploratory. | Checked ([PMC12944904, Table 6](https://pmc.ncbi.nlm.nih.gov/articles/PMC12944904)) |
+| Do they jump higher to head a ball? | A study of 12 Spanish semi-professional and professional players found higher jumps in a heading test (an overhead ball) than in a run-up vertical jump, with more horizontal speed at take-off. No centimetres were read. | From search summary ([MMU e-space 627499](https://e-space.mmu.ac.uk/627499)) |
+| How fast does the ball leave a header? | Balls delivered at 13.1 m/s and headed for power left faster than they came. Balls served by hand at 4.29 m/s were headed back at 5.48 m/s. A review cites about 18 m/s for the ball in most headers; a corner-kick simulation used 17 m/s. Already in 10.2: 0.7 of the closing speed comes back off a braced head at 3.6 to 4.1 m/s. | From search summary (the studies listed on [PMC3955941](https://pmc.ncbi.nlm.nih.gov/articles/PMC3955941), [PMC3899908](https://pmc.ncbi.nlm.nih.gov/articles/PMC3899908), [PMC5969009](https://pmc.ncbi.nlm.nih.gov/articles/PMC5969009); which number is in which was not opened). Open them before quoting |
+| How many crosses in a match? | Premier League: 42 a match in 2003/04, falling year on year to about 23.5 to 23.8 a match in recent seasons (8,937 in 380 matches in one of them). The Analyst counts 33.7 a game for 2024/25, likely a wider definition of a cross. | From search summary ([Premier League: season trends](https://www.premierleague.com/en/news/1657048), [The Analyst](https://theanalyst.com/articles/premier-league-fewer-headed-goals-2024-25)) |
+| What share of goals are headers? | Premier League, every season since 2003/04: 16 to 20 % of all goals (peak 19.3 % in 2010/11); 15.6 % in 2024/25; 21.3 % early in 2025/26, from better conversion, not more crosses. Other Premier League pages quote lows of 13.3 to 13.6 %. | From search summary ([Premier League: season trends](https://www.premierleague.com/en/news/1657048), [biggest trends of 2025/26](https://www.premierleague.com/en/news/4461793/what-are-the-biggest-trends-from-202526-so-far)) |
+| How many crosses find a teammate? | Not looked up with a source this time. | Not found |
+| Aerial duels per match, and who wins them | Not looked up. | Not found |
+| How fast can a ball come at a chest and still be cushioned; how far does a chest or thigh control drop it? | No measurement found. | Not found |
+
+**Our numbers against these** (`SIM.air`, `AI.air`):
+
+| Ours | Value | Research | Basis |
+| --- | --- | --- | --- |
+| Jump (feet off the ground at the top) | 0.30 / 0.45 / 0.58 m at heading 1 / 75 / 99 | 36 to 42 cm countermovement, hands on hips; more with a run and an arm swing | 0.45 at 75 is a little above the hands-on-hips test, on purpose (arms and a step). **Choice** inside the evidence |
+| Header speed | at goal 12 to 20 m/s (with 0.3 of the ball's own speed into him on top), pass 6 to 12, clearance 13 to 19 at 38 degrees | 13 to 18 m/s for headers in play (search summary) | Supported in size |
+| Cushion | the ball's speed into him at most 17 m/s, seen 0.15 s ahead; leaves at about 0.7 m/s along the stick | Not found | **Choice** |
+| Crosses (corners included) and headed goals | in the balance table (docs/plans/balance-m4.md) | 23 to 34 crosses and 16 to 20 % headed goals in 90 real minutes | Compared on the per-match basis, as goals and shots are (10.4): the game's 10 minutes hold about a whole match's goals and shots |
+
 ## 11. The laws and set pieces in numbers (Milestone 4)
 
 Looked up on 2026-12-12.

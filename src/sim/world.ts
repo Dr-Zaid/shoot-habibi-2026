@@ -12,6 +12,8 @@ import { strike, type KickStyle } from './strike';
 import { bounceOffBody, lyingBody, standingBody, sweepBody, type BodyHit, type BodyPart, type Capsule } from './contact';
 import { bodyOf as ratingsBody, halfTimeGain, tackleReachOf, tiredFactor } from './body';
 import type { Body } from './body';
+import { airLean, airVelocity, bell, flightSeconds, headHeight, jumpHeight, liftAt, noise, planAir, riseSeconds, type AirIntent, type AirKind, type AirMan, type AirPlan } from './air';
+import { setMove } from './ai/steer';
 
 export interface SimInput {
   /** -1..1, right is positive. */
@@ -125,6 +127,8 @@ export interface KickRelease {
   step: number;
   player: number;
   kind: LaunchKind;
+  /** What sent it: a foot kick ('foot', every ground kick and throw), a volley, or a header (src/sim/air.ts). */
+  part: 'foot' | 'volley' | 'header';
   foot: Foot;
   x: number;
   y: number;
@@ -165,6 +169,61 @@ export interface StandState {
   outcome: StandOutcome;
 }
 
+/** What came of a touch in the air: still 'open', made as he meant it ('won'), beaten to it by another man ('lost'), or the ball never came to him ('miss'). */
+export type AirOutcome = 'open' | 'won' | 'lost' | 'miss';
+
+/**
+ * A touch on a ball in the air (src/sim/air.ts, `SIM.air`): a header, a volley, a chest or a thigh control, planned when he let go of a
+ * kick button (or, for chest and thigh, by itself), from the start until he is free again. For the drawing: `step` counts from the start,
+ * the touch is planned on step `contact`, he leaves the ground on `takeoff` and lands on `land` (-1 both: no jump), `lift` is how far
+ * his feet are off the ground now, and it is over after `total`. (x, y, z) is where the ball's middle is meant to be met.
+ */
+export interface AirState {
+  active: boolean;
+  kind: AirKind;
+  intent: AirIntent;
+  step: number;
+  contact: number;
+  takeoff: number;
+  land: number;
+  total: number;
+  apex: number;
+  lift: number;
+  x: number;
+  y: number;
+  z: number;
+  bodyX: number;
+  bodyY: number;
+  /** The way the ball comes (unit, along the ground) and its speed at the touch, as planned. */
+  ux: number;
+  uy: number;
+  speed: number;
+  /** Where he sends it (unit) and the power (0..1) of the hold. */
+  dirX: number;
+  dirY: number;
+  power: number;
+  timing: number;
+  /** The volley's foot (his strong foot). */
+  foot: Foot;
+  outcome: AirOutcome;
+  /** The touch's quality (0..1) once it is made; another man was up with him for it. */
+  quality: number;
+  contested: boolean;
+}
+
+/** The last touch in the air (step -1: never). */
+export interface AirRecord {
+  step: number;
+  player: number;
+  kind: AirKind;
+  intent: AirIntent;
+  quality: number;
+  contested: boolean;
+  x: number;
+  y: number;
+  z: number;
+}
+
 /** Where a slide is: 'slide' while he is still moving, 'down' lying, 'rise' in the last `riseSeconds` getting up; 'none' when he is not sliding. */
 export type SlidePhase = 'none' | 'slide' | 'down' | 'rise';
 
@@ -175,7 +234,8 @@ export type SlidePhase = 'none' | 'slide' | 'down' | 'rise';
  */
 export interface ChallengeEvent {
   step: number;
-  kind: 'slide' | 'stand';
+  /** 'air': two men up for a ball, the loser pushed or caught the winner (src/sim/air.ts). */
+  kind: 'slide' | 'stand' | 'air';
   tackler: number;
   victim: number;
   /** His feet reached the ball before they reached the man. */
@@ -324,6 +384,10 @@ export interface Player {
   readonly slide: SlideState;
   /** The standing tackle he is making. */
   readonly stand: StandState;
+  /** The header, volley or chest or thigh control he is making. */
+  readonly air: AirState;
+  /** A kick button let go for a ball in the air that he could not reach yet: it is tried again every step until `until` (step), then forgotten. */
+  readonly airWant: { active: boolean; kind: KickKind; dirX: number; dirY: number; power: number; step: number; until: number };
   /** The tackle button was down on the last step. */
   tackleHeld: boolean;
   /** Seconds he is still down after being brought down by a slide (he does nothing until it is 0). */
@@ -409,6 +473,10 @@ const HOLD_MAX: Record<KickKind, number> = {
   long: SIM.kick.longHold,
 };
 const KINDS: KickKind[] = ['pass', 'shoot', 'through', 'long'];
+/** Steps he needs after a touch in the air that had no jump, before he moves freely again. */
+const AIR_RECOVER: Record<AirKind, number> = { header: 12, volley: 16, chest: 12, thigh: 10 };
+/** Steps before a touch with no jump at which he is on his spot and stands for it. */
+const AIR_SET: Record<AirKind, number> = { header: 3, volley: 6, chest: 3, thigh: 4 };
 const HIST_STEPS = Math.max(1, Math.round(SIM.possession.heavyWindow / SIM.dt));
 const START_X = [-10, 10] as const;
 
@@ -472,6 +540,11 @@ function newPlayer(team: number, x: number, y: number, heading: number): Player 
     },
     slide: { active: false, dirX: 1, dirY: 0, speed: 0, step: 0, total: 0, resolved: false },
     stand: { active: false, step: 0, contact: 0, total: 0, foot: 'right', dirX: 1, dirY: 0, outcome: 'open' },
+    air: {
+      active: false, kind: 'header', intent: 'control', step: 0, contact: 0, takeoff: -1, land: -1, total: 0, apex: 0, lift: 0,
+      x: 0, y: 0, z: 0, bodyX: 0, bodyY: 0, ux: 1, uy: 0, speed: 0, dirX: 1, dirY: 0, power: 0, timing: 0, foot: 'right', outcome: 'open', quality: 0, contested: false,
+    },
+    airWant: { active: false, kind: 'shoot', dirX: 1, dirY: 0, power: 0, step: 0, until: 0 },
     tackleHeld: false,
     knocked: 0,
     slideHeld: false,
@@ -587,7 +660,12 @@ export class World {
   private pushX: number[] = [];
   private pushY: number[] = [];
   /** The last time the ball left a foot (step -1: never). */
-  readonly lastKick: KickRelease = { step: -1, player: -1, kind: 'pass', foot: 'right', x: 0, y: 0, z: 0 };
+  readonly lastKick: KickRelease = { step: -1, player: -1, kind: 'pass', part: 'foot', foot: 'right', x: 0, y: 0, z: 0 };
+  /** The last touch in the air, and how many of each kind there have been; the duels in the air, and the fouls in them. */
+  readonly lastAir: AirRecord = { step: -1, player: -1, kind: 'header', intent: 'control', quality: 0, contested: false, x: 0, y: 0, z: 0 };
+  readonly airTouches: Record<AirKind, number> = { header: 0, volley: 0, chest: 0, thigh: 0 };
+  airDuels = 0;
+  airFouls = 0;
   /** The last push of a held ball on the gait clock (step -1: never). */
   readonly lastPush: PushEvent = { step: -1, player: -1, foot: 'right' };
   /** The last time a keeper's hands met the ball (step -1: never), and how many of each there have been. */
@@ -601,6 +679,11 @@ export class World {
   private readonly wasY: number[] = [];
   /** The players the ball has just left (the kicker, a tackler, a keeper's hands): their own bodies are not in its way until it is clear of them. */
   private readonly leaving: boolean[] = [];
+  /**
+   * True (the default): a free man cushions a dropping ball on his chest or his thigh by himself (Track P). The tests of the bare bounce
+   * off a body turn it off.
+   */
+  cushions = true;
   /** The players marked as goalkeepers (at most one per goal). */
   private readonly keeperIdx: number[] = [];
 
@@ -648,6 +731,7 @@ export class World {
     p.slideHeld = false;
     p.stand.active = false;
     p.tackleHeld = false;
+    this.endAir(p);
   }
 
   /** Puts the ball at rest on the pitch, loose, nobody holding it and no kick pending. Its last toucher is forgotten (-1). */
@@ -669,6 +753,7 @@ export class World {
     for (const p of this.players) {
       p.kick.active = false;
       p.keeper.holding = false; // nobody has the ball in his hands any more
+      if (p.air.active && p.air.outcome === 'open') p.air.outcome = 'miss'; // the ball he went for is somewhere else
     }
   }
 
@@ -713,6 +798,7 @@ export class World {
       p.power = 0;
       p.feintSteps = 0;
       p.stand.active = false;
+      this.endAir(p);
       for (const k of KINDS) {
         p.hold[k] = 0;
         p.prev[k] = false;
@@ -827,6 +913,7 @@ export class World {
       if (poke && !p.tackleHeld && this.canTackle(i)) this.beginStand(p, inputs[i] as SimInput);
       p.tackleHeld = poke;
     });
+    this.planControls(inputs);
 
     if (this.collision) {
       // everybody moves first, then the bodies are pushed apart, then each player kicks and steps his gait from where he now stands
@@ -893,6 +980,11 @@ export class World {
       }
     }
     if (p.stand.active) inp = this.standInput(p, inp);
+    if (p.air.active) {
+      const own = this.airMove(p, inp, dt);
+      if (own === null) return;
+      inp = own;
+    }
     const mag = Math.min(1, Math.hypot(inp.x, inp.y));
     const active = mag > c.stickDeadzone;
     // One curve, applied once: dead zone, smooth rise, full above 92 percent.
@@ -969,13 +1061,461 @@ export class World {
     p.tackleLock = Math.max(0, p.tackleLock - dt);
   }
 
+  // ------------------------------------------------------------------ the ball in the air (src/sim/air.ts)
+
+  /** What the planner needs to know about him now. */
+  airMan(p: Player): AirMan {
+    const body = this.bodyOf(p);
+    return {
+      x: p.x,
+      y: p.y,
+      heading: p.heading,
+      speed: p.speed,
+      height: p.height,
+      top: body.top * tiredFactor(p.stamina, p.exhausted),
+      accel: body.accel,
+      jumpRating: p.ratings.heading ?? 75,
+    };
+  }
+
+  /** True when this player could go for the ball in the air now: it is loose and up, play is on, and he is on his feet and free. */
+  private airFree(index: number, p: Player): boolean {
+    const b = this.ball;
+    if (!p.active || this.dead || this.restartLock || b.owner >= 0 || b.inNet !== 0) return false;
+    if (p.air.active || p.slide.active || p.stand.active || p.knocked > 0 || p.kick.active) return false;
+    // a goalkeeper in his own area uses his hands
+    if (p.keeper.side !== 0 && (p.keeper.mode !== 'ready' || this.inArea(p.keeper.side, p.x, p.y))) return false;
+    return !(this.leaving[index] ?? false);
+  }
+
+  /**
+   * The touch a press would plan if he let go of a kick button now, aiming along (dirX, dirY): a header or a volley, or null. The same
+   * planning the world does at the release, for the computer players and a person's button meaning; it changes nothing.
+   */
+  airChance(index: number, dirX: number, dirY: number, windowSeconds: number = SIM.air.windowSeconds): AirPlan | null {
+    const p = this.players[index];
+    if (!p || !this.airFree(index, p) || this.ballKickable(index, p)) return null;
+    const b = this.ball;
+    if (b.z <= SIM.air.volleyLow && b.vz <= 0) return null;
+    return planAir(this.airMan(p), pathOf(b), { head: true, foot: true, control: false }, dirX, dirY, windowSeconds);
+  }
+
+  /** A kick button let go with the ball loose and up: a header or a volley if he can get to it (`planAir`), else nothing. */
+  private beginAirKick(index: number, p: Player, kind: KickKind, inp: SimInput, power: number): void {
+    // a cushion he was going to make by himself gives way to the touch he asks for (if he can make it)
+    const cushion = p.air.active && p.air.intent === 'control' && p.air.outcome === 'open';
+    if (cushion) this.endAir(p);
+    if (p.air.active || !this.airFree(index, p)) return;
+    const b = this.ball;
+    if (b.z <= SIM.air.volleyLow && b.vz <= 0) return;
+    const mag = Math.hypot(inp.x, inp.y);
+    const dx = mag > SIM.player.stickDeadzone ? inp.x / mag : Math.cos(p.heading);
+    const dy = mag > SIM.player.stickDeadzone ? inp.y / mag : Math.sin(p.heading);
+    const plan = planAir(this.airMan(p), pathOf(b), { head: true, foot: true, control: false }, dx, dy);
+    if (plan) this.beginAir(p, plan, kind, dx, dy, power);
+    else {
+      // not in reach yet: he keeps it in mind for a moment and goes when it is (pressed that early, the timing suffers)
+      const want = p.airWant;
+      want.active = true;
+      want.kind = kind;
+      want.dirX = dx;
+      want.dirY = dy;
+      want.power = power;
+      want.step = this.steps;
+      want.until = this.steps + Math.round(SIM.air.waitSeconds / SIM.dt);
+    }
+  }
+
+  private beginAir(p: Player, plan: AirPlan, intent: AirIntent, dx: number, dy: number, power: number): void {
+    const a = p.air;
+    const dt = SIM.dt;
+    a.active = true;
+    a.kind = plan.kind;
+    a.intent = intent;
+    a.step = 0;
+    a.contact = plan.lead;
+    a.apex = plan.apex;
+    if (plan.apex > 0) {
+      a.takeoff = plan.takeoff;
+      a.land = a.takeoff + Math.max(a.contact - a.takeoff + 1, Math.round(flightSeconds(plan.apex) / dt));
+      a.total = a.land + Math.round(SIM.air.landSeconds / dt);
+    } else {
+      a.takeoff = -1;
+      a.land = -1;
+      a.total = a.contact + AIR_RECOVER[plan.kind];
+    }
+    a.lift = 0;
+    a.x = plan.x;
+    a.y = plan.y;
+    a.z = plan.z;
+    a.bodyX = plan.bodyX;
+    a.bodyY = plan.bodyY;
+    a.ux = plan.ux;
+    a.uy = plan.uy;
+    a.speed = plan.speed;
+    a.dirX = dx;
+    a.dirY = dy;
+    a.power = clamp(power, 0, 1);
+    a.timing = plan.timing;
+    a.foot = p.strongFoot;
+    a.outcome = 'open';
+    a.quality = 0;
+    a.contested = false;
+    p.kick.active = false;
+    p.feintSteps = 0;
+    p.power = 0;
+  }
+
+  private endAir(p: Player): void {
+    p.air.active = false;
+    p.air.lift = 0;
+    p.airWant.active = false;
+  }
+
+  /**
+   * Chest and thigh control need no button (`SIM.air`): a loose ball dropping at a free man's chest or thigh from his front half, slow
+   * enough to cushion, within `controlLook` seconds, is met by the one of each team who can meet it first. Also ends the touch of a man who
+   * has gone down.
+   */
+  private planControls(inputs: ReadonlyArray<SimInput | null | undefined>): void {
+    for (const p of this.players) if (p.air.active && (!p.active || p.knocked > 0 || p.slide.active)) this.endAir(p);
+    const b = this.ball;
+    // a press that was waiting for the ball to come into reach
+    for (let i = 0; i < this.players.length; i++) {
+      const p = this.players[i] as Player;
+      const want = p.airWant;
+      if (!want.active) continue;
+      if (this.steps > want.until || b.owner >= 0 || p.air.active) {
+        want.active = false;
+        continue;
+      }
+      if (!this.airFree(i, p) || (b.z <= SIM.air.volleyLow && b.vz <= 0)) continue;
+      const plan = planAir(this.airMan(p), pathOf(b), { head: true, foot: true, control: false }, want.dirX, want.dirY, SIM.air.windowSeconds, this.steps - want.step);
+      if (plan) {
+        want.active = false;
+        this.beginAir(p, plan, want.kind, want.dirX, want.dirY, want.power);
+      }
+    }
+    if (!this.cushions || this.dead || this.restartLock || b.owner >= 0 || b.inNet !== 0 || b.z < SIM.possession.gainMaxHeight * 0.8) return;
+    const A = SIM.air;
+    // a ball that has just come off a body changed its way without warning: nobody is set to cushion it for a reaction's time
+    if (this.lastBodyHit.step >= 0 && this.steps - this.lastBodyHit.step < A.controlLeadSteps) return;
+    let path: ReturnType<typeof pathOf> | null = null;
+    for (let team = 0; team < 2; team++) {
+      let best = -1;
+      let bestPlan: AirPlan | null = null;
+      for (let i = 0; i < this.players.length; i++) {
+        const p = this.players[i] as Player;
+        if (p.team !== team || !this.airFree(i, p) || p.lockout > 0) continue;
+        if (Math.max(Math.abs(b.x - p.x), Math.abs(b.y - p.y)) > 9) continue;
+        if (p.airWant.active || p.hold.pass > 0 || p.hold.shoot > 0 || p.hold.through > 0 || p.hold.long > 0) continue; // a button held (or let go and waiting): he means to head or volley it
+        path ??= pathOf(b);
+        const plan = planAir(this.airMan(p), path, { head: false, foot: false, control: true }, Math.cos(p.heading), Math.sin(p.heading), A.controlLook);
+        if (!plan || plan.lead < A.controlLeadSteps) continue;
+        // from his front half, and slow enough for a cushion (the ball's speed against his)
+        const facing = Math.cos(p.heading) * -plan.ux + Math.sin(p.heading) * -plan.uy;
+        if (facing < Math.cos((100 * Math.PI) / 180) || plan.speed > A.controlMax) continue;
+        if (!bestPlan || plan.lead < bestPlan.lead) {
+          best = i;
+          bestPlan = plan;
+        }
+      }
+      if (best < 0 || !bestPlan) continue;
+      const p = this.players[best] as Player;
+      const inp = inputs[best] ?? NO_INPUT;
+      const mag = Math.hypot(inp.x, inp.y);
+      const dx = mag > SIM.player.stickDeadzone ? inp.x / mag : Math.cos(p.heading);
+      const dy = mag > SIM.player.stickDeadzone ? inp.y / mag : Math.sin(p.heading);
+      this.beginAir(p, bestPlan, 'control', dx, dy, 0);
+    }
+  }
+
+  /**
+   * His legs while he goes for the ball in the air. On the ground: to the spot his body must be at for the touch, arriving as it comes
+   * (crouching still before a jump), then a few steps to gather himself; returned as the stick and sprint that do it, so every rule of
+   * movement holds. In the air: no steering, he keeps the speed he left the ground with (at most `flightSpeed`), and lands. Returns null
+   * when it has moved him itself (in the air).
+   */
+  private airMove(p: Player, inp: SimInput, dt: number): SimInput | null {
+    const a = p.air;
+    const A = SIM.air;
+    a.step++;
+    if (a.outcome === 'open' && a.step > a.contact + 3) a.outcome = 'miss';
+    if (a.kind !== 'volley' && a.intent === 'control' && a.outcome === 'open') {
+      // a cushion goes where the stick points at the moment of the touch
+      const mag = Math.hypot(inp.x, inp.y);
+      if (mag > SIM.player.stickDeadzone) {
+        a.dirX = inp.x / mag;
+        a.dirY = inp.y / mag;
+      }
+    }
+    const done = a.step >= a.total;
+    const flying = a.takeoff >= 0 && a.step >= a.takeoff && a.step < a.land;
+    if (flying) {
+      if (a.step === a.takeoff) p.speed = Math.min(p.speed, A.flightSpeed);
+      a.lift = liftAt(a.apex, (a.step - a.takeoff) * dt);
+      p.x += Math.cos(p.heading) * p.speed * dt;
+      p.y += Math.sin(p.heading) * p.speed * dt;
+      const limX = SIM.pitch.length / 2 + SIM.playerMargin;
+      const limY = SIM.pitch.width / 2 + SIM.playerMargin;
+      p.x = clamp(p.x, -limX, limX);
+      p.y = clamp(p.y, -limY, limY);
+      p.targetSpeed = p.speed;
+      p.stillTime = 0;
+      p.lockout = Math.max(0, p.lockout - dt);
+      p.tackleLock = Math.max(0, p.tackleLock - dt);
+      p.stamina = Math.min(1, p.stamina + this.bodyOf(p).refill * dt);
+      return null;
+    }
+    a.lift = 0;
+    if (done) this.endAir(p);
+    const out = this.airInp;
+    out.pass = out.shoot = out.through = out.long = false;
+    out.slide = out.tackle = false;
+    out.aim = undefined;
+    // he is on his spot before the touch, his standing foot down: a moment early for a volley, the ball's last steps for the rest
+    const ground = a.takeoff >= 0 ? a.takeoff : a.contact - AIR_SET[a.kind];
+    if (a.step < ground) {
+      const dx = a.bodyX - p.x;
+      const dy = a.bodyY - p.y;
+      const d = Math.hypot(dx, dy);
+      const left = Math.max(1, ground - a.step) * dt;
+      const crouch = a.takeoff >= 0 && a.step >= a.takeoff - Math.round(A.crouchSeconds / dt);
+      let speed = d < 0.12 ? 0 : Math.min(SIM.player.sprintSpeed, d / left + (crouch ? 0 : 0.5));
+      if (crouch) speed = Math.min(speed, 1.2);
+      if (speed <= 0) setMove(out, 0, 0, 0);
+      else setMove(out, dx / d, dy / d, speed);
+      return out;
+    }
+    if (a.step < a.contact) {
+      // set for the touch: he stands
+      setMove(out, 0, 0, 0);
+      return out;
+    }
+    // gathering himself after the touch or the landing: he may turn and walk, no more
+    const mag = Math.hypot(inp.x, inp.y);
+    if (mag > SIM.player.stickDeadzone) setMove(out, inp.x / mag, inp.y / mag, a.takeoff >= 0 ? 0.8 : 1.5);
+    else setMove(out, 0, 0, 0);
+    return out;
+  }
+  private readonly airInp: SimInput = { ...NO_INPUT };
+
+  /**
+   * Where the middle of the part he meets the ball with is now, and the distance (m) at which it touches the ball's middle (`r`, its radius
+   * and the ball's): the part sits where the ball was meant to be met, one radius and the ball's on along the ball's way (so the ball
+   * touches it on the planned step), carried with his body and his jump.
+   */
+  airPoint(p: Player): { x: number; y: number; z: number; r: number } {
+    const a = p.air;
+    const C = SIM.body;
+    const rise = a.takeoff >= 0 ? a.lift - liftAt(a.apex, (a.contact - a.takeoff) * SIM.dt) : 0;
+    const part = a.kind === 'header' ? C.headRadius : a.kind === 'chest' ? C.torsoRadius : a.kind === 'thigh' ? C.legRadius + 0.04 : 0.06;
+    const r = part + SIM.ball.radius;
+    // the volley's foot comes from behind the ball, along the way he sends it; the others meet it as it comes
+    const ox = a.kind === 'volley' ? -a.dirX * r : a.ux * r;
+    const oy = a.kind === 'volley' ? -a.dirY * r : a.uy * r;
+    // carried with him, then stretched (a lean of `lean` at most) towards where it was meant to be: a man a step short still gets to it
+    let x = p.x + (a.x + ox - a.bodyX);
+    let y = p.y + (a.y + oy - a.bodyY);
+    const gx = a.x + ox - x;
+    const gy = a.y + oy - y;
+    const g = Math.hypot(gx, gy);
+    const lean = airLean(a.kind);
+    const k = g > lean ? lean / g : 1;
+    x += gx * k;
+    y += gy * k;
+    return { x, y, z: a.z + rise, r };
+  }
+
+  /**
+   * The touches in the air, every ball sub-step before the bodies (src/sim/air.ts). A man whose touch is due and whose part the ball has
+   * reached meets it. If a man of the other team is up for the same ball at the same moment, the two contest it: the better header, the
+   * stronger, the better timed and the one who gets higher wins it (a measured score with a little scatter from `bell`), the loser's touch
+   * is lost and the winner's is spoiled a little. Now and then the loser of a duel, late and in the man, is a foul for the referee.
+   */
+  private airTouch(_from: number, _to: number, ev: SimEvents): void {
+    const b = this.ball;
+    if (b.owner >= 0) return;
+    const A = SIM.air;
+    let win = -1;
+    let winOff = Infinity;
+    for (let i = 0; i < this.players.length; i++) {
+      const p = this.players[i] as Player;
+      const a = p.air;
+      if (!p.active || !a.active || a.outcome !== 'open' || a.step < a.contact - 4) continue;
+      const pt = this.airPoint(p);
+      const dx = b.x - pt.x;
+      const dy = b.y - pt.y;
+      const dz = b.z - pt.z;
+      const d = Math.hypot(dx, dy, dz);
+      if (d > pt.r + SIM.air.slack) continue;
+      // touching the part, at once; within the slack (a man a little off his spot) where the ball comes nearest it
+      const bvx = (p.x - (this.wasX[i] as number)) / SIM.dt;
+      const bvy = (p.y - (this.wasY[i] as number)) / SIM.dt;
+      const closing = dx * (b.vx - bvx) + dy * (b.vy - bvy) + dz * b.vz < 0;
+      if (closing && d > pt.r) continue;
+      if (d / pt.r < winOff) {
+        winOff = d / pt.r;
+        win = i;
+      }
+    }
+    if (win < 0) return;
+    // a duel: the other side's men up for the same ball now
+    const first = this.players[win] as Player;
+    const rivals: number[] = [];
+    for (let i = 0; i < this.players.length; i++) {
+      const p = this.players[i] as Player;
+      const a = p.air;
+      if (i === win || p.team === first.team || !p.active || !a.active || a.outcome !== 'open') continue;
+      if (Math.abs(a.step - a.contact) > A.duelSteps) continue;
+      const pt = this.airPoint(p);
+      if (Math.hypot(b.x - pt.x, b.y - pt.y, b.z - pt.z) > pt.r + A.slack + A.duelRange) continue;
+      rivals.push(i);
+    }
+    let contested = false;
+    if (rivals.length > 0) {
+      contested = true;
+      this.airDuels++;
+      const all = [win, ...rivals];
+      let bestScore = -Infinity;
+      let winner = win;
+      for (const i of all) {
+        const sc = this.duelScore(i);
+        if (sc > bestScore) {
+          bestScore = sc;
+          winner = i;
+        }
+      }
+      const pw = this.players[winner] as Player;
+      const ptw = this.airPoint(pw);
+      if (Math.hypot(b.x - ptw.x, b.y - ptw.y, b.z - ptw.z) > ptw.r + A.slack + 0.35) winner = win; // he won the jump but the ball is not at his head yet
+      for (const i of all) {
+        if (i === winner) continue;
+        const l = this.players[i] as Player;
+        l.air.outcome = 'lost';
+        // a push or a high foot: rare, from a man who was late for it
+        const chance = A.foulShare * (0.5 + l.air.timing + (l.air.timing > A.foulLate ? 1 : 0));
+        if ((noise(this.steps, i, 97) + 1) / 2 < chance) {
+          this.pushChallenge('air', i, winner, false, false, Math.hypot(b.x - l.x, b.y - l.y));
+          this.airFouls++;
+        }
+      }
+      win = winner;
+    }
+    this.touchInAir(win, contested, ev);
+  }
+
+  /** Who wins a ball two men go up for: heading, strength, how well he timed it, how far he is from it, how much higher he gets, and who is in front. */
+  private duelScore(i: number): number {
+    const p = this.players[i] as Player;
+    const a = p.air;
+    const b = this.ball;
+    const pt = this.airPoint(p);
+    const off = Math.hypot(b.x - pt.x, b.y - pt.y, b.z - pt.z) / (pt.r + SIM.air.slack);
+    const top = headHeight(p.height) + jumpHeight(p.ratings.heading ?? 75) + 0.12;
+    const margin = clamp(top - b.z, -0.3, 0.4);
+    const head = a.kind === 'header' ? 0.1 : 0;
+    // the man the ball comes to first (he is in front, facing it) has the better of it
+    const hs = Math.hypot(b.vx, b.vy);
+    const front = hs > 1 ? -0.25 * clamp(((p.x - b.x) * b.vx + (p.y - b.y) * b.vy) / hs / 1.5, -1, 1) : 0;
+    return front + (
+      (0.5 * (p.ratings.heading ?? 75)) / 99 + (0.35 * (p.ratings.strength ?? 75)) / 99 - 0.4 * a.timing - 0.45 * off + 0.6 * margin + head + 0.18 * bell(this.steps, i * 13 + 5)
+    );
+  }
+
+  /** The touch itself: the ball leaves him by `airVelocity`, and it is recorded (a header or a volley as a kick, a cushion as a touch). */
+  private touchInAir(i: number, contested: boolean, ev: SimEvents): void {
+    const b = this.ball;
+    const p = this.players[i] as Player;
+    const a = p.air;
+    const pt = this.airPoint(p);
+    const R = p.ratings;
+    const skill = (a.kind === 'header' ? (R.heading ?? 75) : a.kind === 'volley' ? (a.intent === 'shoot' ? (R.shooting ?? 75) : (R.passing ?? 75)) : ((R.dribbling ?? 75) + (R.passing ?? 75)) / 2) / 99;
+    let dx = b.x - pt.x;
+    let dy = b.y - pt.y;
+    let dz = b.z - pt.z;
+    const d = Math.hypot(dx, dy, dz);
+    const bvx = (p.x - (this.wasX[i] as number)) / SIM.dt;
+    const bvy = (p.y - (this.wasY[i] as number)) / SIM.dt;
+    const rel = Math.hypot(b.vx - bvx, b.vy - bvy, b.vz);
+    // how far off the middle of the part the ball's way goes (0: straight at it, 1: it only grazes the edge of his reach)
+    const reach = pt.r + SIM.air.slack;
+    let off = clamp(d / reach, 0, 1);
+    if (rel > 0.5) {
+      const ex = (b.vx - bvx) / rel;
+      const ey = (b.vy - bvy) / rel;
+      const ez = b.vz / rel;
+      const along = dx * ex + dy * ey + dz * ez;
+      off = clamp(Math.hypot(dx - along * ex, dy - along * ey, dz - along * ez) / reach, 0, 1);
+    }
+    const hs = Math.hypot(b.vx, b.vy);
+    const ux = hs > 1e-6 ? b.vx / hs : a.ux;
+    const uy = hs > 1e-6 ? b.vy / hs : a.uy;
+    const out = airVelocity(a.kind, a.intent, a.dirX, a.dirY, a.power, skill, rel, ux, uy, b.z, a.timing, off, bell(this.steps, i * 7 + 1), bell(this.steps, i * 7 + 2), contested ? 1 : 0, this.bodyOf(p).shotMax);
+    // the ball leaves from the edge of the part, towards where it goes
+    if (d < 1e-6) {
+      dx = out.vx;
+      dy = out.vy;
+      dz = out.vz;
+    }
+    const l = Math.hypot(dx, dy, dz) || 1;
+    b.x = pt.x + (dx / l) * pt.r;
+    b.y = pt.y + (dy / l) * pt.r;
+    b.z = Math.max(SIM.ball.radius, pt.z + (dz / l) * pt.r);
+    b.vx = out.vx;
+    b.vy = out.vy;
+    b.vz = out.vz;
+    b.wx = b.wy = b.wz = 0;
+    if (a.kind === 'volley' && a.intent === 'shoot') {
+      const back = 10;
+      const hl = Math.hypot(out.vx, out.vy) || 1;
+      b.wx = (back * out.vy) / hl;
+      b.wy = (-back * out.vx) / hl;
+    }
+    b.lastTouch = b.lastContact = i;
+    b.protect = 0;
+    this.leaving[i] = true;
+    a.outcome = 'won';
+    a.quality = out.quality;
+    a.contested = contested;
+    const control = a.intent === 'control';
+    p.lockout = control ? 0 : SIM.possession.kickLockout;
+    const rec = this.lastAir;
+    rec.step = this.steps;
+    rec.player = i;
+    rec.kind = a.kind;
+    rec.intent = a.intent;
+    rec.quality = out.quality;
+    rec.contested = contested;
+    rec.x = b.x;
+    rec.y = b.y;
+    rec.z = b.z;
+    this.airTouches[a.kind]++;
+    // the ball has met a body and gone a new way: whoever reads the ball's path by this count (the keeper) looks again
+    this.bodyHits++;
+    if (control) {
+      ev.touches++;
+      return;
+    }
+    const r = this.lastKick;
+    r.step = this.steps;
+    r.player = i;
+    r.kind = a.intent as KickKind;
+    r.part = a.kind === 'volley' ? 'volley' : 'header';
+    r.foot = a.foot;
+    r.x = b.x;
+    r.y = b.y;
+    r.z = b.z;
+    ev.kicks++;
+  }
+
   // ------------------------------------------------------------------ the slide tackle
 
   /** True when this player may start a slide now: he is on his feet, can use his legs, is not holding the ball himself, and play is on. Keepers do not slide. */
   canSlide(index: number): boolean {
     const p = this.players[index];
     if (!p || !p.active || this.dead || this.restartLock) return false;
-    return p.keeper.side === 0 && !p.slide.active && !p.stand.active && p.knocked <= 0 && p.tackleLock <= 0 && !p.kick.active && this.ball.owner !== index;
+    return p.keeper.side === 0 && !p.slide.active && !p.stand.active && !p.air.active && p.knocked <= 0 && p.tackleLock <= 0 && !p.kick.active && this.ball.owner !== index;
   }
 
   /** Where a slide is, from the step counts: 'slide' while he still moves, 'rise' in the last `riseSeconds`, 'down' between. */
@@ -1332,7 +1872,7 @@ export class World {
   }
 
   /** Records a challenge that made contact (see `ChallengeEvent`), taking the figures from where everybody is now. */
-  private pushChallenge(kind: 'slide' | 'stand', tackler: number, victim: number, ballFirst: boolean, hadBall: boolean, ballDist: number): void {
+  private pushChallenge(kind: 'slide' | 'stand' | 'air', tackler: number, victim: number, ballFirst: boolean, hadBall: boolean, ballDist: number): void {
     const t = this.players[tackler] as Player;
     const v = this.players[victim] as Player;
     this.lastChallenges.push({
@@ -1482,8 +2022,9 @@ export class World {
   }
 
   private chargeAndKick(index: number, p: Player, inp: SimInput, dt: number, ev: SimEvents): void {
-    if (p.slide.active || p.stand.active || p.knocked > 0 || (p.keeper.side !== 0 && p.keeper.mode !== 'ready')) {
-      // a player in a tackle or on the ground, or a keeper in the air or on the ground, cannot kick: nothing charges, nothing is waiting
+    const cushioning = p.air.active && p.air.intent === 'control' && p.air.outcome === 'open';
+    if (p.slide.active || p.stand.active || (p.air.active && !cushioning) || p.knocked > 0 || (p.keeper.side !== 0 && p.keeper.mode !== 'ready')) {
+      // a player in a tackle, in the air or on the ground (a cushion he is about to make by himself may still become a header or a volley), or a keeper in the air or on the ground, cannot kick: nothing charges, nothing is waiting
       for (const kind of KINDS) {
         p.hold[kind] = 0;
         p.prev[kind] = false;
@@ -1539,7 +2080,7 @@ export class World {
     const p = this.players[index];
     if (!p || !p.active) return false;
     if (p.keeper.side !== 0 && p.keeper.mode !== 'ready') return false;
-    if (p.slide.active || p.stand.active || p.knocked > 0) return false;
+    if (p.slide.active || p.stand.active || p.air.active || p.knocked > 0) return false;
     if (p.swallow[kind] || p.kick.active) return false;
     return this.ballKickable(index, p);
   }
@@ -1547,7 +2088,12 @@ export class World {
   /** The button is let go: if he can kick the ball, the kick waits `contactSteps` steps, its power and direction fixed now. */
   private scheduleKick(index: number, p: Player, kind: KickKind, inp: SimInput, power: number, hold: number): void {
     const b = this.ball;
-    if (!this.ballKickable(index, p)) return;
+    if (!this.ballKickable(index, p)) {
+      // the ball is not at his feet: if it is loose and up, the press may be a header or a volley (src/sim/air.ts)
+      if (this.assistPlayer === index) power = this.assistPower;
+      this.beginAirKick(index, p, kind, inp, power);
+      return;
+    }
     if (this.assistPlayer === index) {
       // a human's pass assist (set by the match for this one step): the power the assist chose replaces the one the hold gave
       power = this.assistPower;
@@ -1723,6 +2269,7 @@ export class World {
     r.step = this.steps;
     r.player = index;
     r.kind = pk.throw ? 'throw' : pk.kind;
+    r.part = 'foot';
     r.foot = pk.foot;
     r.x = b.x;
     r.y = b.y;
@@ -1797,7 +2344,11 @@ export class World {
     }
 
     if (b.owner < 0) this.tryGain(ev);
-    if (b.owner >= 0) this.carry(this.players[b.owner] as Player, dt);
+    if (b.owner >= 0) {
+      const o = this.players[b.owner] as Player;
+      if (o.air.active) this.endAir(o); // he has it at his feet now
+      this.carry(o, dt);
+    }
     // only the holder pushes: everybody else starts over when he gets the ball
     this.players.forEach((p, i) => {
       if (i === b.owner) return;
@@ -2040,7 +2591,10 @@ export class World {
     const prevZ = b.z;
 
     stepMotion(b, dt, b.inNet !== 0);
-    if (b.inNet === 0 && !this.restartLock) this.ballMeetsBodies(prevX, prevY, prevZ, from, to);
+    if (b.inNet === 0 && !this.restartLock) {
+      this.airTouch(from, to, ev);
+      this.ballMeetsBodies(prevX, prevY, prevZ, from, to);
+    }
 
     if (this.keeperIdx.length > 0 && this.keeperHands()) return;
 
@@ -2084,6 +2638,8 @@ export class World {
       if (far > 1.5) continue;
       const k = p.keeper;
       if (p.slide.active && !p.slide.resolved && p.slide.speed >= SIM.slide.minContactSpeed) continue;
+      // a man about to meet the ball on purpose is not a wall for it (`airTouch` decides his touch); after it, or when he missed, he is
+      if (p.air.active && p.air.outcome === 'open') continue;
       if (k.side !== 0 && (k.mode === 'diving' || (k.mode === 'ready' && k.handLock <= 0 && this.inArea(k.side, b.x, b.y) && this.inArea(k.side, p.x, p.y)))) continue;
       const wx = this.wasX[i] as number;
       const wy = this.wasY[i] as number;
@@ -2131,7 +2687,7 @@ export class World {
       const d = Math.hypot(dx, dy);
       if (d > 0.3) return lyingBody(p.height, dx / d, dy / d);
     }
-    return standingBody(p.height, p.heading);
+    return standingBody(p.height, p.heading, p.air.active ? p.air.lift : 0);
   }
 
   /**

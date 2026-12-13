@@ -180,6 +180,20 @@ describe('the net', () => {
     expect(seen).toBeGreaterThan(0);
   });
 
+  it('is silent for a goal whose ball is sent straight back out from the line', () => {
+    // the keeper's parry with the ball's middle a centimetre over the line: the match gives the goal, the ball never reaches the cords
+    const net = new NetWatch();
+    const states: BallState[] = [
+      { x: -52.493, y: -2.76, z: 1.56, vx: -5.9, vy: 26.3, vz: 2.5 },
+      { x: -52.376, y: -2.718, z: 1.61, vx: 10.78, vy: 0.32, vz: 1.96 },
+      { x: -52.197, y: -2.713, z: 1.64, vx: 10.75, vy: 0.32, vz: 1.79 },
+      { x: -52.018, y: -2.707, z: 1.67, vx: 10.72, vy: 0.32, vz: 1.62 },
+      { x: -51.84, y: -2.702, z: 1.7, vx: 10.68, vy: 0.32, vz: 1.45 },
+    ];
+    const heard = states.slice(1).map((b, i) => net.observe(states[i]!, b, i === 0 ? 0 : -1, -1));
+    expect(heard).toEqual([0, 0, 0, 0]);
+  });
+
   it('is silent for a ball past the post or over the bar', () => {
     for (const [y, z] of [[5, 1], [0, 3.4]] as const) expect(fly(aimed(y, z, 22), 120).nets).toEqual([]);
   });

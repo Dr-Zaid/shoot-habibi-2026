@@ -6,6 +6,7 @@
 import { STARTERS } from '../../data/team';
 import type { Rng } from '../rng';
 import type { SimInput } from '../world';
+import { airAct } from './air';
 import { applyBall } from './ball';
 import { defenceOf } from './defend';
 import { keeperAct } from './keeper';
@@ -65,6 +66,7 @@ export class Brains {
         p.rash = false;
         p.slideSince = -1;
         p.chanceSince = -1;
+        p.air = null;
       }
     }
   }
@@ -148,6 +150,7 @@ export class Brains {
       pb.ty = planY;
       if (m.ballPlay === true) {
         applyBall(m, team, slot, i, out, this.rng);
+        airAct(m, team, slot, i, out, this.rng);
         if (slot === 0) keeperAct(team, team.players[0]!, i, m, this.rng, out);
       }
       this.merged[i] = out;

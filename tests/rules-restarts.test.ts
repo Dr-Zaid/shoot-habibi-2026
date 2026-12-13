@@ -640,7 +640,8 @@ describe('set-ups in whole matches', () => {
 
   it('is deterministic: the same seed twice gives the same restarts and the same match', () => {
     const run = () => {
-      const m = new Match(HOME_TEST, AWAY_TEST, { seed: 7, halfMinutes: 3 });
+      // (seed 8, was 7, 2026-12-13 Track P: seed 7's match now has only three restarts, and this wants more than three)
+      const m = new Match(HOME_TEST, AWAY_TEST, { seed: 8, halfMinutes: 3 });
       while (!m.finished) m.step();
       return JSON.stringify({ snapshot: m.snapshot(), log: m.setPieceLog.map((s) => ({ ...s, targets: undefined, moving: undefined })) });
     };

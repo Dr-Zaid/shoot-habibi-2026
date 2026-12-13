@@ -320,8 +320,9 @@ describe('the pass-target preview', () => {
 
 describe('the same seed twice gives the same match', () => {
   it('scripted passes, supports and runs: identical events and identical snapshots', () => {
-    const a = playPasses(5, 70);
-    const b = playPasses(5, 70);
+    // (seed 6, was 5, 2026-12-13 Track P: seed 5's scripted match now loses the ball after two passes; this wants more than two events)
+    const a = playPasses(6, 70);
+    const b = playPasses(6, 70);
     expect(a.events.length).toBeGreaterThan(2);
     expect(JSON.stringify(a.events)).toBe(JSON.stringify(b.events));
     expect(JSON.stringify(a.match.snapshot())).toBe(JSON.stringify(b.match.snapshot()));

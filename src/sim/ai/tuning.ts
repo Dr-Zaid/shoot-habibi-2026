@@ -294,6 +294,39 @@ export const AI = {
   },
 
   /** What a computer carrier does with the ball. */
+  /**
+   * The ball in the air (src/sim/ai/air.ts): when a computer player goes for it and what he does with it, and the cross. Our choice,
+   * tuned with the balance run.
+   */
+  air: {
+    /** He heads (volleys) at goal from within this many metres of the middle of it, within `shootWidth` of the middle line. */
+    headShootRange: 15,
+    volleyShootRange: 20,
+    shootWidth: 13,
+    /** Within this many metres of his own goal he clears. */
+    clearRange: 30,
+    /** A headed pass goes to a teammate within this many metres. */
+    passReach: 22,
+    /** A man who is neither the chaser nor the receiver goes for a ball in the air only when it is within this many metres of him. */
+    anyoneNear: 3.5,
+    /** A receiver who could cushion a ball goes up for it instead when a man of theirs is within this many metres of where it comes. */
+    challenged: 2.5,
+    /** The cross: the ball is meant to pass the target this far above the middle of his head (m), within `crossBand`. */
+    crossAbove: 0.2,
+    /** The receiver meets a cross that comes within this many metres of the planned spot (he moves, jumps and leans for it). */
+    crossReach: 2.5,
+    crossBand: 0.6,
+    /** Who crosses: a carrier in the last `crossDepth` m of the pitch, at least `crossWide` m off the middle line; to a teammate in the last `boxDepth` m, within `boxWide` of the middle. */
+    crossDepth: 34,
+    crossWide: 11,
+    boxDepth: 21,
+    boxWide: 13,
+    /** What a cross is worth: the chance a header from a man who wins it scores, at 6 m from goal and the fall per metre further, and the most it is. */
+    headGoal: 0.42,
+    headGoalFall: 0.018,
+    /** A corner's delivery is weighed this much better than a short pass (the set play is rehearsed). */
+    cornerBonus: 0.06,
+  },
   ball: {
     /** The pass and shot options he weighs at a decision, and how many pass options he sees (nearest first), by difficulty (see `DIFFICULTY`). */
     /** The speed (m/s) a pass should still have when it reaches its receiver: slow enough to control, quick enough to be hard to cut out. */

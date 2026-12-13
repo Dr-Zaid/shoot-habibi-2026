@@ -26,7 +26,11 @@ describe('five short matches with the full game', () => {
     for (const r of results()) {
       expect(r.crash).toBe('');
       expect(r.finished).toBe(true);
-      expect(r.steps).toBe(STEPS);
+      // (Track P, 2026-12-13) a half runs on until a penalty given in it is taken (Law 7, `Match.penaltyToComplete`): seed 5 now has
+      // one at the end of its first half, so its match ends 422 steps late. Exactly on time otherwise, and never late without a penalty.
+      expect(r.steps).toBeGreaterThanOrEqual(STEPS);
+      if (r.steps !== STEPS) expect(r.penalties).toBeGreaterThan(0);
+      expect(r.steps).toBeLessThan(STEPS + 60 * 60);
     }
   }, 120_000);
 

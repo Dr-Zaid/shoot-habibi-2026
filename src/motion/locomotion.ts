@@ -88,6 +88,7 @@ import { makeIkResult, solveTwoBone } from './ik';
 import { CLOCK, GAIT, dutyFactor, dutyScale, gaitBlend, startDutyFactor, startStepRate, stepRate } from './gait';
 import { DRIBBLE, type DribbleView } from './dribble';
 import { ActionBody, type ActionView } from './action';
+import { AirBody, type AirView } from './air';
 import { INSTEP, KICK, SIDE_FOOT, contactOffset, hermiteStep1, hermiteStep3, springStep, type KickStyle, type KickView } from './kick';
 import {
   CELEB,
@@ -736,6 +737,9 @@ export class Locomotion {
 
   // ---- the slide, the knock-down and the throw-in (Milestone 4 drawing; src/motion/action.ts)
   private aView: ActionView | null = null;
+  // ---- the header, the chest and thigh control, the volley and the standing tackle's poke (Track P; src/motion/air.ts)
+  private airView: AirView | null = null;
+  readonly air: AirBody;
   /** The slide and the knock-down own the body, the throw-in blends its arms over it. */
   readonly body: ActionBody;
   private readonly aDrawn: Pose;
@@ -839,6 +843,7 @@ export class Locomotion {
     this.hipHalf = Math.abs(o[J.hipL * 3 + 1]!);
     this.rest = skel.restRootHeight;
     this.body = new ActionBody(skel);
+    this.air = new AirBody(skel);
     this.aDrawn = makePose(skel.count);
     this.aStand = makePose(skel.count);
     this.aOut = makePose(skel.count);
@@ -931,10 +936,18 @@ export class Locomotion {
     this.aView = view;
   }
 
+  /**
+   * What he knows about a touch in the air or a standing tackle (src/motion/air.ts), read on every following step (null: nothing, and the
+   * solver runs exactly as it did before they existed). The caller fills it from the simulation.
+   */
+  setAir(view: AirView | null): void {
+    this.airView = view;
+  }
   /** The slide or the knock-down owns the body now (the gait is not running; neither foot is planted). */
   get ownsBody(): boolean {
     return this.body.active;
   }
+
 
   /** Where the ball sits when he holds it in both hands for a throw-in (world space), after the last step. */
   handsMid(out: Float64Array): void {
@@ -1021,6 +1034,7 @@ export class Locomotion {
     this.slipOn[0] = 0;
     this.slipOn[1] = 0;
     this.body.clear();
+    this.air.clear();
     const kv = this.kView;
     const dv = this.dView;
     this.kView = null;
@@ -1061,8 +1075,32 @@ export class Locomotion {
       this.body.throwStep(this.aView);
       if (this.stepAction(this.aView, x, y, heading, speed)) return;
     }
+    if (this.airView !== null && !this.body.active && this.stepAir(this.airView, x, y, heading, speed)) return;
     this.solvePose(x, y, heading, speed, dist);
   }
+
+  /**
+   * The touch in the air and the standing tackle's poke (src/motion/air.ts), as `stepAction` for the slide: the body is drawn by `AirBody`
+   * from the step it takes it until it is back in the standing pose; then the solver is restarted at the player. Its feet are planted
+   * where `AirBody` says. Returns true when the body was drawn here.
+   */
+  private stepAir(v: AirView, x: number, y: number, heading: number, speed: number): boolean {
+    const b = this.air;
+    if (!b.active) {
+      if (!b.wantsStart(v)) return false;
+      const c0 = this.contact[0]!;
+      const c1 = this.contact[1]!;
+      this.standHere(x, y, heading);
+      forwardKinematics(this.skel, this.aDrawn, this.fk);
+      this.contact[0] = c0;
+      this.contact[1] = c1;
+      b.begin(v, this.aDrawn, this.fk, this.contact, this.aStand, heading);
+    }
+    const done = b.step(v, x, y, heading, this.aOut);
+    this.ownTail(done, b.contact[0]!, b.contact[1]!, x, y, heading, speed);
+    return true;
+  }
+
 
   /**
    * The slide and the knock-down (src/motion/action.ts): while one lasts the body is drawn by `ActionBody`, blended from the
@@ -1074,32 +1112,47 @@ export class Locomotion {
     const b = this.body;
     if (!b.active) {
       if (!b.wantsStart(v)) return false;
-      // the standing pose at this place: the solver's own, made by a restart that is then taken back (the pose last drawn and
-      // the history of the last stage are put back)
-      this.aDrawn.rootPos.set(this.pose.rootPos);
-      this.aDrawn.rootRot.set(this.pose.rootRot);
-      this.aDrawn.local.set(this.pose.local);
-      this.aLocal.set(this.outLocal);
-      quatCopy(this.aRoot, 0, this.outRoot, 0);
-      const had = this.haveOut;
-      this.reset(x, y, heading);
-      this.aStand.rootPos.set(this.pose.rootPos);
-      this.aStand.rootRot.set(this.pose.rootRot);
-      this.aStand.local.set(this.pose.local);
-      this.pose.rootPos.set(this.aDrawn.rootPos);
-      this.pose.rootRot.set(this.aDrawn.rootRot);
-      this.pose.local.set(this.aDrawn.local);
-      this.outLocal.set(this.aLocal);
-      quatCopy(this.outRoot, 0, this.aRoot, 0);
-      this.haveOut = had;
+      this.standHere(x, y, heading);
       b.begin(v, this.aDrawn, this.aStand, heading, heading);
     }
-    const done = b.step(v, x, y, heading, this.pose, this.aOut);
+    this.ownTail(b.step(v, x, y, heading, this.pose, this.aOut), 0, 0, x, y, heading, speed);
+    return true;
+  }
+
+  /**
+   * The standing pose at this place into `aStand`: the solver's own, made by a restart that is then taken back (the pose last drawn, into
+   * `aDrawn` as well, and the history of the last stage are put back). For an action that takes the body over and ends in this stand.
+   */
+  private standHere(x: number, y: number, heading: number): void {
+    this.aDrawn.rootPos.set(this.pose.rootPos);
+    this.aDrawn.rootRot.set(this.pose.rootRot);
+    this.aDrawn.local.set(this.pose.local);
+    this.aLocal.set(this.outLocal);
+    quatCopy(this.aRoot, 0, this.outRoot, 0);
+    const had = this.haveOut;
+    this.reset(x, y, heading);
+    this.aStand.rootPos.set(this.pose.rootPos);
+    this.aStand.rootRot.set(this.pose.rootRot);
+    this.aStand.local.set(this.pose.local);
+    this.pose.rootPos.set(this.aDrawn.rootPos);
+    this.pose.rootRot.set(this.aDrawn.rootRot);
+    this.pose.local.set(this.aDrawn.local);
+    this.outLocal.set(this.aLocal);
+    quatCopy(this.outRoot, 0, this.aRoot, 0);
+    this.haveOut = had;
+  }
+
+  /**
+   * The step of an action that owns the body: its pose (in `aOut`) is drawn, the feet are planted as it says (`c0`, `c1`), the last stage
+   * bounds the turns. When it is `done`, back on his feet: the solver stands at the player's place (the pose is the one just drawn, to
+   * within rounding), and does not take the speed he still has for an acceleration from rest.
+   */
+  private ownTail(done: boolean, c0: number, c1: number, x: number, y: number, heading: number, speed: number): void {
     this.pose.rootPos.set(this.aOut.rootPos);
     this.pose.rootRot.set(this.aOut.rootRot);
     this.pose.local.set(this.aOut.local);
-    this.contact[0] = 0;
-    this.contact[1] = 0;
+    this.contact[0] = c0;
+    this.contact[1] = c1;
     this.heelUp[0] = 0;
     this.heelUp[1] = 0;
     this.slipOn[0] = 0;
@@ -1108,13 +1161,10 @@ export class Locomotion {
     forwardKinematics(this.skel, this.pose, this.fk);
     this.saveHistory();
     if (done) {
-      // back on his feet: the solver stands at the player's place (the pose is the one just drawn, to within rounding), and
-      // does not take the speed he still has for an acceleration from rest
       this.reset(x, y, heading);
       this.pSpeed = speed;
       this.speed = speed;
     }
-    return true;
   }
 
   /** Ankle world position of foot f (0 left, 1 right) after the last step. */

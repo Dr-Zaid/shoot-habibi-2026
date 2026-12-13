@@ -18,7 +18,7 @@
  * A player the simulation has put somewhere else (a kick-off, a restart: `World.placePlayer`, however short the move) restarts
  * his solver there. These restarts are cuts, not motion; `placements` counts them for the movement guard.
  */
-import { ACT, CELEB, INSTEP, Locomotion, SIDE_FOOT, THROW, makeActionView, makeDribbleView, makeKickView, makePose, type ActionView, type DribbleView, type KickView, type Pose, type Skeleton } from '../motion';
+import { ACT, AIRK, CELEB, INSTEP, Locomotion, SIDE_FOOT, THROW, makeActionView, makeAirView, makeDribbleView, makeKickView, makePose, type ActionView, type AirView, type DribbleView, type KickView, type Pose, type Skeleton } from '../motion';
 import { KeeperLocomotion, OUT } from '../motion/keeper';
 import { SIM } from '../sim/config';
 import type { KickKind, Player, World } from '../sim/world';
@@ -73,6 +73,85 @@ export function fillActionView(world: World, i: number, p: Player, v: ActionView
   return v;
 }
 
+/**
+ * What the solver is told about a touch in the air (a header, a chest or thigh control, a volley) and the standing tackle's poke (Track P),
+ * from the simulation (src/sim/world.ts `Player.air` and `Player.stand`). Shared with the review page's traces. A goalkeeper is never in it.
+ */
+export function fillAirView(world: World, p: Player, v: AirView): AirView {
+  const b = world.ball;
+  v.kind = AIRK.none;
+  v.ballX = b.x;
+  v.ballY = b.y;
+  v.ballZ = b.z;
+  v.resolved = false;
+  v.stumble = false;
+  v.touched = false;
+  if (p.keeper.side !== 0) return v;
+  const a = p.air;
+  if (a.active) {
+    v.kind = a.kind === 'header' ? AIRK.header : a.kind === 'volley' ? AIRK.volley : a.kind === 'chest' ? AIRK.chest : AIRK.thigh;
+    v.step = a.step;
+    v.contact = a.contact;
+    v.takeoff = a.takeoff;
+    v.land = a.land;
+    v.lift = a.lift;
+    v.total = a.total;
+    // the middle of the part that meets the ball, where the simulation has it now (carried with him, stretched to the spot, lifted by the jump)
+    const pt = world.airPoint(p);
+    v.hitX = pt.x;
+    v.hitY = pt.y;
+    v.hitZ = pt.z;
+    // the body faces the ball as it comes (a header half-way to where it goes; a volley where it goes)
+    let fx = -a.ux;
+    let fy = -a.uy;
+    if (a.kind === 'header') {
+      fx += a.dirX * 0.6;
+      fy += a.dirY * 0.6;
+    } else if (a.kind === 'volley') {
+      fx = a.dirX;
+      fy = a.dirY;
+    }
+    const l = Math.hypot(fx, fy) || 1;
+    v.faceX = fx / l;
+    v.faceY = fy / l;
+    // the volley's foot is his strong foot; the thigh's the one on the ball's side
+    const side = (a.x - p.x) * -v.faceY + (a.y - p.y) * v.faceX;
+    v.foot = a.kind === 'thigh' ? (side >= 0 ? 0 : 1) : a.foot === 'left' ? 0 : 1;
+    v.resolved = a.outcome !== 'open';
+    v.touched = world.lastAir.step === world.steps - 1 && world.players[world.lastAir.player] === p;
+    if (v.touched) {
+      // where the ball was met (it has gone on since, in the same step)
+      v.ballX = world.lastAir.x;
+      v.ballY = world.lastAir.y;
+      v.ballZ = world.lastAir.z;
+    }
+    return v;
+  }
+  const s = p.stand;
+  if (s.active) {
+    v.kind = AIRK.poke;
+    v.step = s.step;
+    v.contact = s.contact;
+    v.takeoff = -1;
+    v.land = -1;
+    v.lift = 0;
+    v.total = s.total;
+    v.hitX = b.x;
+    v.hitY = b.y;
+    v.hitZ = b.z;
+    const fx = b.x - p.x;
+    const fy = b.y - p.y;
+    const l = Math.hypot(fx, fy);
+    v.faceX = l > 0.05 ? fx / l : s.dirX;
+    v.faceY = l > 0.05 ? fy / l : s.dirY;
+    v.foot = s.foot === 'left' ? 0 : 1;
+    v.resolved = s.outcome !== 'open';
+    v.stumble = s.outcome === 'miss' || s.outcome === 'blocked';
+    v.touched = s.step === s.contact && (s.outcome === 'won' || s.outcome === 'loose' || s.outcome === 'kept');
+  }
+  return v;
+}
+
 export interface FeedRig {
   loco: Locomotion;
   /**
@@ -84,6 +163,8 @@ export interface FeedRig {
   kick: KickView;
   dribble: DribbleView;
   action: ActionView;
+  /** The touch in the air or the standing tackle's poke (Track P). */
+  air: AirView;
   /** He holds the ball in both hands for a throw-in (the drawing puts the ball between his hands). */
   hands: boolean;
   /** The solver has been stood at the player and stepped since he became active. */
@@ -120,7 +201,17 @@ export interface FeedRig {
   shiftX: number;
   shiftY: number;
   hold: number;
+  /** He is jockeying: backing off a carrier in front of him, drawn facing the carrier (`JOCKEY`). */
+  jockey: boolean;
 }
+
+/**
+ * The jockey (Track P): the simulation turns a man the way he moves, so a defender backing off a carrier would be drawn with his back to
+ * him. While he backs off an opponent with the ball within `near` m (moving at most `speed` m/s, his way more than `away` off the line to
+ * the carrier), the solver is told he faces the carrier; it steps him backwards on its own (the gait follows where he goes). It ends past
+ * `far` m or once he moves towards the carrier.
+ */
+export const JOCKEY = { near: 4, far: 5.5, speed: 4.2, away: -0.3 } as const;
 
 export class SolverFeed {
   readonly rigs: FeedRig[];
@@ -138,6 +229,7 @@ export class SolverFeed {
       kick: makeKickView(),
       dribble: makeDribbleView(),
       action: makeActionView(),
+      air: makeAirView(),
       hands: false,
       live: false,
       reset: false,
@@ -157,6 +249,7 @@ export class SolverFeed {
       shiftX: 0,
       shiftY: 0,
       hold: 0,
+      jockey: false,
     }));
   }
 
@@ -220,6 +313,7 @@ export class SolverFeed {
       if (i === scorer) loco.celebrate(CELEB.armsWide);
       loco.setLookTarget(b.x, b.y);
       loco.setAction(fillActionView(world, i, p, rig.action));
+      loco.setAir(fillAirView(world, p, rig.air));
       rig.hands = rig.action.throwState !== THROW.none;
       loco.setKick(this.fillKick(world, i, p, rig.kick, rig.hands));
       loco.setDribble(this.fillDribble(world, i, p, rig.dribble, rig.hands));
@@ -230,9 +324,26 @@ export class SolverFeed {
         // (one kicked from the hands is wound up like any kick, though the ball is not at his feet yet)
         else if (out === OUT.punt) rig.kick.canKick = true;
       }
-      loco.step(p.x, p.y, p.heading, p.speed);
+      loco.step(p.x, p.y, this.facing(world, i, p, rig), p.speed);
       this.copyPose(rig);
     });
+  }
+
+  /** The heading the solver is told: his own, or towards the carrier while he jockeys (`JOCKEY`). */
+  private facing(world: World, i: number, p: Player, rig: FeedRig): number {
+    const b = world.ball;
+    const o = b.owner >= 0 && b.owner !== i ? world.players[b.owner] : undefined;
+    if (!o || o.team === p.team || p.keeper.side !== 0 || p.speed > JOCKEY.speed || p.air.active || p.stand.active || p.kick.active) {
+      rig.jockey = false;
+      return p.heading;
+    }
+    const dx = o.x - p.x;
+    const dy = o.y - p.y;
+    const d = Math.hypot(dx, dy);
+    const along = p.speed > 0.3 && d > 1e-6 ? (Math.cos(p.heading) * dx + Math.sin(p.heading) * dy) / d : 1;
+    if (!rig.jockey && d < JOCKEY.near && along < JOCKEY.away) rig.jockey = true;
+    else if (rig.jockey && (d > JOCKEY.far || along > 0)) rig.jockey = false;
+    return rig.jockey ? Math.atan2(dy, dx) : p.heading;
   }
 
   /** Copies the solver's pose into the drawn pose. */
@@ -277,7 +388,8 @@ export class SolverFeed {
     }
     const r = world.lastKick;
     // (a throw-in's throw is not a kick: his arms throw it and his legs stay as they are)
-    const released = r.player === i && r.step === world.steps - 1 && r.kind !== 'throw';
+    // (a header or a volley is drawn by the air body, not as a kick off the ground)
+    const released = r.player === i && r.step === world.steps - 1 && r.kind !== 'throw' && r.part === 'foot';
     v.canKick = (b.owner === i || (b.owner < 0 && Math.hypot(b.x - p.x, b.y - p.y) <= SIM.kick.kickReach)) && b.z <= 0.8 && b.inNet === 0;
     v.strongFoot = p.strongFoot === 'left' ? 0 : 1;
     v.chargeStyle = chargeKind ? styleOf(chargeKind) : INSTEP;

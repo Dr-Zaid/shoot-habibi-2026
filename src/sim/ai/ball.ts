@@ -38,6 +38,7 @@ import {
   type KickPlan,
 } from './kickmath';
 import { defendDraw, standTackle } from './defend';
+import { planCross } from './air';
 import { receiverOffside } from './onside';
 import { setMove } from './steer';
 import { levelOf, type AiMatch, type KickAct, type PlayerBrain, type TeamBrain } from './team';
@@ -217,6 +218,8 @@ export interface Action {
   ty: number;
   /** A throw-in's throw (Milestone 4, step 2): the kick is the Pass button, the world makes it a throw. */
   thrown?: boolean;
+  /** A cross: a lofted ball meant to reach the receiver's head in the box (ai/air.ts `planCross`). */
+  cross?: boolean;
   /** How the score came about, for tests and tuning: the chance it works, the lane's interception risk, the aim's accuracy, the receiver's freedom, the distance. */
   info?: { pSucc: number; risk: number; acc: number; open: number; distance: number; sigmaDeg: number };
 }
@@ -362,6 +365,49 @@ function evalShot(ctx: Ctx, rng: Rng): Action | null {
   return { type: 'shoot', score, receiver: NONE, plan, angle: 0, speed: 0, tx: goalX, ty: aimY };
 }
 
+/**
+ * A cross to teammate `mi` in the box (Track P): the lofted ball that reaches him at head height (`planCross`). What it is worth: the chance
+ * it gets to him (the aim, as for a lofted pass), the chance he wins it in the air (how near the nearest defender is to where it comes, and
+ * whether the keeper can come for it), and the chance his header scores from there; else the ball is likely lost.
+ */
+function evalCross(ctx: Ctx, mi: number, rng: Rng, corner: boolean): Action | null {
+  const C = AI.air;
+  const w = ctx.m.world;
+  const dir = ctx.dir;
+  const me = ctx.me;
+  if (!corner && (me.x * dir < L / 2 - C.crossDepth || Math.abs(me.y) < C.crossWide)) return null;
+  const mate = w.players[mi] as Player;
+  if (mate.x * dir < L / 2 - C.boxDepth || Math.abs(mate.y) > C.boxWide) return null;
+  const goalX = dir * (L / 2);
+  // he attacks the ball: the cross is aimed a step ahead of him, towards the goal
+  const gx = goalX - mate.x;
+  const gy = -mate.y;
+  const gl = Math.hypot(gx, gy) || 1;
+  const moving = mate.speed > 1.2;
+  const plan = planCross(ctx.body, mate.x + (gx / gl) * 1.2, mate.y + (gy / gl) * 1.2, moving ? Math.cos(mate.heading) * mate.speed * 0.5 : 0, moving ? Math.sin(mate.heading) * mate.speed * 0.5 : 0, mate.height);
+  if (!plan.feasible || plan.distance < 10) return null;
+  if (receiverOffside(ctx.m, ctx.t, mate, plan.steps * SIM.dt)) return null;
+  const rel = atRelease(me, wrapPi(Math.atan2(plan.dy, plan.dx) - me.heading), plan.steps);
+  const sigma = errorSigma({ kind: 'long', rating: ratingOf(me, 'passing'), bodyAngle: rel.bodyAngle, power: plan.power, pressure: ctx.near, weak: weakShare(me, plan.dx, plan.dy), sprint: rel.sprint, stamina: me.stamina, range: plan.distance });
+  // he moves to meet it and has a jump and a lean: the ball need only come within `crossReach` of the planned spot
+  const pAcc = chanceWithin(Math.atan2(AI.air.crossReach, plan.distance), sigma);
+  let oppD = Infinity;
+  let keeperIn = false;
+  for (const o of ctx.opps) {
+    const d = Math.hypot(o.x - plan.ax, o.y - plan.ay);
+    if (o.gk) keeperIn = d < 3 + plan.eta * 4 && Math.abs(goalX - plan.ax) < 7;
+    else oppD = Math.min(oppD, d);
+  }
+  const mateD = Math.hypot(mate.x - plan.ax, mate.y - plan.ay);
+  const pWin = (0.15 + 0.7 * sigmoid((oppD - mateD - 0.5) / 0.9)) * (keeperIn ? 0.45 : 1);
+  const toGoal = Math.hypot(goalX - plan.ax, plan.ay);
+  const pHead = clamp(C.headGoal - C.headGoalFall * (toGoal - 6), 0.03, C.headGoal);
+  const pHit = pAcc * pWin;
+  const score =
+    pHit * pHead * B.goalValue + pHit * (1 - pHead) * valueAt(plan.ax, dir) * 0.6 + (1 - pHit) * lossAt(plan.ax, dir) + (corner ? C.cornerBonus : 0) + rng.range(-ctx.diff.noise, ctx.diff.noise);
+  return { type: 'long', score, receiver: mi, plan, angle: 0, speed: 0, tx: plan.ax, ty: plan.ay, cross: true, info: { pSucc: pHit, risk: 1 - pWin, acc: pAcc, open: 0, distance: plan.distance, sigmaDeg: (sigma * 180) / Math.PI } };
+}
+
 /** The aim spread (rad) assumed for a clearance when its line is judged. */
 const CLEAR_SPREAD = (4 * Math.PI) / 180;
 
@@ -468,6 +514,10 @@ export function evaluateOptions(ctx: Ctx, pb: PlayerBrain, rng: Rng, thinking: b
         add(evalPass(ctx, mi, rng, true), true);
       }
     }
+    // the cross (Track P): from the wing in the last third, to each teammate in the box
+    if (!keeper && ctx.me.x * ctx.dir >= L / 2 - AI.air.crossDepth && Math.abs(ctx.me.y) >= AI.air.crossWide) {
+      for (const mi of mates) add(evalCross(ctx, mi, rng, false), true);
+    }
     if (!keeper) add(evalShot(ctx, rng), false);
     if ((ctx.near <= B.clearRadius && ctx.me.x * ctx.dir < -(L / 2) * B.clearThird) || keeper) add(evalClear(ctx, rng), false);
   }
@@ -554,6 +604,11 @@ export function chooseRestart(ctx: Ctx, pb: PlayerBrain, rng: Rng, kind: 'throwI
   for (const o of evaluateOptions(ctx, pb, rng, false)) {
     if ((o.type === 'pass' || o.type === 'long') && (!best || o.score > best.score)) best = o;
   }
+  // the corner's delivery to a head in the box (Track P)
+  for (const mi of mates) {
+    const c = evalCross(ctx, mi, rng, true);
+    if (c && (!best || c.score > best.score)) best = c;
+  }
   if (best) return best;
   const clear = evalClear(ctx, rng);
   if (clear) return clear;
@@ -566,6 +621,7 @@ export function chooseRestart(ctx: Ctx, pb: PlayerBrain, rng: Rng, kind: 'throwI
 export function startAction(ctx: Ctx, pb: PlayerBrain, a: Action): void {
   const m = ctx.m;
   ctx.t.chosen[a.type] = (ctx.t.chosen[a.type] ?? 0) + 1;
+  if (a.cross) ctx.t.chosen.cross = (ctx.t.chosen.cross ?? 0) + 1;
   if (a.type === 'dribble') {
     pb.dribbleDir = a.angle;
     pb.tx = a.tx;
@@ -587,6 +643,7 @@ export function startAction(ctx: Ctx, pb: PlayerBrain, a: Action): void {
     tvy: 0,
     shot: a.type === 'shoot',
     thrown: a.thrown === true,
+    cross: a.cross === true,
   };
   if (a.receiver >= 0) {
     const mate = m.world.players[a.receiver] as Player;
@@ -594,7 +651,7 @@ export function startAction(ctx: Ctx, pb: PlayerBrain, a: Action): void {
       act.tvx = Math.cos(mate.heading) * mate.speed;
       act.tvy = Math.sin(mate.heading) * mate.speed;
     }
-    ctx.t.pass = { from: ctx.index, to: a.receiver, x: plan.ax, y: plan.ay, until: m.steps + plan.steps + Math.round((plan.eta + 3) / SIM.dt) };
+    ctx.t.pass = { from: ctx.index, to: a.receiver, x: plan.ax, y: plan.ay, until: m.steps + plan.steps + Math.round((plan.eta + 3) / SIM.dt), cross: a.cross === true };
   }
   pb.act = act;
   pb.dribbleDir = Number.NaN;
@@ -667,7 +724,7 @@ function aimNow(m: AiMatch, me: Player, a: KickAct): { dx: number; dy: number } 
   const w = m.world;
   let tx = a.tx;
   let ty = a.ty;
-  if (a.receiver >= 0) {
+  if (a.receiver >= 0 && !a.cross) {
     const mate = w.players[a.receiver] as Player;
     const moving = mate.speed > 1.2;
     const vx = moving ? Math.cos(mate.heading) * mate.speed : 0;

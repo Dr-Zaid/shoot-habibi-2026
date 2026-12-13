@@ -8,3 +8,4 @@ export * from './kick';
 export * from './dribble';
 export * from './celebrate';
 export * from "./action";
+export * from "./air";

@@ -259,7 +259,7 @@ function runStress(seed: number, steps: number): StressResult {
 describe('stress guard: adversarial inputs to a crowded World, through the feed', () => {
   for (const seed of SEEDS) {
     it(`seed ${seed}: the bars hold for every player on every step, whatever the inputs`, () => {
-      const steps = 24_000;
+      const steps = 36_000;
       const { checker, feed, happened, phaseBins } = runStress(seed, steps);
       const r = checker.r;
       console.log(describeResult(`stress seed ${seed}`, r, feed.placements));

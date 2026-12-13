@@ -99,6 +99,18 @@ export interface BalanceReport {
   shapeOut: PhaseShape;
   /** What the carriers chose, both teams added up. */
   chosen: Record<string, number>;
+  /** The ball in the air (Track P): crosses chosen (corners' deliveries included), headers and volleys (and of them shots and goals), chest and thigh controls, duels in the air and the fouls in them. */
+  crosses: number;
+  headers: number;
+  headerShots: number;
+  headedGoals: number;
+  volleys: number;
+  volleyShots: number;
+  volleyGoals: number;
+  chests: number;
+  thighs: number;
+  airDuels: number;
+  airFouls: number;
 }
 
 const blankShape = (): PhaseShape => ({ samples: 0, lengthOk: 0, widthOk: 0, bothOk: 0 });
@@ -164,6 +176,17 @@ export function playBalanced(seed: number, opts: Partial<MatchOptions> = {}): Ba
     shapeIn: blankShape(),
     shapeOut: blankShape(),
     chosen: {},
+    crosses: 0,
+    headers: 0,
+    headerShots: 0,
+    headedGoals: 0,
+    volleys: 0,
+    volleyShots: 0,
+    volleyGoals: 0,
+    chests: 0,
+    thighs: 0,
+    airDuels: 0,
+    airFouls: 0,
   };
   let m: Match | null = null;
   try {
@@ -172,6 +195,8 @@ export function playBalanced(seed: number, opts: Partial<MatchOptions> = {}): Ba
     const brains = m.brains;
     let lastKickStep = -1;
     let pending: { team: number; from: number; long: boolean } | null = null;
+    // the last shot: what sent it (a foot, a volley, a header) and when, so a goal can be put down to it
+    let lastShot = { part: 'foot', step: -1 };
     const clearFlag = [-1, -1]; // step at which a team chose a clearance, until its next kick
     const prevClear = [0, 0];
     let possTeam: number = m.kickoffTeam;
@@ -214,12 +239,25 @@ export function playBalanced(seed: number, opts: Partial<MatchOptions> = {}): Ba
       if (k.step !== lastKickStep && k.step === w.steps - 1) {
         lastKickStep = k.step;
         const team = k.player < 11 ? 0 : 1;
+        if (k.part === 'header') r.headers++;
+        if (k.part === 'volley') r.volleys++;
+        // a pass met in the air by a teammate (a header or a volley on) has arrived: it reached him
+        if (pending && k.part !== 'foot' && team === pending.team && k.player !== pending.from) {
+          r.passesDone++;
+          if (pending.long) r.loftedDone++;
+        }
         if (pending) pending = null; // the earlier pass never reached anybody before this kick
         if (k.kind === 'shoot') {
+          lastShot = { part: k.part, step };
+          if (k.part === 'header') r.headerShots++;
+          if (k.part === 'volley') r.volleyShots++;
           r.shots++;
           if (shotOnTarget(m, team)) r.onTarget++;
         } else if (clearFlag[team]! >= 0 && step - clearFlag[team]! < 6 * SPS) {
           clearFlag[team] = -1;
+          r.clearances++;
+        } else if (k.part !== 'foot' && k.kind === 'long') {
+          // (Track P) a header or a volley sent long is a clearance: the computer heads it long only to get it away (src/sim/ai/air.ts)
           r.clearances++;
         } else {
           r.passes++;
@@ -246,6 +284,11 @@ export function playBalanced(seed: number, opts: Partial<MatchOptions> = {}): Ba
       }
       if (ev.goal >= 0) {
         r.goals++;
+        if (lastShot.step >= 0 && step - lastShot.step < 4 * SPS) {
+          if (lastShot.part === 'header') r.headedGoals++;
+          if (lastShot.part === 'volley') r.volleyGoals++;
+        }
+        lastShot = { part: 'foot', step: -1 };
         endSpell(step);
         const lastSp = m.setPieceLog[m.setPieceLog.length - 1];
         if (lastSp && lastSp.kind === 'penalty' && lastSp.takenStep >= 0 && step - lastSp.takenStep < 5 * SPS) r.penaltyGoals++;
@@ -338,6 +381,11 @@ export function playBalanced(seed: number, opts: Partial<MatchOptions> = {}): Ba
       }
     }
     if (brains) for (const t of brains.teams) for (const [key, n] of Object.entries(t.chosen)) r.chosen[key] = (r.chosen[key] ?? 0) + n;
+    r.crosses = r.chosen.cross ?? 0;
+    r.chests = w.airTouches.chest;
+    r.thighs = w.airTouches.thigh;
+    r.airDuels = w.airDuels;
+    r.airFouls = w.airFouls;
   } catch (e) {
     r.crash = e instanceof Error ? `${e.message} @ ${(e.stack ?? '').split('\n')[1]?.trim() ?? ''}` : String(e);
   }

@@ -53,6 +53,8 @@ export default defineConfig({
           groups: [
             // the goalkeeper's movements on top of it have a file and a budget of their own (under 30,000 bytes)
             { name: 'goalkeeper', test: /[\\/]src[\\/]motion[\\/]keeper[\\/]/, priority: 1, includeDependenciesRecursively: false },
+            // the ball in the air and the standing tackle (Track P: headers, cushions, volleys, the poke) too (under 20,000 bytes)
+            { name: 'airmoves', test: /[\\/]src[\\/]motion[\\/]air\.ts$/, priority: 1, includeDependenciesRecursively: false },
             { name: 'motion', test: /[\\/]src[\\/]motion[\\/]/ },
             // on its own, so that no chunk of ours is both above and below the body's
             { name: 'three', test: /[\\/]node_modules[\\/]three[\\/]/ },
