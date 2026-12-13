@@ -222,6 +222,40 @@ describe('every kind of save, both ways, at three heights', () => {
   });
 });
 
+describe('the ball put down from his hands', () => {
+  // (the match puts it at his feet in a single step, src/sim/match.ts `keeperPutDown`; his hands take it down, on time for his foot however soon he plays it)
+  for (const name of ['keeperRoll', 'keeperRollMove', 'keeperRollQuick']) {
+    it(`${KEEPER_SCENES[name]!.label}: no jump, on the grass where the simulation has it before his foot meets it`, () => {
+      let worst = 0;
+      for (const height of [1.75, 1.88, 1.95]) for (const mirror of [1, -1] as const) {
+        const run = new KeeperRun(KEEPER_SCENES[name]!, makeSkeleton(height), mirror);
+        const held = new Float64Array(3);
+        const was = new Float64Array(3);
+        let put = false;
+        let kicked = false;
+        for (let s = 0; s < KEEPER_SCENES[name]!.steps; s++) {
+          run.step();
+          const w = run.world;
+          const inHands = run.feed.heldBall(w, held);
+          const at = inHands ? held : Float64Array.of(w.ball.x, w.ball.y, w.ball.z);
+          if (w.ball.owner === 0 && !w.players[0]!.keeper.holding) put = true;
+          if (w.lastKick.step === w.steps - 1 && w.lastKick.player === 0) {
+            // the step his foot meets it: it was drawn on the grass, where the simulation had it
+            expect(put).toBe(true);
+            expect(was[2]!, `${name} ${height}: on the grass when he plays it`).toBeLessThan(SIM.ball.radius + 0.01);
+            kicked = true;
+          }
+          if (put && !kicked && s > 0) worst = Math.max(worst, Math.hypot(at[0]! - was[0]!, at[1]! - was[1]!, at[2]! - was[2]!));
+          was.set(at);
+        }
+        expect(kicked, `${name} ${height} ${mirror}: the pass`).toBe(true);
+      }
+      console.log(`[keeper] ${name}: the ball put down moves at most ${(worst * 100).toFixed(1)} cm a step`);
+      expect(worst).toBeLessThan(0.22);
+    });
+  }
+});
+
 describe('the goal\'s frame', () => {
   it('a dive along his line towards either post, at either end, never goes through a post or the bar', () => {
     let nearest = Infinity;
@@ -263,6 +297,7 @@ describe('real matches', () => {
     let blind = 0;
     const worst = [new Measure(), new Measure()];
     let bounded = 0;
+    let leashed = 0;
     let steps = 0;
     for (const seed of [1, 2, 3, 4, 5, 6]) {
       const feed = new SolverFeed(skels);
@@ -290,10 +325,11 @@ describe('real matches', () => {
         }
       }
       bounded += [0, 11].reduce((a, i) => a + (feed.rigs[i]!.loco as KeeperLocomotion).bounded, 0);
+      leashed += [0, 11].reduce((a, i) => a + (feed.rigs[i]!.loco as KeeperLocomotion).heldToMiddle, 0);
     }
     gaps.sort((a, b) => a - b);
     const at = (q: number) => (gaps[Math.min(gaps.length - 1, Math.floor(gaps.length * q))]! * 100).toFixed(1);
-    console.log(`[keeper] six matches: ${gaps.length} saves seen coming, nearer hand to the ball median ${at(0.5)} cm, 90th ${at(0.9)} cm, worst ${at(1)} cm; ${blind} from too near to move a hand; ${bounded} joint turns bounded in ${steps} keeper steps; worst turn ${Math.max(worst[0]!.turn, worst[1]!.turn).toFixed(1)} deg, lowest ${(Math.min(worst[0]!.low, worst[1]!.low) * 100).toFixed(1)} cm`);
+    console.log(`[keeper] six matches: ${gaps.length} saves seen coming, nearer hand to the ball median ${at(0.5)} cm, 90th ${at(0.9)} cm, worst ${at(1)} cm; ${blind} from too near to move a hand; ${bounded} joint turns bounded in ${steps} keeper steps; hips held to the simulation's middle or its jumps ${leashed} times; worst turn ${Math.max(worst[0]!.turn, worst[1]!.turn).toFixed(1)} deg, lowest ${(Math.min(worst[0]!.low, worst[1]!.low) * 100).toFixed(1)} cm`);
     for (const m of worst) m.expectBars();
     expect(gaps.length).toBeGreaterThan(30);
     expect(gaps[Math.floor(gaps.length * 0.9)]!).toBeLessThan(0.06);

@@ -106,10 +106,28 @@ export const KEEPER_SCENES: Record<string, KeeperScene> = {
     },
   },
   keeperRoll: {
-    label: 'Keeper: rolls it out', steps: 190, at: 0, spot: [6, 0], sheet: [60, 150],
+    label: 'Keeper: puts it down and passes it', steps: 190, at: 0, spot: [6, 0], sheet: [72, 132],
     script: (w, s, me) => {
       if (s === 0) hold(w);
       me.pass = s > 80 && s < 112;
+      putDown(w, me);
+    },
+  },
+  keeperRollMove: {
+    label: 'Keeper: puts it down on the move and passes it', steps: 170, at: 0, spot: [6, 0], sheet: [72, 132],
+    script: (w, s, me) => {
+      if (s === 0) hold(w);
+      if (s > 40) me.x = 1;
+      me.pass = s > 80 && s < 104;
+      putDown(w, me);
+    },
+  },
+  keeperRollQuick: {
+    label: 'Keeper: puts it down and passes it at once', steps: 170, at: 0, spot: [6, 0], sheet: [72, 112],
+    script: (w, s, me) => {
+      if (s === 0) hold(w);
+      me.pass = s > 80 && s < 83;
+      putDown(w, me);
     },
   },
   keeperPunt: {
@@ -120,6 +138,12 @@ export const KEEPER_SCENES: Record<string, KeeperScene> = {
     },
   },
 };
+
+/** What the match does (src/sim/match.ts `keeperPutDown`) when a keeper with the ball in his hands is told to pass: it is put down at his feet, at once. */
+function putDown(w: World, me: SimInput): void {
+  const k = w.players[0]!;
+  if ((me.pass || me.through) && w.ball.owner === 0 && k.keeper.holding && k.keeper.mode === 'ready' && !k.kick.active) k.keeper.holding = false;
+}
 
 function hold(w: World): void {
   const p = w.players[0]!;

@@ -73,7 +73,7 @@ const JOBS = [
   { action: 'knockedDown', speed: 0, span: 16, cols: 8, cameras: ['side', 'side34', 'match'] },
   { action: 'throwIn', speed: 0, span: 16, cols: 8, cameras: ['side', 'side34', 'match'] },
   // the goalkeeper (src/review/keeper-scenes.ts): 16 frames over each save, from his side and from in front
-  ...['Set', 'Low', 'High', 'Tips', 'Held', 'Miss', 'Catch', 'Over', 'Punch', 'Block', 'Scoop', 'Spread', 'Roll', 'Punt', 'MatchPenalty'].map((n) => ({ action: `keeper${n}`, speed: 0, span: 16, cols: 4, cameras: ['close', 'side34', 'match'], cellW: 480, cellH: 300 })),
+  ...['Set', 'Low', 'High', 'Tips', 'Held', 'Miss', 'Catch', 'Over', 'Punch', 'Block', 'Scoop', 'Spread', 'Roll', 'RollMove', 'RollQuick', 'Punt', 'MatchPenalty'].map((n) => ({ action: `keeper${n}`, speed: 0, span: 16, cols: 4, cameras: ['close', 'side34', 'match'], cellW: 480, cellH: 300 })),
 ].filter((j) => !ONLY || ONLY.includes(j.name ?? j.action));
 if (JOBS.length === 0) { console.error('no such action: ' + ONLY.join(',')); process.exit(2); }
 
