@@ -35,6 +35,9 @@ import {
   TRACE_SHOT,
   TRACE_SHOT_LOW,
   TRACE_SHOT_SPRINT,
+  TRACE_CHIP,
+  TRACE_FINESSE,
+  TRACE_OUTSIDE,
   TRACE_STAND,
   TRACE_SLIDE,
   TRACE_SLIDE_JOG,
@@ -80,7 +83,7 @@ export interface ActionDef {
 }
 
 /** One solver per action, replayed from the start whenever an earlier frame or another speed is asked for. */
-type Situation = 'quick' | 'longStride' | 'receive' | 'loss' | 'tired' | 'away';
+type Situation = 'quick' | 'longStride' | 'receive' | 'loss' | 'tired' | 'away' | 'tiredStop' | 'idle';
 class GaitDriver {
   constructor(private situation?: Situation) {}
   private loco: Locomotion | null = null;
@@ -104,6 +107,12 @@ class GaitDriver {
     this.x = 0;
     this.v = 0;
     this.loco.reset(0, 0, 0);
+    // Round 7: real players' styles from the team files: a small quick dribbler (Relu, Deep Learning Rovers) and a tall, strong,
+    // slow centre-back (Kubbini, Italy); the other situations an ordinary player
+    const cue = this.situation;
+    if (cue === 'quick') this.loco.runStyle(99, 27, 85, 1, 1.69, 0.92);
+    else if (cue === 'longStride') this.loco.runStyle(45, 99, 29, 2, 1.9, 1.07);
+    else if (cue) this.loco.runStyle(75, 70, 70, 3);
   }
 
   /** Advance to frame `frame` (after the warm-up) and return the solver. */
@@ -113,15 +122,18 @@ class GaitDriver {
     const loco = this.loco!;
     while (this.done < target) {
       // the simulation's own rule: speed rises at `accel` to the target, position moves by speed x dt
-      this.v = Math.min(speed, this.v + SIM.player.accel * SIM.dt);
+      // ('tiredStop': a run, then he stops half a second into the sheet and stands; 'idle': he stands off the ball from the start)
+      const stopAt = this.situation === 'tiredStop' ? this.warmup(speed) + 30 : this.situation === 'idle' ? 0 : Infinity;
+      if (this.done >= stopAt) this.v = Math.max(0, this.v - SIM.player.decel * SIM.dt);
+      else this.v = Math.min(speed, this.v + SIM.player.accel * SIM.dt);
       this.x += this.v * SIM.dt;
       if (this.situation) {
         const frameNow = this.done - this.warmup(speed);
         const distance = this.situation === 'receive' ? Math.max(0.5, 10 - frameNow / 5) : 32;
         loco.setLookTarget(this.x + distance, 0);
         const cue = this.situation;
-        loco.situation(cue === 'quick' ? 99 : cue === 'longStride' ? 50 : 75, cue === 'tired' ? 0.05 : 1,
-          cue === 'receive' ? distance / 12 : -1, cue === 'loss' && frameNow === 5, Math.max(0, frameNow), 0, cue === 'away');
+        loco.situation(cue === 'quick' ? 99 : cue === 'longStride' ? 50 : 75, cue === 'tired' || cue === 'tiredStop' ? 0.05 : 1,
+          cue === 'receive' ? distance / 12 : -1, cue === 'loss' && frameNow === 5, Math.max(0, frameNow), 0, cue === 'away' || cue === 'idle');
       }
       loco.step(this.x, 0, 0, this.v);
       this.done++;
@@ -195,6 +207,8 @@ class TraceDriver {
       this.skel = skel;
       this.done = 0;
       this.loco.reset(this.def.startX, this.def.startY, this.def.startHeading);
+      // (Round 7: as every outfield player in a match, he runs in a style of his own: an ordinary man's)
+      this.loco.runStyle(75, 70, 70, 3);
     }
     const loco = this.loco;
     while (this.done < target) {
@@ -207,8 +221,6 @@ class TraceDriver {
       loco.setAction(s.act);
       loco.setAir(s.air);
       fillKickView(s, this.view);
-      this.view.finish = this.def.finish ?? 'plain';
-      if (this.def.finish === 'finesse') this.view.style = this.view.chargeStyle = SIDE_FOOT;
       loco.setKick(this.view);
       loco.setDribble(fillDribbleView(s, this.dview));
       if (s.act.throwState !== 0) {
@@ -340,12 +352,14 @@ export const ACTIONS: Record<string, ActionDef> = {
   },
   official: officialAction(false),
   flag: officialAction(true),
-  quick: gaitAction('Fast runner', 6, 'quick'),
-  longStride: gaitAction('Relaxed runner', 6, 'longStride'),
+  quick: gaitAction('Running style: small, quick dribbler (pace 99, strength 27, 1.69 m)', 6, 'quick'),
+  longStride: gaitAction('Running style: tall, strong, slow (pace 45, strength 99, 1.90 m)', 6, 'longStride'),
   receive: gaitAction('Incoming pass', 1, 'receive'),
   loss: gaitAction('Possession lost', 2, 'loss'),
   tired: gaitAction('Low stamina', 4, 'tired'),
   away: gaitAction('Off ball', 0, 'away'),
+  tiredStop: gaitAction('Tired: a run, then he stops and stands', 4, 'tiredStop'),
+  idle: gaitAction('Standing off the ball, far from play', 0, 'idle'),
   walk: gaitAction('Walk', 1.4),
   jog: gaitAction('Jog', SIM.player.jogSpeed),
   sprint: gaitAction('Sprint', SIM.player.sprintSpeed),
@@ -367,8 +381,9 @@ export const ACTIONS: Record<string, ActionDef> = {
   dribble: traceAction('Dribble at a jog (the ball is pushed once a stride)', TRACE_DRIBBLE, ['dribble', 0.5], 3, [0.43, 1.1], SIM.player.jogSpeed),
   dribbleSprint: dribbleSprintAction(),
   pass: traceAction('Pass from a jog (side-foot)', TRACE_PASS, ['let go', -0.5], 2.5, [0.3, 1.05], SIM.player.jogSpeed),
-  chip: traceAction('Chip', { ...TRACE_SHOT, finish: 'chip' }, ['let go', -0.5], 2.5, [20 / 60, 65 / 60], SIM.player.jogSpeed),
-  finesse: traceAction('Finesse', { ...TRACE_SHOT, finish: 'finesse' }, ['let go', -0.5], 2.5, [20 / 60, 65 / 60], SIM.player.jogSpeed),
+  chip: traceAction('Chip from a jog: a stab under the ball, leaning back', TRACE_CHIP, ['let go', -0.5], 2.5, [20 / 60, 65 / 60], SIM.player.jogSpeed),
+  finesse: traceAction('Finesse from a jog: the inside of the foot, the body open, wrapped round the ball', TRACE_FINESSE, ['let go', -0.5], 2.5, [20 / 60, 65 / 60], SIM.player.jogSpeed),
+  outside: traceAction('Finesse with the outside of the foot (curling right)', TRACE_OUTSIDE, ['let go', -0.5], 2.5, [20 / 60, 65 / 60], SIM.player.jogSpeed),
   shot: traceAction('Shot from a jog (instep), full power', TRACE_SHOT, ['let go', -0.5], 2.5, [20 / 60, 65 / 60], SIM.player.jogSpeed),
   shotLow: traceAction('Shot from a jog (instep), low power', TRACE_SHOT_LOW, ['let go', -0.5], 2.5, [20 / 60, 65 / 60], SIM.player.jogSpeed),
   shotSprint: traceAction('Shot from a sprint (instep), full power', TRACE_SHOT_SPRINT, ['let go', -0.5], 2.5, [20 / 60, 65 / 60], SIM.player.sprintSpeed),

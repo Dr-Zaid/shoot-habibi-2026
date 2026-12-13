@@ -21,7 +21,13 @@ export const INSTEP: KickStyle = 1;
  * Feet are 0 = left, 1 = right.
  */
 export interface KickView {
+  /**
+   * How a shot is finished (Round 7): 'chip' (a stab under the ball, the body leaning back), 'finesse' (curled, the body open,
+   * the leg wrapping round the ball) or 'plain'. Set with `setFinish`; left out it is 'plain'.
+   */
   finish?: 'chip' | 'finesse' | 'plain';
+  /** A finesse's curl: +1 the ball bends to his left, -1 to his right. Its foot's inside sends it its own way, the outside the other. */
+  curl?: number;
   /** The ball is his (or loose within his kicking reach): a held kick button shows the backswing. */
   canKick: boolean;
   /** His strong foot. */
@@ -90,6 +96,20 @@ export function makeKickView(): KickView {
     ballZ: 0.11,
     ballRadius: 0.11,
   };
+}
+
+/**
+ * The finish of a kick from the simulation's shot style ('chip', 'finesse', the practice page's 'curl' drawn as a finesse) and
+ * curl sign (0: the natural way of the kicking foot), and the striking surface that goes with it: a finesse curled the way the
+ * inside of the foot sends it (a right foot: to the left) is struck with the side of the foot, one curled the other way with the
+ * outside of the instep (`foot`: the kicking foot, or while the button is held his strong foot; `style` and `chargeStyle` are set
+ * first from the kind of kick). Shared by the game's feed and the review traces, so both draw the same kick.
+ */
+export function setFinish(v: KickView, shot: boolean, style: string, curl: number, foot: number): void {
+  v.finish = !shot ? 'plain' : style === 'chip' ? 'chip' : style === 'finesse' || style === 'curl' ? 'finesse' : 'plain';
+  const inside = foot === 1 ? 1 : -1;
+  v.curl = curl > 0 ? 1 : curl < 0 ? -1 : inside;
+  if (v.finish === 'finesse' && v.curl === inside) v.style = v.chargeStyle = SIDE_FOOT;
 }
 
 /**

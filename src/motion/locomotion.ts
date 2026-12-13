@@ -656,6 +656,61 @@ export class Locomotion {
   private fatigue = 0;
   private scan = 0;
   private recoil = 0;
+  // ---- Round 7: his own way of running (`runStyle`), neutral until it is called (the keepers and the scripted traces never call it)
+  /** Arm swing (share), elbow bend (rad), arms carried out (rad), trunk lean (rad), knee lift (share), bob (share), head (rad),
+   * shoulder turn (share), and how far his arms come up as he brakes (0 or 1). */
+  private sArm = 1;
+  private sElbow = 0;
+  private sOut = 0;
+  private sLean = 0;
+  private sKnee = 1;
+  private sBob = 1;
+  private sHead = 0;
+  private sTurn = 1;
+  private sBrake = 0;
+  /** He puts his hands on his hips when he stands a while far from play (some players do). */
+  private sHips = false;
+  /** Far from the ball (the caller's `distant`). */
+  private far = false;
+  /** The gesture after the ball is taken off him: steps since it began (-1 none), and which (0 hands to the head, 1 arms out). */
+  private gestT = -1;
+  private gestKind = 0;
+  private gestW = 0;
+  /** The kick's finish as the upper body shows it: how far (0..1) and which (1 chip, 2 finesse, 3 with the outside of the foot). */
+  private finW = 0;
+  private finKind = 0;
+  /** Standing at rest: how far his hands are on his hips or knees (0..1), and which (0 hips, 1 knees: bent over, tired). */
+  private restW = 0;
+  private restKind = 0;
+  private readonly rq = new Float64Array(20);
+
+  /**
+   * His running style from his data (Round 7): pace, strength and dribbling (1..99), his height and build (from the skeleton) and
+   * a number of his own (`id`) for what the data does not say. A fast man drives his knees and arms and leans into the run, a
+   * strong or broad one carries his arms wide and rolls his shoulders, a tall one runs upright with a long loose arm swing and
+   * a bigger bounce, a dribbler runs low and compact, elbows bent. The gait's clock and stride are the simulation's and stay so:
+   * only the shape of the run changes. Call once (or whenever the player in this slot changes); never called, he runs neutral.
+   * (`height` and `build`: his, when they are not the skeleton's: the review page shows every style on one body.)
+   */
+  runStyle(pace: number, strength: number, dribbling: number, id: number, height = this.skel.height, build = this.skel.build): void {
+    const sp = clamp((pace - 75) / 22, -1, 1);
+    const st = clamp((strength - 70) / 22, -1, 1);
+    const dr = clamp((dribbling - 70) / 22, -1, 1);
+    const ht = clamp((height - 1.8) / 0.15, -1, 1);
+    const bd = clamp((build - 1) / 0.08, -1, 1);
+    const r1 = (((id * 2654435761) >>> 0) % 1000) / 500 - 1;
+    const r2 = (((id * 40503 + 7) >>> 0) % 1000) / 500 - 1;
+    this.sArm = clamp(1 + 0.16 * sp + 0.1 * st - 0.08 * dr + 0.12 * r1, 0.72, 1.36);
+    this.sElbow = clamp(10 * dr - 9 * ht + 4 * sp + 9 * r2, -20, 22) * DEG;
+    this.sOut = clamp(5 * st + 5 * bd + 4 * r1 + 3, 0, 14) * DEG;
+    this.sLean = clamp(3 * sp - 2.5 * ht + 1.5 * dr + 2 * r2 + 1, -3, 7) * DEG;
+    this.sKnee = clamp(1 + 0.1 * sp - 0.05 * st + 0.05 * r2, 0.86, 1.16);
+    this.sBob = clamp(1 + 0.2 * st + 0.18 * ht - 0.12 * dr + 0.12 * r1, 0.7, 1.45);
+    this.sHead = clamp(-2 * ht + 3 * r2 - 2 * sp, -6, 6) * DEG;
+    this.sTurn = clamp(1 + 0.18 * st + 0.12 * bd + 0.1 * r1, 0.8, 1.35);
+    this.sBrake = 1;
+    this.sHips = id % 3 === 0;
+  }
 
   /** Seconds to closest approach for an incoming pass, negative otherwise. */
   situation(pace: number, stamina: number, arrival: number, lost: boolean, tick: number, id: number, distant: boolean): void {
@@ -665,6 +720,11 @@ export class Locomotion {
     const check = arrival >= 0 ? smooth((arrival - 0.16) / 0.25) * smooth((0.87 - arrival) / 0.23) : 0;
     this.scan = (id % 2 ? -1 : 1) * DEG * (check * 62 + (distant ? 31 * smooth(1 - Math.abs(phase - 1.5) / 0.65) : 0));
     this.recoil = lost ? 1 : Math.max(0, this.recoil - 1 / 38);
+    this.far = distant;
+    if (lost) {
+      this.gestT = 0;
+      this.gestKind = (id + (tick >> 9)) % 2;
+    }
   }
 
   private lookX = 0;
@@ -997,6 +1057,10 @@ export class Locomotion {
     this.offX = 0;
     this.offY = 0;
     this.drive = this.fatigue = this.scan = this.recoil = 0;
+    this.gestT = -1;
+    this.gestW = 0;
+    this.restW = 0;
+    this.finW = 0;
     this.lookYaw = 0;
     this.lookPitch = 0;
     this.standing = true;
@@ -1665,7 +1729,13 @@ export class Locomotion {
     const shiftWave = Math.sin((TAU * this.standTime) / L.idleShiftPeriod);
     const breath = Math.sin((TAU * this.standTime) / L.breathPeriod);
     roll += idle * L.idleHip * shiftWave;
-    quatFromYawPitchRoll(pose.rootRot, 0, heading + turnOsc, 0.3 * lean + this.leanForward, roll - this.leanLeft);
+    // (Round 7: stood a while, a tired man bends over, hands on his knees, or puts them on his hips; so do some far from play)
+    const wantRest = this.standing && !jumping && this.kickMode === 0 && this.celebWeight === 0 && this.pointWeight === 0 && this.body.throwWeight === 0 &&
+      this.standTime > 0.7 && !this.kView?.canKick && !this.dView?.lock && (this.fatigue > 0.3 || (this.sHips && this.far && this.standTime > 2.5));
+    if (this.restW === 0 && wantRest) this.restKind = this.fatigue > 0.7 ? 1 : 0;
+    this.restW = clamp(this.restW + (wantRest ? 1 / 36 : -1 / 14), 0, 1);
+    const knees = this.restKind === 1 ? smooth(this.restW) : 0;
+    quatFromYawPitchRoll(pose.rootRot, 0, heading + turnOsc, 0.3 * lean + this.leanForward + 0.38 * knees, roll - this.leanLeft);
 
     this.gaitYaw = heading + turnOsc;
     const kicking = this.kickMode !== 0;
@@ -1680,7 +1750,7 @@ export class Locomotion {
     if (swingMask !== 0) {
     // ---- swinging feet: from the lift-off spot towards the predicted landing spot, on an arc
     if (!this.standing) {
-      const lift = this.liftHeight(vs, w, fade);
+      const lift = this.liftHeight(vs, w, fade) * (1 + (this.sKnee - 1 - 0.22 * this.fatigue) * w);
       const landPitch = this.landPitch(w, fade);
       const landZ = this.groundAnkleZ(landPitch);
       const hipZ = this.havePelvis ? this.pelvisZ : this.rest * L.pelvisSprint;
@@ -1790,8 +1860,8 @@ export class Locomotion {
         }
       }
       const shift = idle * L.idleShift * k * shiftWave;
-      wantX = mx - x - sh * shift;
-      wantY = my - y + ch * shift;
+      wantX = mx - x - sh * shift - ch * 0.09 * k * knees;
+      wantY = my - y + ch * shift - sh * 0.09 * k * knees;
     }
     const sEase = 1 - Math.exp(-dt / L.standShiftTime);
     this.offX += (wantX - this.offX) * sEase;
@@ -1800,11 +1870,11 @@ export class Locomotion {
     const ry = y + ch * sway + this.offY;
     const bobWave = Math.cos(2 * TAU * midPhase);
     const runBob = lerp(L.bobJog, L.bobSprint, sprint);
-    const bob = fade * k * ((1 - w) * L.bobWalk - w * runBob) * bobWave;
+    const bob = fade * k * ((1 - w) * L.bobWalk - w * runBob * this.sBob) * bobWave;
     const leanTilt = Math.hypot(this.leanForward, this.leanLeft);
     const brake = smooth(-this.accel / L.brakeFull) * (this.standing ? 0 : 1);
     const base = this.rest * (lerp(L.pelvisWalk, L.pelvisJog, w) - (L.pelvisJog - L.pelvisSprint) * sprint) * Math.cos(leanTilt);
-    const designed = base + bob - L.brakeDrop * k * brake;
+    const designed = base + bob - L.brakeDrop * k * brake - (0.025 * this.fatigue * w * fade + 0.11 * knees) * k;
     const legLen = this.thigh + this.shank;
     const liftReach = lerp(L.reachStance, L.reachLiftRun, w);
     const landReachShare = lerp(L.reachStance, L.reachLandRun, w);
@@ -1972,17 +2042,24 @@ export class Locomotion {
 
     // ---- trunk: lean forward, the chest turning against the pelvis and staying level, breathing when standing
     const counter = lerp(L.counterWalk, L.counterRun, w);
-    const trunkYaw = -0.5 * (1 + counter) * turnOsc;
+    // (the gesture after losing the ball: in over 14 steps, held, out by 60; never over a kick, a celebration or a throw-in)
+    // (eased both ways: a kick or anything else that takes the arms only makes it fade)
+    const gestOn = this.gestT >= 0 && this.gestT < 44 && this.kickMode === 0 && this.celebWeight === 0 && this.body.throwWeight === 0 && this.restW === 0;
+    if (this.gestT >= 0 && ++this.gestT > 70) this.gestT = -1;
+    this.gestW = clamp(this.gestW + (gestOn ? 1 / 14 : -1 / 18), 0, 1);
+    // (and only up to a jog: chasing back at a sprint, his arms run)
+    const gest = smooth(this.gestW) * (1 - smooth((vs - 4) / 2.5));
+    const trunkYaw = -0.5 * (1 + counter) * turnOsc * this.sTurn;
     const reaction = Math.sin(Math.PI * this.recoil);
     const exertion = this.fatigue * (1 - 0.4 * fade);
     const balance = clamp(this.leanLeft, -0.35, 0.35);
     const load = clamp(this.leanForward, -0.35, 0.35);
     // Leave room for the pelvis lean during rapid changes of velocity.
     const room = 1 - smooth(Math.hypot(load, balance) / 0.28);
-    const slump = room * DEG * (10 * exertion + 5 * reaction + 3 * this.drive * w) - 0.04 * load;
+    const slump = room * (DEG * (17 * exertion + 5 * reaction + 3 * this.drive * w) + this.sLean * w * fade) - 0.04 * load;
     const breathe = (idle + 2 * exertion) * L.breathChest * breath;
-    quatFromYawPitchRoll(local, J.spine * 4, trunkYaw, 0.35 * lean + slump * 0.55, -0.6 * roll - balance * 0.065);
-    quatFromYawPitchRoll(local, J.chest * 4, trunkYaw, 0.35 * lean + slump * 0.45 - breathe, -0.3 * roll - balance * 0.035);
+    quatFromYawPitchRoll(local, J.spine * 4, trunkYaw, 0.35 * lean + slump * 0.55 + 0.4 * knees, -0.6 * roll - balance * 0.065);
+    quatFromYawPitchRoll(local, J.chest * 4, trunkYaw, 0.35 * lean + slump * 0.45 - breathe + 0.28 * knees, -0.3 * roll - balance * 0.035);
     // the head looks ahead, or at the look target: neck and head share the turn, half each
     let wantYaw = 0;
     let wantPitch = 3 * DEG * fade;
@@ -2005,12 +2082,14 @@ export class Locomotion {
         aimed = true;
         const reach = L.lookMax + (chestLook ? L.lookChestMax : 0);
         wantYaw = clamp(aim, -reach, reach);
-        wantPitch = clamp(Math.atan2(hz - 0.11, dd), 0, L.lookPitchMax);
+        // (Round 7: after a chip or a finesse the eyes follow the ball up)
+        const lifted = lookBall && this.finish !== undefined && this.finish !== 'plain';
+        wantPitch = clamp(Math.atan2(hz - (lifted ? this.kView!.ballZ : 0.11), dd), lifted ? -0.45 : 0, L.lookPitchMax);
       }
     }
     if (!lookBall) {
       if (this.scan) wantYaw = lerp(wantYaw, Math.sign(this.scan) * L.lookMax, Math.min(1, Math.abs(this.scan)));
-      wantPitch = Math.min(L.lookPitchMax, wantPitch + DEG * (9 * exertion + 13 * reaction));
+      wantPitch = Math.min(L.lookPitchMax, wantPitch + this.sHead * fade + DEG * (15 * exertion + 13 * reaction - (this.gestKind === 0 ? 22 : 0) * gest));
     }
     const lEase = 1 - Math.exp(-dt / L.lookTime);
     const maxStep = L.lookRate * dt;
@@ -2048,6 +2127,7 @@ export class Locomotion {
     this.headExtras();
 
     // ---- arms: swing against the legs (left arm forward when the right leg is), elbows bend more as speed rises
+    // (Round 7: by his own style, lower and looser when tired; up and out to brake; after the ball is taken off him, the gesture)
     const armAmp = fade * (vs < 4.5 ? lerp(L.armWalk, L.armJog, clamp((vs - 1.3) / 3.2, 0, 1)) : lerp(L.armJog, L.armSprint, sprintW));
     // the elbows follow the gait with a lag, so a hard brake does not snap the arms straight
     if (this.haveArm) this.armBlend += (w - this.armBlend) * (1 - Math.exp(-dt / L.armBlendTime));
@@ -2061,17 +2141,28 @@ export class Locomotion {
     const sprintArm = sprintW * wa * fade;
     for (let f = 0; f < 2; f++) {
       const side = sideOf(f);
-      const swing = side * armAmp * wave * (1 + 0.18 * this.drive - 0.25 * exertion + 0.32 * load) - armFwd - 0.26 * reaction + idle * L.breathShoulder * breath * 0.5; // positive = back
+      const brakeArm = this.sBrake * this.shapeBrake * fade;
+      let swing = side * armAmp * this.sArm * wave * (1 + 0.18 * this.drive - 0.42 * exertion + 0.32 * load) - armFwd - 0.26 * reaction + idle * L.breathShoulder * breath * 0.5 - 0.5 * brakeArm; // positive = back
       const forwardness = (1 - side * wave) / 2;
       const shoulder = f === 0 ? J.shoulderL : J.shoulderR;
       const elbow = f === 0 ? J.elbowL : J.elbowR;
       const wrist = f === 0 ? J.wristL : J.wristR;
-      const bend = lerp(elbowBase + elbowSwing * forwardness, lerp(L.elbowSprintBack, L.elbowSprintFront, forwardness), sprintArm);
-      quatFromYawPitchRoll(local, shoulder * 4, 0, swing, side * (L.armOut + reaction * 0.51 + Math.max(0, -side * balance) * 0.8 + Math.abs(load) * 0.29 + idle * L.breathShoulder * breath * 0.3));
-      quatFromAxisAngle(local, elbow * 4, 0, 1, 0, -bend - 0.14 * this.drive * wa + 0.24 * exertion * wa);
+      let bend = lerp(elbowBase + elbowSwing * forwardness, lerp(L.elbowSprintBack, L.elbowSprintFront, forwardness), sprintArm) + 0.14 * this.drive * wa - 0.3 * exertion * wa + this.sElbow * wa;
+      let out = L.armOut + this.sOut * fade + reaction * 0.51 + Math.max(0, -side * balance) * 0.8 + Math.abs(load) * 0.29 + idle * L.breathShoulder * breath * 0.3 + 0.32 * brakeArm;
+      if (gest > 0) {
+        // hands to his head, or arms out, palms up
+        const hands = this.gestKind === 0;
+        // (the arms go up by the side, not over the front: a shoulder pitched past 90 degrees cannot be blended back as pitch and roll)
+        swing = lerp(swing, hands ? -38 * DEG : -42 * DEG, gest);
+        out = lerp(out, hands ? 142 * DEG : 62 * DEG, gest);
+        bend = lerp(bend, hands ? 125 * DEG : 28 * DEG, gest);
+      }
+      quatFromYawPitchRoll(local, shoulder * 4, 0, swing, side * out);
+      quatFromAxisAngle(local, elbow * 4, 0, 1, 0, -bend);
       quatSetIdentity(local, wrist * 4);
     }
 
+    if (this.restW > 0) this.restArms(smooth(this.restW), knees > 0);
     // ---- the kick's upper body (arms out, trunk into the kick), blended over the gait's
     if (this.kickMode !== 0) this.kickWeight = Math.min(1, this.kickWeight + 1 / KICK.overlayIn);
     else this.kickWeight = Math.max(0, this.kickWeight - 1 / KICK.overlayOut);
@@ -2859,6 +2950,67 @@ export class Locomotion {
     quatMul(local, J.head * 4, this.kq1, 0, local, J.head * 4);
   }
 
+  /**
+   * Round 7: his hands on his hips, or (bent over, tired) on his knees, blended over the gait's arms by `wgt`: each arm by two-bone
+   * IK from the shoulder to the spot, the elbow pointing out and back, written as the shoulder's and the elbow's local turns.
+   */
+  private restArms(wgt: number, onKnees: boolean): void {
+    const o = this.skel.offset;
+    const pose = this.pose;
+    const local = pose.local;
+    const q = this.rq;
+    const v = this.v3;
+    const k = this.k;
+    // the chest's world turn (q 0..3) and place (x, y, z)
+    quatMul(q, 0, pose.rootRot, 0, local, J.spine * 4);
+    rotateVec(v, 0, pose.rootRot, 0, o[J.spine * 3]!, o[J.spine * 3 + 1]!, o[J.spine * 3 + 2]!);
+    let cx = pose.rootPos[0]! + v[0]!, cy = pose.rootPos[1]! + v[1]!, cz = pose.rootPos[2]! + v[2]!;
+    rotateVec(v, 0, q, 0, o[J.chest * 3]!, o[J.chest * 3 + 1]!, o[J.chest * 3 + 2]!);
+    cx += v[0]!;
+    cy += v[1]!;
+    cz += v[2]!;
+    quatMul(q, 0, q, 0, local, J.chest * 4);
+    for (let f = 0; f < 2; f++) {
+      const side = sideOf(f);
+      const sj = f === 0 ? J.shoulderL : J.shoulderR;
+      const ej = f === 0 ? J.elbowL : J.elbowR;
+      const wj = f === 0 ? J.wristL : J.wristR;
+      rotateVec(v, 0, q, 0, o[sj * 3]!, o[sj * 3 + 1]!, o[sj * 3 + 2]!);
+      const sx = cx + v[0]!, sy = cy + v[1]!, sz = cz + v[2]!;
+      let tx: number, ty: number, tz: number;
+      if (onKnees) {
+        // just above the knee as last drawn, a little in front of it
+        const kj = FOOT_KNEE[f]! * 3;
+        rotateVec(v, 0, pose.rootRot, 0, 0.07 * k, side * 0.02 * k, 0.06 * k);
+        tx = this.fk.pos[kj]! + v[0]!;
+        ty = this.fk.pos[kj + 1]! + v[1]!;
+        tz = this.fk.pos[kj + 2]! + v[2]!;
+      } else {
+        // on the hip bone, at the side of the waist
+        rotateVec(v, 0, pose.rootRot, 0, -0.03 * k, side * 0.165 * k, 0.09 * k);
+        tx = pose.rootPos[0]! + v[0]!;
+        ty = pose.rootPos[1]! + v[1]!;
+        tz = pose.rootPos[2]! + v[2]!;
+      }
+      // the elbow points out (and back, on the hips)
+      rotateVec(v, 0, pose.rootRot, 0, onKnees ? -0.1 : -0.6, side, onKnees ? 0.2 : 0);
+      const l1 = Math.hypot(o[ej * 3]!, o[ej * 3 + 1]!, o[ej * 3 + 2]!);
+      const l2 = Math.hypot(o[wj * 3]!, o[wj * 3 + 1]!, o[wj * 3 + 2]!);
+      solveTwoBone(sx, sy, sz, tx, ty, tz, v[0]!, v[1]!, v[2]!, l1, l2, 0.97, 0.995, q, 4, q, 8, this.ik);
+      // (the IK's frame has +x towards the elbow; the arm's own has it the other way: a half turn about the bone)
+      quatFromAxisAngle(q, 12, 0, 0, 1, Math.PI);
+      quatMul(q, 4, q, 4, q, 12);
+      quatMul(q, 8, q, 8, q, 12);
+      // local turns: the shoulder from the chest, the elbow from the upper arm
+      quatConjugate(q, 16, q, 0);
+      quatMul(q, 16, q, 16, q, 4);
+      nlerpQuat(local, sj * 4, local, sj * 4, q, 16, wgt);
+      quatConjugate(q, 16, q, 4);
+      quatMul(q, 16, q, 16, q, 8);
+      nlerpQuat(local, ej * 4, local, ej * 4, q, 16, wgt);
+    }
+  }
+
   /** The celebration's arms blended over the gait's by `ws` (0..1). */
   private celebArms(ws: number, phase: number): void {
     const C = CELEBRATE;
@@ -3373,7 +3525,8 @@ export class Locomotion {
     }
     const chip = this.finish === 'chip';
     const plantarC = chip ? 17 * DEG : K.plantarContact[st]!;
-    const twistC = st === SIDE_FOOT ? ks * K.twistSide : 0;
+    // (Round 7: a finesse with the outside of the foot is struck with the toes turned in)
+    const twistC = st === SIDE_FOOT ? ks * K.twistSide : this.finish === 'finesse' ? -ks * 30 * DEG : 0;
     if (this.kState[kf] === K_STRIKE) {
       // the kicking hip's spot on the ground
       const sKx = -sPx;
@@ -3459,8 +3612,15 @@ export class Locomotion {
         this.kPlantar = lerp(plantarC, K.plantarFollow, smooth((n - contactAt) / Math.max(1, this.kTop - contactAt)));
         this.kTwist = twistC * (1 - smooth((n - contactAt) / Math.max(1, this.kTop - contactAt)));
         const t = (this.kTop - n) * dt;
-        if (chip) { ahead *= 0.64; up *= 0.56; }
-        const cross = this.finish === 'finesse' ? 0.24 * k : 0;
+        // (Round 7: the chip's stab stops short and low under where the ball was; the finesse's leg wraps across in front of
+        // him, up to the knee, the inside of the foot; struck with the outside it flicks out away from him)
+        if (chip) { ahead *= 0.5; up *= 0.42; }
+        let cross = 0;
+        if (this.finish === 'finesse') {
+          cross = (st === SIDE_FOOT ? 0.38 : -0.3) * k;
+          if (st === SIDE_FOOT) up = 0.46 * k;
+          else { ahead *= 0.7; up *= 0.55; }
+        }
         const sKx = sPx * (cross - this.hipHalf);
         const sKy = sPy * (cross - this.hipHalf);
         // (Milestone 3: along the kick, but never further than `followMaxOff` from where he now runs: the simulation can
@@ -3528,8 +3688,9 @@ export class Locomotion {
         tx = pcx;
         ty = pcy;
         wantYaw = heading + clamp(wrapPi(dirA - heading), -K.pelvisTurnMax, K.pelvisTurnMax) + kRot * K.hipForward[st]!;
-        wantPitch = K.pelvisTilt;
-        wantRoll = rollUp * K.pelvisRoll[st]!;
+        // (Round 7: a chip is struck leaning back, the pelvis tipped back; a finesse with the kicking hip lifted high, the body open)
+        wantPitch = this.finish === 'chip' ? -K.pelvisTilt : K.pelvisTilt;
+        wantRoll = rollUp * (K.pelvisRoll[st]! + (this.finish === 'finesse' ? 8 * DEG : 0));
         quatFromYawPitchRoll(this.kq1, 0, wantYaw, wantPitch, wantRoll);
         // the pelvis at contact: low enough for the plant leg to hold him, bent; then along the kick line as far back
         // from the ball as gives the kicking knee its bend at impact (Checked: about 24 degrees short of straight)
@@ -3684,10 +3845,11 @@ export class Locomotion {
   /** 0..1: how far a running wind-up cocks foot f now (a shot or long ball held, the ball his, his kicking foot). */
   private cockAmount(f: number, v: number): number {
     const view = this.kView;
-    if (!view || this.kickMode !== 0 || !view.canKick || view.charge <= 0 || view.chargeStyle !== INSTEP) return 0;
+    // (Round 7: a finesse winds up too, the side of the foot; a chip only a little: it is a stab)
+    if (!view || this.kickMode !== 0 || !view.canKick || view.charge <= 0 || (view.chargeStyle !== INSTEP && view.finish !== 'finesse')) return 0;
     if (f !== view.strongFoot || v < KICK.chargeMaxSpeed) return 0;
     // (less at a full sprint, whose own swing already carries the heel high)
-    return smooth(view.chargeTime / KICK.cockTime) * (1 - 0.4 * smooth((v - 5) / 3.5));
+    return smooth(view.chargeTime / KICK.cockTime) * (1 - 0.4 * smooth((v - 5) / 3.5)) * (view.finish === 'chip' ? 0.45 : 1);
   }
 
   /** How much quicker the gait clock runs after a kick at a run: fully at a jog, not at all at a full sprint. */
@@ -3872,20 +4034,25 @@ export class Locomotion {
     const pcy = Math.sin(poleA);
     const atContact = this.kickMode === 3 && n === this.kickContactStep;
     quatCopy(this.kq1, 0, this.fk.rot, FOOT_KNEE[f]! * 4); // the shin as last drawn: the first guess
-    for (let it = 0; it < 3; it++) {
+    for (let it = 0; it < (atContact ? 5 : 3); it++) {
       this.kickAnkleTurn(wl);
       quatMul(this.qFoot, 0, this.kq1, 0, this.kq3, 0);
       rotateVec(this.kv, 0, this.qFoot, 0, this.kOff[0]!, this.kOff[1]!, this.kOff[2]!);
       const ax = this.kCOut[0]! - this.kv[0]!;
       const ay = this.kCOut[1]! - this.kv[1]!;
       let az = this.kCOut[2]! - this.kv[2]!;
-      if (!atContact) {
-        // never through the grass: toe and heel above it
-        rotateVec(this.kv, 0, this.qFoot, 0, this.toeFwd, 0, -this.ankleH);
-        let low = this.kv[2]!;
-        rotateVec(this.kv, 0, this.qFoot, 0, -L.heelBack * this.k, 0, -this.ankleH);
-        low = Math.min(low, this.kv[2]!);
-        if (az + low < 0.005 * this.k) az = 0.005 * this.k - low;
+      // never through the grass: toe and heel above it (at contact the striking point is on the ball: the toe points less instead)
+      rotateVec(this.kv, 0, this.qFoot, 0, this.toeFwd, 0, -this.ankleH);
+      let low = this.kv[2]!;
+      rotateVec(this.kv, 0, this.qFoot, 0, -L.heelBack * this.k, 0, -this.ankleH);
+      low = Math.min(low, this.kv[2]!);
+      if (az + low < 0.005 * this.k) {
+        if (!atContact) az = 0.005 * this.k - low;
+        else if (it < 4) {
+          this.kPlantar -= (0.008 * this.k - az - low) / (0.8 * this.toeFwd);
+          quatFromYawPitchRoll(this.kq2, 0, this.kTwist, this.kPlantar, 0);
+          nlerpQuat(this.kq2, 0, this.kLocal0, 0, this.kq2, 0, smooth((n - this.kLocalFrom) / 6));
+        }
       }
       // the knee points along the kick, and up as the leg swings up in front (a leg raised level ahead bends upwards)
       const dl = Math.hypot(ax - hx, ay - hy, az - hz) || 1;
@@ -3967,21 +4134,44 @@ export class Locomotion {
       const u = smooth((this.kickStep - this.kickContactStep) / Math.max(1, this.kTop - this.kickContactStep));
       pitch = lerp(pitch, K.trunkFollow, u);
     }
-    if (this.finish === 'chip') pitch = -13 * DEG;
-    if (this.finish === 'finesse') turn += sideOf(this.kickFoot) * 12 * DEG;
+    // Round 7: the chip leans back, arms up and out; the finesse is struck open, the trunk leaning away over the plant foot,
+    // the plant-side arm out wide and the other swinging across in front (with the outside of the foot, the other way round)
+    // (eased in over 8 steps, out the same way before another finish is shown: the finish can change when the button is let go)
+    const ks = sideOf(this.kickFoot);
+    const want = this.kickMode === 0 ? 0 : this.finish === 'chip' ? 1 : this.finish === 'finesse' ? (this.kickStyle === SIDE_FOOT ? 2 : 3) : 0;
+    if (this.finW === 0) this.finKind = want;
+    this.finW = clamp(this.finW + (want !== 0 && want === this.finKind ? 1 : -1) / 8, 0, 1);
+    const fw = smooth(this.finW);
+    const fin = this.finKind;
+    let roll = -this.kv[2]! * 0.5;
+    if (fin === 1) pitch = lerp(pitch, -18 * DEG, fw);
+    else if (fin > 1) {
+      turn += (fin === 2 ? ks : -ks) * 12 * DEG * fw;
+      roll += (fin === 2 ? ks : -0.6 * ks) * 16 * DEG * fw;
+      pitch = lerp(pitch, Math.min(pitch, 22 * DEG), fw);
+    }
     // (the lean bends from low in the back, so the chest goes forward over the plant foot)
     const low = K.trunkLow[this.kickStyle] ?? 0.5;
-    const roll = -this.kv[2]! * 0.5;
     quatFromYawPitchRoll(this.kq1, 0, turn, pitch * low, roll);
     nlerpQuat(local, J.spine * 4, local, J.spine * 4, this.kq1, 0, wgt);
     quatFromYawPitchRoll(this.kq1, 0, turn, pitch * (1 - low), roll);
     nlerpQuat(local, J.chest * 4, local, J.chest * 4, this.kq1, 0, wgt);
     for (let f = 0; f < 2; f++) {
       const side = sideOf(f);
-      const swing = f === this.kickFoot ? K.armBack : -K.armForward;
+      let swing = f === this.kickFoot ? K.armBack : -K.armForward;
+      let out = K.armOut;
+      if (fin === 1) {
+        swing = lerp(swing, -34 * DEG, fw);
+        out = lerp(out, 64 * DEG, fw);
+      } else if (fin > 1) {
+        // the arm on the side the leg wraps towards goes out wide and high; the other comes across in front of him
+        const wide = (f === this.kickFoot) === (fin === 3);
+        swing = lerp(swing, wide ? -12 * DEG : -50 * DEG, fw);
+        out = lerp(out, wide ? 82 * DEG : 12 * DEG, fw);
+      }
       const shoulder = f === 0 ? J.shoulderL : J.shoulderR;
       const elbow = f === 0 ? J.elbowL : J.elbowR;
-      quatFromYawPitchRoll(this.kq1, 0, 0, swing, side * K.armOut);
+      quatFromYawPitchRoll(this.kq1, 0, 0, swing, side * out);
       nlerpQuat(local, shoulder * 4, local, shoulder * 4, this.kq1, 0, wgt);
       quatFromAxisAngle(this.kq1, 0, 0, 1, 0, -K.armElbow);
       nlerpQuat(local, elbow * 4, local, elbow * 4, this.kq1, 0, wgt);

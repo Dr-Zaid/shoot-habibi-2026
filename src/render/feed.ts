@@ -18,9 +18,10 @@
  * A player the simulation has put somewhere else (a kick-off, a restart: `World.placePlayer`, however short the move) restarts
  * his solver there. These restarts are cuts, not motion; `placements` counts them for the movement guard.
  */
-import { ACT, AIRK, CELEB, INSTEP, Locomotion, SIDE_FOOT, THROW, makeActionView, makeAirView, makeDribbleView, makeKickView, makePose, type ActionView, type AirView, type DribbleView, type KickView, type Pose, type Skeleton } from '../motion';
+import { ACT, AIRK, CELEB, INSTEP, Locomotion, SIDE_FOOT, THROW, makeActionView, makeAirView, makeDribbleView, makeKickView, makePose, setFinish, type ActionView, type AirView, type DribbleView, type KickView, type Pose, type Skeleton } from '../motion';
 import { KeeperLocomotion, OUT } from '../motion/keeper';
 import { SIM } from '../sim/config';
+import { naturalCurl } from '../sim/strike';
 import type { KickKind, Player, World } from '../sim/world';
 import { fillKeeperView } from './keeper-view';
 
@@ -204,6 +205,11 @@ export interface FeedRig {
   /** He is jockeying: backing off a carrier in front of him, drawn facing the carrier (`JOCKEY`). */
   owned: boolean;
   jockey: boolean;
+  /** Round 7: the step he last lost the ball without kicking it (-1: not lately); the ratings his running style was made from; his
+   * stamina averaged over the last minute or so (the simulation's own fatigue measure, `src/sim/rules/subs.ts`, uses 75 s). */
+  lostAt: number;
+  styleOf: object | null;
+  tired: number;
 }
 
 /**
@@ -251,6 +257,9 @@ export class SolverFeed {
       shiftY: 0,
       hold: 0,
       owned: false,
+      lostAt: -1,
+      styleOf: null,
+      tired: 1,
       jockey: false,
     }));
   }
@@ -289,6 +298,7 @@ export class SolverFeed {
       if (keeper !== rig.loco instanceof KeeperLocomotion) {
         // marked as a keeper (or no longer one): he moves with the other solver from here, which starts with a cut
         rig.loco = keeper ? new KeeperLocomotion(rig.loco.skel) : new Locomotion(rig.loco.skel);
+        rig.styleOf = null;
         rig.live = false;
       }
       const loco = rig.loco;
@@ -316,14 +326,29 @@ export class SolverFeed {
       loco.setLookTarget(b.x, b.y);
       const dx = b.x - p.x, dy = b.y - p.y;
       const r = world.lastKick;
-      const lost = rig.owned && !rig.reset && b.owner !== i && !(r.player === i && r.step === world.steps - 1);
+      // the ball taken off him: lost without a kick of his own, and an opponent has it within half a second
+      if (rig.owned && !rig.reset && b.owner !== i && !(r.player === i && r.step === world.steps - 1)) rig.lostAt = world.steps;
+      const holder = b.owner >= 0 ? world.players[b.owner] : undefined;
+      if (holder && holder.team === p.team) rig.lostAt = -1;
+      const lost = rig.lostAt >= 0 && !!holder && world.steps - rig.lostAt <= 30;
+      if (lost || world.steps - rig.lostAt > 30) rig.lostAt = -1;
       rig.owned = b.owner === i;
       if (!keeper) {
+        // his own way of running, from his data (again when another man takes this place)
+        if (rig.styleOf !== p.ratings) {
+          rig.styleOf = p.ratings;
+          rig.tired = p.stamina;
+          loco.runStyle(p.ratings.pace ?? 75, p.ratings.strength ?? 75, p.ratings.dribbling ?? 75, i * 31 + Math.round(p.height * 100));
+        }
+        // tired: his bar low now, or low on average over the last minute or so (late in a match: he has run a lot)
+        rig.tired += ((p.stamina - rig.tired) * SIM.dt) / 75;
+        const worn = (0.9 - rig.tired) / 0.35;
+        const stamina = Math.min(p.stamina, 0.46 - 0.4 * (worn <= 0 ? 0 : worn >= 1 ? 1 : worn * worn * (3 - 2 * worn)));
         const vv = b.vx * b.vx + b.vy * b.vy;
         const pass = b.owner < 0 && r.player !== i && world.players[r.player]?.team === p.team && r.kind !== 'shoot';
         const eta = pass && vv > 4 ? -(dx * b.vx + dy * b.vy) / vv : -1;
         const near = eta > 0 && eta < 1 && Math.hypot(dx + eta * b.vx, dy + eta * b.vy) < 2;
-        loco.situation(p.ratings.pace ?? 75, p.stamina, near ? eta : -1, lost, world.steps, i, dx * dx + dy * dy > 400 && !near);
+        loco.situation(p.ratings.pace ?? 75, stamina, near ? eta : -1, lost, world.steps, i, dx * dx + dy * dy > 400 && !near);
       }
       loco.setAction(fillActionView(world, i, p, rig.action));
       loco.setAir(fillAirView(world, p, rig.air));
@@ -405,15 +430,16 @@ export class SolverFeed {
     const released = r.player === i && r.step === world.steps - 1 && r.kind !== 'throw' && r.part === 'foot';
     v.canKick = (b.owner === i || (b.owner < 0 && Math.hypot(b.x - p.x, b.y - p.y) <= SIM.kick.kickReach)) && b.z <= 0.8 && b.inNet === 0;
     v.strongFoot = p.strongFoot === 'left' ? 0 : 1;
-    const style: string = k.active ? k.style : world.strikeStyle[i] ?? 'plain';
-    v.finish = (k.active ? k.kind : chargeKind) !== 'shoot' ? 'plain'
-      : style === 'chip' ? 'chip' : style === 'finesse' || style === 'curl' ? 'finesse' : 'plain';
-    v.chargeStyle = v.finish === 'finesse' ? SIDE_FOOT : chargeKind ? styleOf(chargeKind) : INSTEP;
+    v.chargeStyle = chargeKind ? styleOf(chargeKind) : INSTEP;
     v.charge = chargeKind ? Math.min(1, chargeTime / HOLD_MAX[chargeKind]) : 0;
     v.chargeTime = chargeKind ? chargeTime : 0;
     v.pending = k.active;
-    v.style = v.finish === 'finesse' ? SIDE_FOOT : styleOf(k.kind);
+    v.style = styleOf(k.kind);
     v.foot = k.foot === 'left' ? 0 : 1;
+    // the shot's finish: the kick's own once it is waiting; while Shoot is held, what his input asks for (the practice page's style)
+    const held = p.shotHeld.style !== 'power' ? p.shotHeld.style : world.strikeStyle[i] ?? 'plain';
+    if (k.active) setFinish(v, k.kind === 'shoot', k.style, k.curlSign, v.foot);
+    else setFinish(v, chargeKind === 'shoot', held, p.shotHeld.curl || naturalCurl(p.x, p.y, Math.cos(p.heading), Math.sin(p.heading), p.strongFoot), v.strongFoot);
     v.stepsLeft = k.stepsLeft;
     v.steps = k.steps;
     v.dirX = k.dirX;

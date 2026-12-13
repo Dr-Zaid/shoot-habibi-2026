@@ -11,7 +11,7 @@
  */
 import { SIM } from '../sim/config';
 import { NO_INPUT, World, type Foot, type KickKind, type SimInput } from '../sim/world';
-import { INSTEP, SIDE_FOOT, type KickView } from '../motion/kick';
+import { INSTEP, SIDE_FOOT, setFinish, type KickView } from '../motion/kick';
 import type { DribbleView } from '../motion/dribble';
 import { CELEB } from '../motion/celebrate';
 import type { Locomotion } from '../motion/locomotion';
@@ -19,6 +19,7 @@ import { makeActionView, type ActionView } from '../motion/action';
 import { makeAirView, type AirView } from '../motion/air';
 import { fillActionView, fillAirView } from '../render/feed';
 import { BallPath } from '../sim/ballphysics';
+import { naturalCurl } from '../sim/strike';
 
 export interface TraceStep {
   /** Step index from 0 and time in seconds. */
@@ -49,6 +50,11 @@ export interface TraceStep {
   kickActive: boolean;
   kickKind: KickKind;
   kickFoot: Foot;
+  /** Round 7: the waiting kick's shot style and curl sign, and the style and curl Shoot is held with (what the controller asks for). */
+  kickStyle: string;
+  kickCurl: number;
+  heldStyle: string;
+  heldCurl: number;
   kickHeld: boolean;
   kickStepsLeft: number;
   kickSteps: number;
@@ -85,7 +91,6 @@ export interface TraceSegment {
 }
 
 export interface TraceDef {
-  finish?: 'chip' | 'finesse';
   name: string;
   /** Optional point the head looks at (the ball, later), by time in seconds from the start. */
   look?: (t: number) => { x: number; y: number };
@@ -385,6 +390,9 @@ export interface KickCase {
   /** Run a circle of this radius (m, left) instead of a straight line: the kick comes mid-turn. */
   circle?: number;
   strongFoot?: Foot;
+  /** Round 7: a shot struck as a chip or a finesse (the controller's shot style), and a finesse's curl (+1 left, -1 right, 0 natural). */
+  finish?: 'chip' | 'finesse';
+  curl?: number;
 }
 
 /** The name of a kick case, for test messages and the trace list. */
@@ -394,6 +402,7 @@ export function kickCaseName(c: KickCase): string {
   if (c.aim) parts.push(`aim ${Math.round((c.aim * 180) / Math.PI)}`);
   if (c.circle) parts.push(`circle ${c.circle} m`);
   if (c.strongFoot === 'left') parts.push('left-footed');
+  if (c.finish) parts.push(c.finish + (c.curl ? (c.curl > 0 ? ' curl left' : ' curl right') : ''));
   return parts.join(' ');
 }
 
@@ -429,10 +438,11 @@ export function kickTrace(c: KickCase): TraceDef {
     const a = Math.atan2(base.y, base.x) + c.aim;
     return { x: Math.cos(a) * mag, y: Math.sin(a) * mag };
   };
+  const style: Partial<SimInput> = c.finish ? { shotStyle: c.finish, curl: c.curl ?? 0 } : {};
   const segments: TraceSegment[] = [
     seg('run-up', runUp + extra, () => ({})),
-    seg('hold', hold * SIM.dt, () => ({ [kind]: true })),
-    seg('let go', SIM.dt, aimInput),
+    seg('hold', hold * SIM.dt, () => ({ [kind]: true, ...style })),
+    seg('let go', SIM.dt, (t) => ({ ...aimInput(t), ...style })),
     seg('after', 1.5, () => ({})),
     { name: 'stop', seconds: 1.5, input: () => ({ ...NO_INPUT }) },
   ];
@@ -476,12 +486,34 @@ for (const speed of [SPEED.jog, SPEED.sprint]) {
   TRACE_8_CASES.push({ kind: 'pass', speed, power: 'full', aim: -Math.PI / 2 });
 }
 
+/**
+ * Trace 9 (Round 7): the chip and the finesse, from standing, a jog and a sprint, both powers; the finesse curled both ways
+ * (the inside and the outside of the foot) and by a left-footed player.
+ */
+export const TRACE_9_CASES: KickCase[] = [];
+for (const finish of ['chip', 'finesse'] as const) {
+  for (const speed of [0, SPEED.jog, SPEED.sprint]) {
+    for (const power of ['tap', 'full'] as const) TRACE_9_CASES.push({ kind: 'shoot', speed, power, finish });
+  }
+  TRACE_9_CASES.push({ kind: 'shoot', speed: SPEED.jog, power: 'full', finish, strongFoot: 'left' });
+}
+for (const speed of [0, SPEED.jog, SPEED.sprint]) {
+  TRACE_9_CASES.push({ kind: 'shoot', speed, power: 'full', finish: 'finesse', curl: -1 });
+  TRACE_9_CASES.push({ kind: 'shoot', speed, power: 'full', finish: 'finesse', curl: 1, strongFoot: 'left' });
+}
+TRACE_9_CASES.push({ kind: 'shoot', speed: SPEED.jog, power: 'tap', finish: 'finesse', circle: 4 });
+TRACE_9_CASES.push({ kind: 'shoot', speed: SPEED.jog, power: 'full', finish: 'chip', circle: 4 });
+
 /** The two kicks the review page shows: a pass and a shot from a jog, at a middle power. */
 export const TRACE_PASS: TraceDef = kickTrace({ kind: 'pass', speed: SPEED.jog, power: 'full' });
 export const TRACE_SHOT: TraceDef = kickTrace({ kind: 'shoot', speed: SPEED.jog, power: 'full' });
 /** A low-power shot from a jog (a tap: no wind-up), and a full-power shot from a full sprint. */
 export const TRACE_SHOT_LOW: TraceDef = kickTrace({ kind: 'shoot', speed: SPEED.jog, power: 'tap' });
 export const TRACE_SHOT_SPRINT: TraceDef = kickTrace({ kind: 'shoot', speed: SPEED.sprint, power: 'full' });
+/** Round 7: a chip, a finesse (the inside of his right foot, curling left) and an outside-of-the-foot finesse (curling right), from a jog. */
+export const TRACE_CHIP: TraceDef = kickTrace({ kind: 'shoot', speed: SPEED.jog, power: 'full', finish: 'chip' });
+export const TRACE_FINESSE: TraceDef = kickTrace({ kind: 'shoot', speed: SPEED.jog, power: 'full', finish: 'finesse', curl: 1 });
+export const TRACE_OUTSIDE: TraceDef = kickTrace({ kind: 'shoot', speed: SPEED.jog, power: 'full', finish: 'finesse', curl: -1 });
 
 // ------------------------------------------------------------------ step 5: the dribble traces
 
@@ -581,6 +613,9 @@ export function fillKickView(s: TraceStep, view: KickView): KickView {
   view.ballY = s.ballY;
   view.ballZ = s.ballZ;
   view.ballRadius = SIM.ball.radius;
+  // the shot's finish (chip, finesse), as the game's feed sets it
+  if (s.kickActive) setFinish(view, s.kickKind === 'shoot', s.kickStyle, s.kickCurl, view.foot);
+  else setFinish(view, s.chargeKind === 'shoot', s.heldStyle, s.heldCurl || naturalCurl(s.x, s.y, Math.cos(s.heading), Math.sin(s.heading), s.strongFoot), view.strongFoot);
   return view;
 }
 
@@ -769,7 +804,6 @@ const airScratch = makeAirView();
 
 export function runTrace(def: TraceDef): TraceStep[] {
   const world = new World();
-  if (def.finish) world.strikeStyle[0] = def.finish === 'chip' ? 'chip' : 'curl';
   world.setActive(0, true);
   const p = world.players[0]!;
   p.x = def.startX;
@@ -849,6 +883,10 @@ export function runTrace(def: TraceDef): TraceStep[] {
         kickActive: k.active,
         kickKind: k.kind,
         kickFoot: k.foot,
+        kickStyle: k.style,
+        kickCurl: k.curlSign,
+        heldStyle: p.shotHeld.style,
+        heldCurl: p.shotHeld.curl,
         kickHeld: k.held,
         kickStepsLeft: k.stepsLeft,
         kickSteps: k.steps,
