@@ -9,6 +9,9 @@
  *  - Smooth for a while: one step back up. Fast when the chip is known to have room, slowly when that is not known. A step up that turns out too much is
  *    taken back at once and the next try waits twice as long, so the picture never pumps.
  *  - Frames that come slowly while the chip is idle are not the picture's fault: a 30 Hz battery saver, a 50 Hz screen, a busy page. Nothing changes.
+ *    But that excuse only covers frames a screen or a saver can explain (30 a second at the slowest). Below about 20 a second for two windows running nothing is excused, and below
+ *    about 15 the game is unplayable: it goes down to the lowest level at once. A reading of the chip that stopped coming (the fence was never seen to open
+ *    while the queue grew) is thrown away, never trusted for ever.
  */
 
 /** Sides of the picture, as shares of the level's own size. Neighbours differ by about 7%, which nobody sees change. */
@@ -31,6 +34,16 @@ const QUEUED = FRAME * 2.2;
 const NEAR = FRAME * 0.9;
 /** Under this share of the frame, the chip was waiting, not working. */
 const IDLE = 0.55;
+/**
+ * Two windows in a row slower than this on average (ms, under 20 a second) are not explained by a screen, a 30 Hz saver or a quiet chip: whatever the chip reads, the game must cost
+ * less. Under SEVERE (15 a second) for two windows running, the smallest size comes at once, and then the lowest allowed level.
+ */
+const STALL = FRAME * 3;
+const SEVERE = FRAME * 4;
+/** Frames this long (ms) several in a row are a sustained stall, not a hiccup: they are counted even when they are longer than GAP. */
+const HEAVY = 100;
+/** Windows in a row without one reading of the chip, after which what it last said is forgotten. */
+const STALE = 2;
 
 export interface TunerOptions {
   /** How many levels there are, and the one to start at. */
@@ -59,6 +72,10 @@ export class Tuner {
   private last = 0;
   private quietUntil = 0;
   private gaps = 0;
+  private heavy = 0;
+  private severe = 0;
+  private stalled = 0;
+  private unseen = 0;
   private intervals: number[] = [];
   private busies: number[] = [];
   private waits: number[] = [];
@@ -98,7 +115,7 @@ export class Tuner {
     this.intervals = [];
     this.busies = [];
     this.waits = [];
-    this.gaps = 0;
+    this.gaps = this.heavy = this.severe = this.stalled = 0;
   }
 
   /** What the chip needed for one picture (ms), and how long it waited in line before the chip took it (ms, the fence's own lateness included). */
@@ -116,7 +133,9 @@ export class Tuner {
     const dt = this.last ? now - this.last : 0;
     this.last = now;
     if (dt <= 0 || now < this.quietUntil) return false;
-    if (dt > GAP && ++this.gaps < 4) {
+    // frames that are long again and again are the speed of the machine, however long: only the first two are taken for a stall of the page
+    this.heavy = dt > HEAVY ? this.heavy + 1 : 0;
+    if (dt > GAP && this.heavy < 3 && ++this.gaps < 4) {
       this.intervals = [];
       this.busies = [];
       this.waits = [];
@@ -134,6 +153,10 @@ export class Tuner {
     if (this.busies.length) {
       this.busy = median(this.busies);
       this.queue = median(this.waits);
+      this.unseen = 0;
+    } else if (++this.unseen >= STALE) {
+      // no fence came back for a while: what the chip once needed says nothing about now (under a deep queue the fences may never open)
+      this.busy = this.queue = null;
     }
     this.intervals = [];
     this.busies = [];
@@ -153,7 +176,12 @@ export class Tuner {
   private judge(now: number, ms: number): boolean {
     const { average, busy } = this;
     // frames that come slowly though the chip has long finished: the screen, the battery saver or the page. Fewer pixels would not help.
-    const waiting = average > SMOOTH && busy !== null && busy < IDLE * average;
+    // under 15 a second for two windows running: not a hiccup, a machine that cannot play this at all
+    this.severe = average > SEVERE ? this.severe + 1 : 0;
+    this.stalled = average > STALL ? this.stalled + 1 : 0;
+    const dire = this.severe >= 2;
+    // one slow window may still be the page or the screen; two running are the machine
+    const waiting = average > SMOOTH && this.stalled < 2 && busy !== null && busy < IDLE * average;
     const queue = this.queue !== null && this.queue > QUEUED && !waiting;
     if (queue || (average > SMOOTH && !waiting)) {
       this.calm = 0;
@@ -162,11 +190,11 @@ export class Tuner {
       if (now - this.raisedLevelAt < 10_000) this.levelPatience = Math.min(this.levelPatience * 3, 600_000);
       const last = this.lastStep(this.level);
       if (this.step < last) {
-        this.step = Math.min(last, this.step + (average > 30 || (this.queue ?? 0) > 2 * QUEUED ? 3 : average > 22 || (this.queue ?? 0) > 1.35 * QUEUED ? 2 : 1));
+        this.step = Math.min(last, dire ? last : this.step + (average > 30 || (this.queue ?? 0) > 2 * QUEUED ? 3 : average > 22 || (this.queue ?? 0) > 1.35 * QUEUED ? 2 : 1));
         return true;
       }
-      if (this.level === this.lowest || ++this.slowAtFloor < 3) return false;
-      this.toLevel(this.level - 1);
+      if (this.level === this.lowest || ++this.slowAtFloor < (dire ? 1 : 3)) return false;
+      this.toLevel(dire ? this.lowest : this.level - 1);
       return true;
     }
     this.slowAtFloor = 0;

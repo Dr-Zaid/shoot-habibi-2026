@@ -143,6 +143,106 @@ describe('the tuner', () => {
   });
 });
 
+/** Feeds frames straight to a tuner: `gaps` gives the time to the next frame (ms) for each frame, `chip` what a fence read for it (null: none came back). */
+function feed(tuner: Tuner, from: number, seconds: number, gap: (i: number) => number, chip: (i: number) => number | null = () => null) {
+  let now = from;
+  const levels: { t: number; level: number; step: number }[] = [];
+  for (let i = 0; now < from + seconds * 1000; i++) {
+    const reading = chip(i);
+    if (reading !== null) tuner.chip(reading, 10);
+    const before = `${tuner.level}/${tuner.step}`;
+    tuner.frame(now);
+    if (`${tuner.level}/${tuner.step}` !== before) levels.push({ t: (now - from) / 1000, level: tuner.level, step: tuner.step });
+    now += gap(i);
+  }
+  return { now, levels };
+}
+const fresh = (levelAt = 4) => new Tuner({ levels: 5, level: levelAt, width: l => WIDTH[l]!, floor: l => (l ? 0.5 : 0.69) });
+/** A frame time that sits on the edge of the stall limit: 250.1, 249.9 as the browser reports them. */
+const edge = (i: number): number => (i % 2 ? 249.9 : 250.1);
+/** A healthy second at 60 a second, with the chip reading 4.6 ms every third frame. */
+const healthy = (tuner: Tuner, seconds = 3) => feed(tuner, 0, seconds, () => 1000 / 60, i => (i % 3 === 0 ? 4.6 : null));
+
+describe('a sustained stall', () => {
+  it('lowers a quiet-looking chip reading that is stale: 4 a second, no new fence, Ultra goes down to Minimum', () => {
+    const tuner = fresh();
+    const warm = healthy(tuner);
+    expect(tuner.busy).toBeLessThan(6);
+    const stall = feed(tuner, warm.now, 14, edge);
+    expect(tuner.level).toBe(0);
+    expect(stall.levels.at(-1)!.t).toBeLessThan(9);
+    expect(tuner.busy).toBeNull();
+  });
+
+  it('lowers it though the fences keep saying the chip needs 4.6 ms', () => {
+    const tuner = fresh();
+    const warm = healthy(tuner);
+    const stall = feed(tuner, warm.now, 14, edge, i => (i % 3 === 0 ? 4.6 : null));
+    expect(tuner.level).toBe(0);
+    expect(stall.levels.at(-1)!.t).toBeLessThan(9);
+  });
+
+  it('counts frames of exactly the edge of the gap limit, not as hidden tabs that never add up', () => {
+    const tuner = fresh();
+    healthy(tuner);
+    const stall = feed(tuner, 3000, 8, i => (i % 2 ? 249.9 : 250.1));
+    expect(stall.levels.length).toBeGreaterThan(0);
+    expect(tuner.step).toBeGreaterThan(0);
+  });
+
+  it('forgets a chip reading no fence has renewed', () => {
+    const tuner = fresh();
+    const warm = healthy(tuner);
+    expect(tuner.busy).not.toBeNull();
+    feed(tuner, warm.now, 2, () => 1000 / 60);
+    expect(tuner.busy).toBeNull();
+    expect(tuner.queue).toBeNull();
+  });
+
+  it('keeps the level a person picked, and moves only the pixels', () => {
+    const tuner = new Tuner({ levels: 5, level: 4, lowest: 4, highest: 4, width: l => WIDTH[l]!, floor: l => (l ? 0.5 : 0.69) });
+    const warm = healthy(tuner);
+    feed(tuner, warm.now, 14, edge);
+    expect(tuner.level).toBe(4);
+    expect(tuner.scale).toBe(0.5);
+  });
+
+  it('stops dropping once the picture plays again, and climbs back when the stall is over', () => {
+    const tuner = fresh();
+    const warm = healthy(tuner);
+    const stall = feed(tuner, warm.now, 12, edge);
+    const down = tuner.level;
+    expect(down).toBe(0);
+    const calm = feed(tuner, stall.now, 60, () => 1000 / 60, i => (i % 3 === 0 ? 3 : null));
+    expect(tuner.level).toBeGreaterThan(down);
+    // no more than one climb at a time, never a fall again
+    for (let i = 1; i < calm.levels.length; i++) expect(calm.levels[i]!.level).toBeGreaterThanOrEqual(calm.levels[i - 1]!.level);
+  });
+
+  it('does not take a slow frame, a garbage collection or a short burst for a stall', () => {
+    const cases: [string, (i: number) => number][] = [
+      ['one 250 ms frame', i => (i === 400 ? 250 : 1000 / 60)],
+      ['one 900 ms frame', i => (i === 400 ? 900 : 1000 / 60)],
+      ['a 120 ms frame every two seconds', i => (i % 120 === 60 ? 120 : 1000 / 60)],
+      ['three 150 ms frames in a row, once', i => (i >= 400 && i < 403 ? 150 : 1000 / 60)],
+    ];
+    for (const [name, gap] of cases) {
+      const tuner = fresh();
+      const r = feed(tuner, 0, 30, gap, i => (i % 3 === 0 ? 4.6 : null));
+      expect(r.levels, name).toEqual([]);
+      expect([tuner.level, tuner.step], name).toEqual([4, 0]);
+    }
+  });
+
+  it('still excuses slow frames with an idle chip when it is a saver or a slow screen, even for a long time', () => {
+    for (const ms of [33.4, 40]) {
+      const tuner = fresh();
+      const r = feed(tuner, 0, 60, () => ms, i => (i % 3 === 0 ? 4.6 : null));
+      expect(r.levels, `${ms} ms`).toEqual([]);
+    }
+  });
+});
+
 describe('the first guess', () => {
   it.each([
     ['ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)', 4],
