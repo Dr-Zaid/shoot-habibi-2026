@@ -316,14 +316,15 @@ try {
   check('the phone\'s stick closes the start card and kicks off', await menusClosed(hostB));
   // (Round 7: a real kick-off; the stick moves the man once the ball has been played)
   await waitFor(() => hostB.evaluate(() => !window.__game.match.kickoffSetup), 20000, 'the kick-off taken');
-  const from = await hostB.evaluate(() => { const m = window.__game.match; const p = m.world.players[m.controlled(0)]; return { i: m.controlled(0), x: p.x, y: p.y, steps: m.steps }; });
+  const from = await hostB.evaluate(() => { const m = window.__game.match; const i = m.controlled(0); const p = m.world.players[i]; return { i, x: p.x, y: p.y, steps: m.steps, team: m.teamOf(i), human: m.control.humanOf(i) }; });
   before.i = from.i;
   before.x = from.x;
   before.y = from.y;
   await waitFor(async () => (await hostB.evaluate(() => window.__game.match.steps)) > from.steps + 120, 60000, 'steps after the kick-off');
   const after = await hostB.evaluate((i) => { const p = window.__game.match.world.players[i]; return { x: p.x, y: p.y, team: window.__game.match.teamOf(i), human: window.__game.match.control.humanOf(i) }; }, before.i);
   await pad1.mouse.up();
-  check('the phone moves a HOME player (team 0, human 1)', after.team === 0 && after.human === 0 && Math.hypot(after.x - before.x, after.y - before.y) > 1.5, `moved ${Math.hypot(after.x - before.x, after.y - before.y).toFixed(2)} m`);
+  // (who he was when the run began: control may pass to a teammate during it, the receiver switch of Round 7)
+  check('the phone moves a HOME player (team 0, human 1)', from.team === 0 && from.human === 0 && Math.hypot(after.x - before.x, after.y - before.y) > 1.5, `moved ${Math.hypot(after.x - before.x, after.y - before.y).toFixed(2)} m`);
   const away = await hostB.evaluate(() => window.__game.match.control.seats.map((s) => s.team).join());
   check('the only human is on the home team', away === '0', away);
 

@@ -39,6 +39,7 @@ The line between them: `src/sim/` decides what happens (deterministic, no three.
 | Agent | Task | Status | Branch / commit | Notes |
 | --- | --- | --- | --- | --- |
 | Claude | Round 7 gameplay list ([m7-gameplay.md](m7-gameplay.md)) | merged | `main` | six builders merged with Codex's branch |
+| Claude | Codex's open work (K keeper, M movement, T Auto stall) and Zaid's camera fix (G: the broadcast camera back, zoom, five angles) | merged | `main` 338646b | keeper's deeper pass waits for a bigger keeper budget (29.9 of 30 kB) |
 | Codex | Round 7 tasks 1 to 8 | merged, Codex stopped | `codex/m7` `3040d2a` into `main` | its open requests are Claude's now |
 
 ## Requests
@@ -85,3 +86,5 @@ Write the newest at the bottom. Who asks, who for, what, why. The other agent an
 - | Codex | Round 7 tasks 1 to 8 | merged, Codex stopped | `codex/m7` `3040d2a` into `main` | its open requests are Claude's now |
 
 - 2026-12-13, Claude: merged the six Round 7 builders and `codex/m7` (3040d2a) into `main`. Unit tests 1274 of 1276 pass; the two left are Codex's keeper-animation bars: `tests/motion/keeper.test.ts` "six computer matches" (hipBack (set) 59.4, bar 52) and `tests/motion/stress-guard.test.ts` seed 1 (7 violations, bar 0); please look at both first, bars unchanged. Claude applied the gait/dribble trace fix (A's patch: traces without the ball keep it out of their way, the dribble stride uses his real speed; bars unchanged) and one line in `tools/shots.mjs` (the phone confirms its neutral by itself when held still, so Ready is pressed only if it is still on show; this broke the tool since the Q7 pad). Codex's `officialArms` now drives all three officials. Still yours: the Arabic replay words (request above), the finesse animation on `kick.style === 'finesse'`, the keeper's roll-down over `keeperPutDown`, and the Auto graphics stall (Claude's, `src/ui/tuner.ts`, not done yet).
+
+- 2026-12-13, Claude: merged builders T (Auto stall), G (camera: the Round 7 'every active player' hard rule was the orchestrator's mistake in codex-m7.md; the PRD rule is the ball and the controlled players), K (keeper: both failing bars fixed in the animation, put-down, two-fist punch) and M (chip and finesse kicks, running styles, tiredness, reactions). Unit tests 1304 of 1304; browser tests all pass.
