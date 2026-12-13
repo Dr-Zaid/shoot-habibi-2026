@@ -79,7 +79,9 @@ export interface ActionDef {
 }
 
 /** One solver per action, replayed from the start whenever an earlier frame or another speed is asked for. */
+type Situation = 'quick' | 'longStride' | 'receive' | 'loss' | 'tired' | 'away';
 class GaitDriver {
+  constructor(private situation?: Situation) {}
   private loco: Locomotion | null = null;
   private skel: Skeleton | null = null;
   private speed = -1;
@@ -112,6 +114,14 @@ class GaitDriver {
       // the simulation's own rule: speed rises at `accel` to the target, position moves by speed x dt
       this.v = Math.min(speed, this.v + SIM.player.accel * SIM.dt);
       this.x += this.v * SIM.dt;
+      if (this.situation) {
+        const frameNow = this.done - this.warmup(speed);
+        const distance = this.situation === 'receive' ? Math.max(0.5, 10 - frameNow / 5) : 32;
+        loco.setLookTarget(this.x + distance, 0);
+        const cue = this.situation;
+        loco.situation(cue === 'quick' ? 99 : cue === 'longStride' ? 50 : 75, cue === 'tired' ? 0.05 : 1,
+          cue === 'receive' ? distance / 12 : -1, cue === 'loss' && frameNow === 5, Math.max(0, frameNow), 0, cue === 'away');
+      }
       loco.step(this.x, 0, 0, this.v);
       this.done++;
     }
@@ -129,8 +139,8 @@ function copyPose(src: Pose, out: Pose): void {
   out.local.set(src.local);
 }
 
-function gaitAction(label: string, defaultSpeed: number): ActionDef {
-  const driver = new GaitDriver();
+function gaitAction(label: string, defaultSpeed: number, situation?: Situation): ActionDef {
+  const driver = new GaitDriver(situation);
   return {
     label,
     defaultSpeed,
@@ -312,6 +322,12 @@ export const ACTIONS: Record<string, ActionDef> = {
       restPose(skel, out);
     },
   },
+  quick: gaitAction('Fast runner', 6, 'quick'),
+  longStride: gaitAction('Relaxed runner', 6, 'longStride'),
+  receive: gaitAction('Incoming pass', 1, 'receive'),
+  loss: gaitAction('Possession lost', 2, 'loss'),
+  tired: gaitAction('Low stamina', 4, 'tired'),
+  away: gaitAction('Off ball', 0, 'away'),
   walk: gaitAction('Walk', 1.4),
   jog: gaitAction('Jog', SIM.player.jogSpeed),
   sprint: gaitAction('Sprint', SIM.player.sprintSpeed),

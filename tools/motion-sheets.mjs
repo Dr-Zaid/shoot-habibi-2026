@@ -41,6 +41,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const MODE = process.env.SHEET_MODE === 'stick' ? 'stick' : 'body';
 const BODIES = process.env.SHEET_BODIES || 'both';
 const JOBS = [
+  ...Object.entries({ quick: 6, longStride: 6, receive: 1, loss: 2, tired: 4, away: 0 }).map(([action, speed]) => ({
+    action, speed, frames: Array.from({ length: 12 }, (_, i) => i * (action === 'away' ? 18 : 5)), cols: 6, cameras: ['side34'],
+  })),
   { action: 'turnaround', speed: 0, frames: [0, 45, 90, 135, 180, 225, 270, 315], cols: 4, cameras: ['close'] },
   { action: 'rest', name: 'faces', speed: 0, frames: [0], cols: 1, cameras: ['faceFront', 'face34', 'faceSide'], cellW: 1000, cellH: 1120 },
   { action: 'lineup', speed: 0, frames: [0, 1], cols: 1, cameras: ['close'], cellW: 1600, cellH: 620 },
