@@ -7,7 +7,7 @@ const en = {
   title: { press: 'Press any key' },
   connect: {
     heading: 'Your phone is the controller',
-    steps: ['Point your phone camera at the code', 'Tap Connect, then hold it sideways'],
+    steps: ['Point your phone camera at the code', 'Tap Play, then hold it sideways'],
     code: 'Room code',
     player: (n: number) => `Player ${n}`,
     waiting: 'Waiting for a phone',
