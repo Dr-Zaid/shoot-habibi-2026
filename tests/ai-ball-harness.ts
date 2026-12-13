@@ -5,7 +5,7 @@
  */
 import { AWAY_TEST, HOME_TEST } from '../src/data/teams';
 import type { Difficulty } from '../src/sim/ai';
-import { flight } from '../src/sim/ai/kickmath';
+import { headedIn } from '../src/sim/ai/keeper';
 import { SIM } from '../src/sim/config';
 import { Match, type MatchOptions } from '../src/sim/match';
 
@@ -156,23 +156,9 @@ export function playMatch(seed: number, opts: Partial<MatchOptions> = {}): Match
   return { seed, teams, steps: m.steps, longestDead, score: [m.score[0], m.score[1]], chosen: [{ ...c0.chosen }, { ...c1.chosen }], keepers };
 }
 
-/** Whether the shot that has just left a foot is heading between the posts and under the bar (its straight path, with the ball's real flight). */
+/** Whether the shot that has just left a foot is on its way between the posts and under the bar (the ball's own flight, spin included). */
 function onTarget(m: Match, team: number): boolean {
-  const b = m.world.ball;
-  const goalX = (SIM.pitch.length / 2) * (m.attackDir[team] as number);
-  const h = Math.hypot(b.vx, b.vy);
-  if (h < 1e-6 || Math.sign(b.vx) !== Math.sign(goalX)) return false;
-  const dLine = (Math.abs(goalX - b.x) * h) / Math.abs(b.vx);
-  let z = -1;
-  flight(h, b.vz, 4, (_t, d, zz) => {
-    if (d >= dLine) {
-      z = zz;
-      return true;
-    }
-    return false;
-  });
-  const yCross = b.y + (b.vy / b.vx) * (goalX - b.x);
-  return z >= 0 && z < SIM.goal.height && Math.abs(yCross) < SIM.goal.width / 2;
+  return headedIn(m.world.ball, (SIM.pitch.length / 2) * (m.attackDir[team] as number));
 }
 
 export type { Difficulty };

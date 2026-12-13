@@ -82,6 +82,8 @@ export interface PassRecord {
 
 /** What the goalkeeper remembers between steps (step 4): whether a shot is on its way, when he reacts to it, and what he decided. */
 export interface KeeperMemory {
+  /** How many times the ball had hit a body when he last looked (`World.bodyHits`): a shot that has been turned is a new shot. */
+  hits: number;
   /** A shot on target is on its way (cached: found once when it appears, then only checked cheaply). */
   threat: boolean;
   /** The match step his dive (or step) starts: the moment the shot was seen plus his reaction time. */
@@ -150,7 +152,7 @@ export class PlayerBrain {
   slideSince = -1;
   slideAt = 0;
   /** The goalkeeper's own memory (only slot 0 uses it). */
-  readonly kp: KeeperMemory = { threat: false, actAt: -1, decided: false, setY: Number.NaN, pending: false, diveAt: -1, diveY: 0, diveZ: 0, diveDown: 1.5 };
+  readonly kp: KeeperMemory = { hits: 0, threat: false, actAt: -1, decided: false, setY: Number.NaN, pending: false, diveAt: -1, diveY: 0, diveZ: 0, diveDown: 1.5 };
 }
 
 export class TeamBrain {

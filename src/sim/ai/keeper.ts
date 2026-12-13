@@ -13,9 +13,9 @@
  */
 import { STARTERS } from '../../data/team';
 import { SIM } from '../config';
-import { airDragFactor, groundDecel } from '../ballphysics';
+import { pathOf, type BallMotion } from '../ballphysics';
 import type { Rng } from '../rng';
-import { wrapPi, type Ball, type SimInput } from '../world';
+import { wrapPi, type SimInput } from '../world';
 import { carrierDecide, interceptPoint } from './ball';
 import type { AiMatch, PlayerBrain, TeamBrain } from './team';
 import { AI } from './tuning';
@@ -46,56 +46,32 @@ export interface Crossing {
   z: number;
 }
 
-/** The ball's crossing of the plane x = planeX within `maxSeconds` (the world's drag, gravity, bounce and roll), or null if it does not cross. */
-export function predictCrossing(b: Ball, planeX: number, maxSeconds: number): Crossing | null {
-  const c = SIM.ball;
-  const dt = 1 / 120;
-  const r = c.radius;
-  const e = Math.sqrt(c.bounceHeightKeep);
-  let x = b.x;
-  let y = b.y;
-  let z = b.z;
-  let vx = b.vx;
-  let vy = b.vy;
-  let vz = b.vz;
-  const n = Math.round(maxSeconds / dt);
+/**
+ * The ball's crossing of the plane x = planeX within `maxSeconds`, or null if it does not cross. Read from the ball's own path
+ * (`pathOf`: the function that moves it, played ahead with its spin), so a curling, dipping or floating shot is seen as it will fly.
+ */
+export function predictCrossing(b: BallMotion, planeX: number, maxSeconds: number): Crossing | null {
+  const path = pathOf(b);
+  const n = Math.round(maxSeconds / SIM.dt);
   for (let i = 1; i <= n; i++) {
-    const onGround = z <= r + 1e-6 && vz <= 0;
-    if (!onGround) {
-      vz -= c.gravity * dt;
-      const sp = Math.sqrt(vx * vx + vy * vy + vz * vz);
-      const f = airDragFactor(sp, dt);
-      vx *= f;
-      vy *= f;
-      vz *= f;
-    } else {
-      const sp = Math.hypot(vx, vy);
-      if (sp <= 0) return null;
-      const ns = Math.max(0, sp - groundDecel(sp) * dt);
-      vx *= ns / sp;
-      vy *= ns / sp;
+    path.upTo(i);
+    const x0 = path.x[i - 1] as number;
+    const x1 = path.x[i] as number;
+    if ((x0 - planeX) * (x1 - planeX) <= 0 && x0 !== x1) {
+      const f = (planeX - x0) / (x1 - x0);
+      const y0 = path.y[i - 1] as number;
+      const z0 = path.z[i - 1] as number;
+      return { t: (i - 1 + f) * SIM.dt, y: y0 + ((path.y[i] as number) - y0) * f, z: z0 + ((path.z[i] as number) - z0) * f };
     }
-    const px = x;
-    const py = y;
-    const pz = z;
-    x += vx * dt;
-    y += vy * dt;
-    z += vz * dt;
-    if (z < r) {
-      z = r;
-      if (vz < 0) {
-        vz = -vz * e;
-        vx *= c.bounceGrip;
-        vy *= c.bounceGrip;
-        if (vz < c.restSpeed) vz = 0;
-      }
-    }
-    if ((px - planeX) * (x - planeX) <= 0 && px !== x) {
-      const f = (planeX - px) / (x - px);
-      return { t: i * dt, y: py + (y - py) * f, z: pz + (z - pz) * f };
-    }
+    if (x0 === x1 && path.z[i] === path.z[i - 1]) return null; // it has come to rest
   }
   return null;
+}
+
+/** Is a free ball on its way between the posts and under the bar of the goal on the line x = goalX, if nobody touches it? */
+export function headedIn(b: BallMotion, goalX: number): boolean {
+  const c = b.vx * goalX > 0 ? predictCrossing(b, goalX, 4) : null;
+  return c !== null && c.z < SIM.goal.height && Math.abs(c.y) < SIM.goal.width / 2;
 }
 
 const teamOfIndex = (i: number): 0 | 1 => (i < STARTERS ? 0 : 1);
@@ -214,6 +190,15 @@ export function keeperAct(t: TeamBrain, pb: PlayerBrain, index: number, m: AiMat
   const ball = w.ball;
   const gs = k.side;
   const goalX = gs * (L / 2);
+
+  // a shot that came off somebody on its way is a new shot: what he decided is forgotten and he has to react again
+  if (mem.hits !== w.bodyHits) {
+    mem.hits = w.bodyHits;
+    mem.threat = false;
+    mem.decided = false;
+    mem.pending = false;
+    mem.setY = Number.NaN;
+  }
 
   // ---- a shot on target? Found once when it appears, then only checked cheaply.
   let shot = false;

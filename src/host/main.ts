@@ -20,6 +20,7 @@ import { HALF_MINUTES_OPTIONS, Match, type HalfMinutes } from '../sim/match';
 import { ModeTracker, type Holder } from '../sim/mode';
 import type { SimInput } from '../sim/world';
 import { NO_INPUT, World } from '../sim/world';
+import { BallTest } from './balltest';
 import { MatchHud } from './hud';
 import { PadNav, PauseMenu, type PauseKey } from './pause';
 
@@ -45,7 +46,9 @@ const intParam = (name: string): number | null => {
   const n = Number(v);
   return Number.isInteger(n) ? n : null;
 };
-let mode: Mode = params.get('mode') === 'practice' ? 'practice' : 'match';
+let mode: Mode = params.get('mode') === 'practice' || params.has('ball') ? 'practice' : 'match';
+/** `?ball=curl|dip|chip|plain`: practice with the ball in front of the goal and a choice of shots (src/host/balltest.ts). */
+const ballTest = params.has('ball') ? new BallTest(params.get('ball')) : null;
 let halfMinutes: HalfMinutes = (HALF_MINUTES_OPTIONS as readonly number[]).includes(intParam('half') ?? -1) ? (intParam('half') as HalfMinutes) : 5;
 let difficulty: Difficulty = (DIFFICULTIES as readonly string[]).includes(params.get('difficulty') ?? '') ? (params.get('difficulty') as Difficulty) : 'normal';
 const urlSeed = intParam('seed');
@@ -261,6 +264,7 @@ function setMode(next: Mode): void {
   if (next === mode && (next === 'practice' || match)) return;
   goalShow?.cancel();
   mode = next;
+  ballTest?.show(mode === 'practice');
   const url = new URL(location.href);
   url.searchParams.set('mode', mode);
   history.replaceState(null, '', url);
@@ -578,6 +582,7 @@ function frame(nowMs: number): void {
       const inputs = readInputs(nowMs);
       catchUp(() => {
         world.step(inputs);
+        ballTest?.afterStep(world);
         for (let i = 0; i < 2; i++) {
           const o = world.ball.owner;
           (practiceModes[i] as ModeTracker).update((o < 0 ? 'loose' : o === i ? 'ours' : 'theirs') satisfies Holder);
@@ -800,6 +805,7 @@ function boot(): void {
         const inputs = readInputs(now);
         for (let i = 0; i < n; i++) {
           world.step(inputs);
+          ballTest?.afterStep(world);
           if (opts.feed !== false) stage?.afterStep(world);
         }
       }

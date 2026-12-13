@@ -11,11 +11,11 @@ import {
   planPass,
   planShot,
   powerOfSteps,
-  rollTime,
+  passTime,
   stepsForPower,
 } from '../src/sim/ai/kickmath';
 import { SIM } from '../src/sim/config';
-import { groundDecel } from '../src/sim/ballphysics';
+import { stepMotion, type BallMotion } from '../src/sim/ballphysics';
 import { Match } from '../src/sim/match';
 import { NO_INPUT, World, type SimInput } from '../src/sim/world';
 
@@ -53,7 +53,7 @@ const withRating = (s: ReturnType<typeof scene>, i: number, key: string, v: numb
 };
 
 describe('kick maths: the hold time inverts the world', () => {
-  it('a pass held for n steps leaves at exactly the speed launchSpeeds says, and rolls for the time rollTime says', () => {
+  it('a pass held for n steps leaves at exactly the speed launchSpeeds says, and takes the time passTime says', () => {
     for (const n of [1, 8, 20, 36]) {
       const s = scene(1, [], {});
       giveBall(s, 9, 0, 0, 0);
@@ -70,12 +70,11 @@ describe('kick maths: the hold time inverts the world', () => {
       }
       expect(launched).toBeGreaterThanOrEqual(0);
       const v0 = Math.hypot(s.w.ball.vx, s.w.ball.vy);
-      // the launching step also rolls the ball for one step (rolling slowdown)
-      // physics fix (Zaid's report, 2026-12-12): a rolling ball now also feels air drag, so the one-step slowdown is groundDecel(launch), not rollDecel
-      const launch = launchSpeeds('pass', powerOfSteps('pass', n)).h;
-      // the world rolls the ball in SIM.ball.substeps sub-steps, so follow the same steps exactly
-      let expectV = launch;
-      for (let k = 0; k < SIM.ball.substeps; k++) expectV = Math.max(0, expectV - groundDecel(expectV) * (SIM.dt / SIM.ball.substeps));
+      // the launching step also moves the ball for one step, by the world's own function (since the ball physics round of 2026-12-13 a pass skids before it rolls)
+      const { h: launch, back } = launchSpeeds('pass', powerOfSteps('pass', n));
+      const m: BallMotion = { x: 0, y: 0, z: SIM.ball.radius, vx: launch, vy: 0, vz: 0, wx: 0, wy: -back, wz: 0 };
+      for (let k = 0; k < SIM.ball.substeps; k++) stepMotion(m, SIM.dt / SIM.ball.substeps);
+      const expectV = m.vx;
       expect(v0).toBeCloseTo(expectV, 5);
       // roll 10 m, compare the time
       const x0 = s.w.ball.x;
@@ -84,7 +83,7 @@ describe('kick maths: the hold time inverts the world', () => {
         s.m.step(s.inputs);
         steps++;
       }
-      if (v0 > Math.sqrt(2 * SIM.ball.rollDecel * 10) + 0.5) expect(Math.abs(steps * SIM.dt - rollTime(v0, 10))).toBeLessThan(0.05);
+      if (v0 > Math.sqrt(2 * SIM.ball.rollDecel * 10) + 0.5) expect(Math.abs(steps * SIM.dt - passTime(launch, 10))).toBeLessThan(0.05);
     }
   });
 

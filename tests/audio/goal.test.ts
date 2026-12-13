@@ -102,19 +102,20 @@ describe('the frame rings', () => {
     for (const gap of [0.4, 0.6, 1]) {
       for (const speed of [8, 16, 25]) {
         for (const [bx, by] of [[-0.5, 0], [-0.3, 0.6], [-0.4, -0.7], [0.2, -1]] as const) {
-          let turned = false;
-          const r = fly(aimed(POST_Y, 0.8, speed), 90, (w) => {
+          let turned = -1;
+          const r = fly(aimed(POST_Y, 0.8, speed), 180, (w, step) => {
             const b = w.ball;
-            if (!turned && HALF - b.x < gap + b.vx * SIM.dt && b.vx > 0) {
-              turned = true;
+            if (turned < 0 && HALF - b.x < gap + b.vx * SIM.dt && b.vx > 0) {
+              turned = step;
               const v = Math.hypot(b.vx, b.vy);
               b.vx = bx * v;
               b.vy = by * v;
               b.x = Math.min(b.x, HALF - gap);
             }
           });
-          expect(turned).toBe(true);
-          expect(r.hits.filter((h) => h.step < 25), `gap ${gap}, ${speed} m/s`).toEqual([]);
+          expect(turned).toBeGreaterThan(0);
+          // up to a tenth of a second after the body turned it (later it may really roll back against the frame)
+          expect(r.hits.filter((h) => h.step <= turned + 6), `gap ${gap}, ${speed} m/s`).toEqual([]);
         }
       }
     }

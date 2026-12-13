@@ -381,9 +381,9 @@ describe('the aim mark', () => {
     expect(curlForTwist(0)).toBe(0);
     const right = curlForTwist(AIM.twist.full);
     const left = curlForTwist(-AIM.twist.full);
-    expect(right).toBeCloseTo(-AIM.curlAccel, 9); // to the right of the way the ball goes: negative (positive is the left)
-    expect(left).toBeCloseTo(AIM.curlAccel, 9);
-    expect(Math.abs(curlForTwist(AIM.twist.threshold + 1))).toBeCloseTo(AIM.curlAccel * AIM.curlLeast, 1);
+    expect(right).toBeCloseTo(-AIM.curlSpin, 9); // to the right of the way the ball goes: negative (positive is the left)
+    expect(left).toBeCloseTo(AIM.curlSpin, 9);
+    expect(Math.abs(curlForTwist(AIM.twist.threshold + 1)) / AIM.curlSpin).toBeCloseTo(AIM.curlLeast, 2);
     // the peak of the last quarter second counts, then it is forgotten
     const a = new AimState('penalty', 9, 1);
     a.update(tilt(0, 0, 400), dt);

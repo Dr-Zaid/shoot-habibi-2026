@@ -172,3 +172,17 @@ export function buildBall(): THREE.Mesh {
   mesh.name = 'ball';
   return mesh;
 }
+
+const spinAxis = new THREE.Vector3();
+const spinTurn = new THREE.Quaternion();
+
+/**
+ * Turns the drawn ball by the spin the simulation gives it, over `dt` seconds: rolling, skidding, curling and backspin all show. The
+ * simulation's (x, y, z) is (x, z, -y) in the drawing.
+ */
+export function turnBall(mesh: THREE.Object3D, ball: { wx: number; wy: number; wz: number }, dt: number): void {
+  const w = Math.hypot(ball.wx, ball.wy, ball.wz);
+  if (w < 1e-6 || dt <= 0) return;
+  spinAxis.set(ball.wx / w, ball.wz / w, -ball.wy / w);
+  mesh.quaternion.premultiply(spinTurn.setFromAxisAngle(spinAxis, w * dt));
+}

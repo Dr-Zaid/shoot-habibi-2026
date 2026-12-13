@@ -1053,7 +1053,9 @@ export class Match {
       sp.moving[i] = false;
       return out;
     }
-    sp.moving[i] = walkInput(p, t.x, t.y, out, sp.moving[i] === true);
+    // the taker walks all the way: standing where he was when the kick was given, a step from his place, he used to stay there out of reach of the
+    // ball until the restart was given up (seed 11, step 5920: 0.94 m from the ball, his feet reach 0.9)
+    sp.moving[i] = walkInput(p, t.x, t.y, out, sp.moving[i] === true || i === sp.taker);
     return out;
   }
 

@@ -4,10 +4,12 @@
  * Pure and deterministic: no three.js, no browser APIs, no wall clock, no unseeded random numbers.
  */
 import { SIM } from './config';
-import { airDragFactor, groundDecel, rollDistance, rollLaunchSpeed } from './ballphysics';
+import { pathOf, rollLaunchSpeed, setRolling, stepMotion } from './ballphysics';
 import { GaitClock } from '../motion/gait';
 import { Rng } from './rng';
 import { stickSpeed, stickValue } from './stick';
+import { strike, type KickStyle } from './strike';
+import { bounceOffBody, lyingBody, standingBody, sweepBody, type BodyHit, type BodyPart, type Capsule } from './contact';
 import { bodyOf as ratingsBody, halfTimeGain, tackleReachOf, tiredFactor } from './body';
 import type { Body } from './body';
 
@@ -103,11 +105,13 @@ export interface PendingKick {
   easeSteps: number;
   /**
    * An aimed shot (Milestone 4, step 3: a penalty or a free kick taken with the aim mark): the vertical launch speed (m/s) that
-   * replaces the lift the power would give, NaN for an ordinary kick; and the curl (the sideways acceleration in m/s^2, positive to the
-   * left of the way the ball travels, which decays as the ball flies), 0 for none.
+   * replaces the lift the power would give, NaN for an ordinary kick; and the curl (sidespin in rad/s, positive: the ball bends to the
+   * left of its way), 0 for none.
    */
   aimVz: number;
   curl: number;
+  /** How a shot is struck (src/sim/strike.ts): always 'plain' in a match. */
+  style: KickStyle;
 }
 
 /** The moment the ball left a foot: the step, who kicked it, with which foot, and the spot it left from. */
@@ -237,6 +241,17 @@ export interface SaveRecord {
   diving: boolean;
 }
 
+/** The last time the ball hit a player's body without being controlled (step -1: never): who, which part, where, and how fast the ball came at him. */
+export interface BodyHitRecord {
+  step: number;
+  player: number;
+  part: BodyPart;
+  x: number;
+  y: number;
+  z: number;
+  speed: number;
+}
+
 /** A player's skill ratings, 1 to 99, by name (pace, passing, ...). Empty means 75 everywhere. The body (src/sim/body.ts) reads pace, acceleration, stamina, strength, tackling, dribbling and shotPower; the computer players read passing, shooting, tackling and goalkeeping. */
 export type PlayerRatings = Readonly<Record<string, number>>;
 
@@ -318,6 +333,10 @@ export interface Ball {
   vx: number;
   vy: number;
   vz: number;
+  /** Spin (rad/s): a vector along the axis, right-handed (a ball rolling along +x has +y, a ball that curls to the left of its way has +z). */
+  wx: number;
+  wy: number;
+  wz: number;
   /** Player index who holds the ball, or -1 while it is loose. */
   owner: number;
   /** While held: the direction (rad) and distance (m) of the ball from the owner's feet (the touch rhythm comes on top). */
@@ -419,6 +438,7 @@ function newPlayer(team: number, x: number, y: number, heading: number): Player 
       easeSteps: 0,
       aimVz: Number.NaN,
       curl: 0,
+      style: 'plain',
     },
     slide: { active: false, dirX: 1, dirY: 0, speed: 0, step: 0, total: 0, resolved: false },
     knocked: 0,
@@ -480,6 +500,9 @@ export class World {
     vx: 0,
     vy: 0,
     vz: 0,
+    wx: 0,
+    wy: 0,
+    wz: 0,
     owner: -1,
     carryAngle: 0,
     carryDist: SIM.possession.gapWalk,
@@ -503,19 +526,18 @@ export class World {
   assistPower = 0;
   /**
    * An aimed shot (Milestone 4, step 3; set by a match before a step, cleared by the step): the player who lets go of the Shoot button on
-   * that step strikes the ball with the vertical speed `aimVz` (m/s) instead of the lift his power would give, and with the sideways
-   * acceleration `aimCurl` (m/s^2, positive to the left of the ball's way, decaying in flight). -1: none. The direction is the stick the
+   * that step strikes the ball with the vertical speed `aimVz` (m/s) instead of the lift his power would give, and with the sidespin
+   * `aimCurl` (rad/s, positive: it bends to the left of its way). -1: none. The direction is the stick the
    * match gives the world, as for the pass assist.
    */
   aimPlayer = -1;
   aimVz = 0;
   aimCurl = 0;
   /**
-   * The sideways acceleration (m/s^2, positive to the left of the ball's horizontal way) of a curled ball in flight; it dies away with
-   * `SIM.ball.curlDecay` and stops at once when anybody touches the ball. There is no spin model: this is a lateral push that decays,
-   * applied only while the ball is in the air. The computer's flight maths (`flight`, `predictCrossing`) do not know about it.
+   * How each player strikes his shots (src/sim/strike.ts), by index; left out: 'plain'. Set by the practice page only: the controllers have
+   * no button for a dipping shot or a chip, so a match never touches it.
    */
-  curlA = 0;
+  readonly strikeStyle: KickStyle[] = [];
   /**
    * True while play is stopped (a foul, set by the match): the players keep moving by their own momentum and any slide or fall
    * runs out, but nobody kicks, the ball does not move and nobody takes it. Default false.
@@ -537,6 +559,14 @@ export class World {
   /** The last time a keeper's hands met the ball (step -1: never), and how many of each there have been. */
   readonly lastSave: SaveRecord = { step: -1, player: -1, kind: 'catch', x: 0, y: 0, z: 0, speed: 0, stretch: 0, diving: false };
   readonly saves = { catch: 0, parry: 0, beaten: 0 };
+  /** The last time the ball hit a body, and how many times it has. */
+  readonly lastBodyHit: BodyHitRecord = { step: -1, player: -1, part: 'legs', x: 0, y: 0, z: 0, speed: 0 };
+  bodyHits = 0;
+  /** Where each player stood at the start of the step: the ball meets him on his way from there (`ballMeetsBodies`). */
+  private readonly wasX: number[] = [];
+  private readonly wasY: number[] = [];
+  /** The players the ball has just left (the kicker, a tackler, a keeper's hands): their own bodies are not in its way until it is clear of them. */
+  private readonly leaving: boolean[] = [];
   /** The players marked as goalkeepers (at most one per goal). */
   private readonly keeperIdx: number[] = [];
 
@@ -591,13 +621,15 @@ export class World {
     b.y = y;
     b.z = SIM.ball.radius;
     b.vx = b.vy = b.vz = 0;
+    b.wx = b.wy = b.wz = 0;
     b.owner = -1;
     b.protect = 0;
     b.inNet = 0;
     b.outTimer = 0;
     b.netTimer = 0;
     b.lastTouch = b.lastContact = -1;
-    this.curlA = 0;
+    b.wx = b.wy = b.wz = 0;
+    this.leaving.length = 0;
     for (const p of this.players) {
       p.kick.active = false;
       p.keeper.holding = false; // nobody has the ball in his hands any more
@@ -743,6 +775,10 @@ export class World {
       this.stepDead(inputs, dt);
       return;
     }
+    this.players.forEach((p, i) => {
+      this.wasX[i] = p.x;
+      this.wasY[i] = p.y;
+    });
 
     // a slide starts on the step its button goes down
     this.players.forEach((p, i) => {
@@ -1022,7 +1058,9 @@ export class World {
       const ballFirst = bc && (!mc || ballRadius - ballD <= manRadius - manD);
       if (ballFirst) {
         const carrier = b.owner;
+        this.leaving[i] = true;
         if (carrier >= 0) {
+          this.leaving[carrier] = true;
           this.pushChallenge('slide', i, carrier, true, true, ballD);
           this.dispossess(carrier);
         }
@@ -1032,7 +1070,8 @@ export class World {
         b.vz = 0;
         b.protect = 0;
         b.lastTouch = b.lastContact = i;
-        this.curlA = 0;
+        b.wz = 0;
+        setRolling(b);
       } else {
         const q = this.players[victim] as Player;
         const hadBall = b.owner === victim;
@@ -1047,10 +1086,13 @@ export class World {
         }
         q.lockout = Math.max(q.lockout, SIM.possession.lostLockout);
         if (hadBall) {
+          this.leaving[i] = this.leaving[victim] = true;
           b.owner = -1;
           b.vx = s.dirX * c.knockBallPush;
           b.vy = s.dirY * c.knockBallPush;
           b.vz = 0;
+          b.wz = 0;
+          setRolling(b);
           b.protect = 0;
         }
       }
@@ -1320,6 +1362,7 @@ export class World {
       pk.aimVz = Number.NaN;
       pk.curl = 0;
     }
+    pk.style = kind === 'shoot' ? (this.strikeStyle[index] ?? 'plain') : 'plain';
     pk.fromX = b.x - p.x;
     pk.fromY = b.y - p.y;
     this.predictSpot(p);
@@ -1338,7 +1381,7 @@ export class World {
 
   /**
    * Where the ball's centre will be at contact. Held: he is moved on by the simulation's own rules for the steps left
-   * (turning towards the kick, speed towards what the stick asks for), plus the kick spot. Loose: the ball rolls on.
+   * (turning towards the kick, speed towards what the stick asks for), plus the kick spot. Loose: where its own motion takes it.
    */
   private predictSpot(p: Player): void {
     const k = p.kick;
@@ -1368,11 +1411,10 @@ export class World {
       k.spotX = x + this.ox;
       k.spotY = y + this.oy;
     } else {
-      const t = n * dt;
-      const sp = Math.hypot(b.vx, b.vy);
-      const d = sp > 0 ? rollDistance(sp, t) : 0;
-      k.spotX = b.x + (sp > 0 ? (b.vx / sp) * d : 0);
-      k.spotY = b.y + (sp > 0 ? (b.vy / sp) * d : 0);
+      const path = pathOf(b);
+      path.upTo(n);
+      k.spotX = path.x[n] as number;
+      k.spotY = path.y[n] as number;
     }
   }
 
@@ -1422,48 +1464,38 @@ export class World {
     return true;
   }
 
-  /** The ball leaves the foot: speed and lift from the kind and the power fixed at release, along the fixed direction. */
+  /** The ball leaves the foot: speed, lift and spin (src/sim/strike.ts) from the kind and the power fixed at release, along the fixed direction. */
   private launch(index: number, p: Player, ev: SimEvents): void {
     const b = this.ball;
     const k = SIM.kick;
     const pk = p.kick;
     const pw = pk.power;
-    let horizontal: number;
-    let vertical = 0;
-    switch (pk.kind) {
-      case 'pass':
-        horizontal = lerp(k.passMin, k.passMax, pw);
-        break;
-      case 'through':
-        horizontal = lerp(k.passMin, k.passMax, pw) * k.throughFactor;
-        break;
-      case 'shoot': {
-        const v = lerp(k.shootMin, this.bodyOf(p).shotMax, pw);
-        const lift = lerp(k.shootLiftMin, k.shootLiftMax, pw);
-        horizontal = v;
-        vertical = v * lift;
-        break;
-      }
-      case 'long': {
-        const v = lerp(k.longMin, k.longMax, pw);
-        horizontal = v * Math.cos(k.longAngle);
-        vertical = v * Math.sin(k.longAngle);
-        break;
-      }
-    }
+    const hit = strike(pk.kind, pw, this.bodyOf(p).shotMax, pk.style);
+    let horizontal = hit.h;
+    let vertical = hit.vz;
+    let back = hit.back;
+    let side = hit.side;
     if (pk.throw) {
       // a throw: from head height, a little upwards, at a speed from the power (the button used does not matter)
       horizontal = lerp(k.throwMin, k.throwMax, pw);
       vertical = k.throwUp;
+      back = side = 0;
       b.z = k.throwReleaseZ;
     }
-    if (pk.kind === 'shoot' && !pk.throw && !Number.isNaN(pk.aimVz)) vertical = pk.aimVz;
+    if (pk.kind === 'shoot' && !pk.throw && !Number.isNaN(pk.aimVz)) {
+      vertical = pk.aimVz;
+      side = pk.curl;
+    }
     b.vx = pk.dirX * horizontal;
     b.vy = pk.dirY * horizontal;
     b.vz = vertical;
-    this.curlA = pk.kind === 'shoot' && !pk.throw ? pk.curl : 0;
+    // backspin turns the ball about the line to his right, sidespin about the upright
+    b.wx = back * pk.dirY;
+    b.wy = -back * pk.dirX;
+    b.wz = side;
     b.owner = -1;
     b.lastTouch = b.lastContact = index;
+    this.leaving[index] = true;
     p.lockout = SIM.possession.kickLockout;
     // a keeper's own kick or throw is not caught again by his own hands on its way out
     if (p.keeper.side !== 0) p.keeper.handLock = Math.max(p.keeper.handLock, SIM.keeper.kickHandLock);
@@ -1509,8 +1541,10 @@ export class World {
         b.vx = Math.cos(o.heading) * v0;
         b.vy = Math.sin(o.heading) * v0;
         b.vz = 0;
+        setRolling(b);
         b.owner = -1;
         b.lastTouch = b.lastContact = this.players.indexOf(o);
+        this.leaving[b.lastTouch] = true;
         o.lockout = Math.max(o.lockout, c.heavyLockout);
         o.kick.active = false;
         ev.touches++;
@@ -1604,7 +1638,8 @@ export class World {
     const p = this.players[index] as Player;
     b.owner = index;
     b.lastTouch = b.lastContact = index;
-    this.curlA = 0;
+    this.leaving.length = 0;
+    b.wz = 0;
     b.carryAngle = Math.atan2(b.y - p.y, b.x - p.x);
     // the touch rhythm is already running on his gait clock: start the carry so the ball is where it is now
     b.carryDist = Math.min(Math.hypot(b.x - p.x, b.y - p.y), SIM.possession.gainReach * 1.5) - this.touchSwing(p);
@@ -1615,7 +1650,7 @@ export class World {
     kp.holding = kp.side !== 0 && this.inArea(kp.side, p.x, p.y) && this.inArea(kp.side, b.x, b.y);
   }
 
-  /** Way 1 to get a ball: it is loose, close, low and slow enough relative to the player. A faster ball bounces off. */
+  /** Way 1 to get a ball: it is loose, close, low and slow enough relative to the player. */
   private tryGain(ev: SimEvents): void {
     const b = this.ball;
     const c = SIM.possession;
@@ -1636,22 +1671,7 @@ export class World {
       const rvx = b.vx - pvx;
       const rvy = b.vy - pvy;
       const rel = Math.hypot(rvx, rvy, b.vz);
-      if (rel >= c.gainMaxRelSpeed) {
-        // too fast: it bounces off him and stays loose
-        if (dist > 1e-6) {
-          const nx = dx / dist;
-          const ny = dy / dist;
-          const vn = rvx * nx + rvy * ny;
-          if (vn < 0) {
-            b.vx -= (1 + c.deflectRestitution) * vn * nx;
-            b.vy -= (1 + c.deflectRestitution) * vn * ny;
-          }
-        }
-        p.lockout = Math.max(p.lockout, c.deflectLockout);
-        b.lastContact = i; // a deflection: not control, but a touch
-        this.curlA = 0;
-        return;
-      }
+      if (rel >= c.gainMaxRelSpeed) return; // too fast to control: it goes past him, unless it hits his body (`ballMeetsBodies`)
       if (dist < bestD) {
         bestD = dist;
         best = i;
@@ -1761,6 +1781,8 @@ export class World {
     b.vx = (b.x - prevX) / dt;
     b.vy = (b.y - prevY) / dt;
     b.vz = 0;
+    if (o.keeper.holding) b.wx = b.wy = b.wz = 0;
+    else setRolling(b);
   }
 
   /** A held ball is not simulated as a free body, but the goal line, the posts and the touchlines still apply to it. */
@@ -1785,70 +1807,21 @@ export class World {
     const sub = SIM.ball.substeps;
     for (let i = 0; i < sub; i++) {
       if (this.ball.owner >= 0) break; // a keeper's hands took it
-      this.ballSubstep(dt / sub, ev);
+      this.ballSubstep(dt / sub, i / sub, (i + 1) / sub, ev);
     }
   }
 
-  private ballSubstep(dt: number, ev: SimEvents): void {
+  /** One sub-step of the free ball: from the share `from` of the step to the share `to`. */
+  private ballSubstep(dt: number, from: number, to: number, ev: SimEvents): void {
     const b = this.ball;
     const cfg = SIM.ball;
     const r = cfg.radius;
     const prevX = b.x;
+    const prevY = b.y;
+    const prevZ = b.z;
 
-    const onGround = b.z <= r + 1e-6 && b.vz <= 0;
-    if (!onGround) b.vz -= cfg.gravity * dt;
-
-    // air drag, only when off the ground
-    if (!onGround) {
-      const sp = Math.sqrt(b.vx * b.vx + b.vy * b.vy + b.vz * b.vz);
-      if (sp > 0) {
-        const f = airDragFactor(sp, dt);
-        b.vx *= f;
-        b.vy *= f;
-        b.vz *= f;
-      }
-    } else {
-      const sp = Math.hypot(b.vx, b.vy);
-      if (sp > 0) {
-        const decel = (b.inNet !== 0 ? cfg.netRollDecel : groundDecel(sp)) * dt;
-        const ns = Math.max(0, sp - decel);
-        b.vx *= ns / sp;
-        b.vy *= ns / sp;
-      }
-    }
-
-    // a curled ball bends sideways while it flies; the push dies away
-    if (this.curlA !== 0) {
-      if (onGround) this.curlA = 0;
-      else {
-        const hv = Math.hypot(b.vx, b.vy);
-        if (hv > 1e-6) {
-          const a = this.curlA * dt;
-          const ux = b.vx / hv;
-          const uy = b.vy / hv;
-          b.vx -= uy * a;
-          b.vy += ux * a;
-        }
-        this.curlA *= Math.exp(-dt / SIM.ball.curlDecay);
-        if (Math.abs(this.curlA) < 0.01) this.curlA = 0;
-      }
-    }
-
-    b.x += b.vx * dt;
-    b.y += b.vy * dt;
-    b.z += b.vz * dt;
-
-    // ground and bounce
-    if (b.z < r) {
-      b.z = r;
-      if (b.vz < 0) {
-        const e = Math.sqrt(cfg.bounceHeightKeep);
-        b.vz = -b.vz * e;
-        b.vx *= cfg.bounceGrip;
-        b.vy *= cfg.bounceGrip;
-        if (b.vz < cfg.restSpeed) b.vz = 0;
-      }
-    }
+    stepMotion(b, dt, b.inNet !== 0);
+    if (b.inNet === 0 && !this.restartLock) this.ballMeetsBodies(prevX, prevY, prevZ, from, to);
 
     if (this.keeperIdx.length > 0 && this.keeperHands()) return;
 
@@ -1867,6 +1840,79 @@ export class World {
       b.netTimer += dt;
       if (b.netTimer >= cfg.goalResetSeconds && this.autoRestart) this.resetKickoff();
     }
+  }
+
+  /**
+   * The ball against everybody's body (src/sim/contact.ts), over the way it has just gone in this sub-step and the way each player went
+   * meanwhile. It bounces off whoever it meets first: a touch for the laws (`lastContact`: throw-ins, corners, offside), not control. Left
+   * out: whoever has just sent the ball off, until it is clear of him; a slide whose feet have not reached anything yet (`resolveSlides`
+   * judges those); and a keeper whose hands can take it (`keeperHands`). A restart waiting to be taken is not disturbed.
+   */
+  private ballMeetsBodies(x0: number, y0: number, z0: number, from: number, to: number): void {
+    const b = this.ball;
+    let who = -1;
+    let first: BodyHit | null = null;
+    let atX = 0;
+    let atY = 0;
+    for (let i = 0; i < this.players.length; i++) {
+      const p = this.players[i] as Player;
+      if (!p.active) continue;
+      const far = Math.max(Math.abs(b.x - p.x), Math.abs(b.y - p.y));
+      if (this.leaving[i]) {
+        if (Math.hypot(b.x - p.x, b.y - p.y) <= SIM.body.leaveDistance) continue;
+        this.leaving[i] = false;
+      }
+      if (far > 1.5) continue;
+      const k = p.keeper;
+      if (p.slide.active && !p.slide.resolved && p.slide.speed >= SIM.slide.minContactSpeed) continue;
+      if (k.side !== 0 && (k.mode === 'diving' || (k.mode === 'ready' && k.handLock <= 0 && this.inArea(k.side, b.x, b.y) && this.inArea(k.side, p.x, p.y)))) continue;
+      const wx = this.wasX[i] as number;
+      const wy = this.wasY[i] as number;
+      const px0 = lerp(wx, p.x, from);
+      const py0 = lerp(wy, p.y, from);
+      const px1 = lerp(wx, p.x, to);
+      const py1 = lerp(wy, p.y, to);
+      const hit = sweepBody(this.bodyShape(p), x0 - px0, y0 - py0, z0, b.x - px1, b.y - py1, b.z);
+      if (!hit || (first && first.at <= hit.at)) continue;
+      first = hit;
+      who = i;
+      atX = lerp(px0, px1, hit.at);
+      atY = lerp(py0, py1, hit.at);
+    }
+    if (!first) return;
+    const p = this.players[who] as Player;
+    const bvx = (p.x - (this.wasX[who] as number)) / SIM.dt;
+    const bvy = (p.y - (this.wasY[who] as number)) / SIM.dt;
+    const speed = Math.hypot(b.vx - bvx, b.vy - bvy, b.vz);
+    b.x = atX + first.x;
+    b.y = atY + first.y;
+    b.z = Math.max(SIM.ball.radius, first.z);
+    bounceOffBody(b, first, bvx, bvy);
+    b.lastContact = who;
+    if (speed >= SIM.possession.gainMaxRelSpeed) p.lockout = Math.max(p.lockout, SIM.possession.deflectLockout);
+    const r = this.lastBodyHit;
+    r.step = this.steps;
+    r.player = who;
+    r.part = first.part;
+    r.x = b.x;
+    r.y = b.y;
+    r.z = b.z;
+    r.speed = speed;
+    this.bodyHits++;
+  }
+
+  /** Where his body is now: upright on his feet, or on the ground along the way he slid, fell or dived. */
+  private bodyShape(p: Player): Capsule[] {
+    if (p.slide.active) return lyingBody(p.height, p.slide.dirX, p.slide.dirY);
+    if (p.knocked > 0) return lyingBody(p.height, Math.cos(p.heading), Math.sin(p.heading));
+    const k = p.keeper;
+    if (k.side !== 0 && k.mode === 'down') {
+      const dx = k.fromX - k.toX;
+      const dy = k.fromY - k.toY;
+      const d = Math.hypot(dx, dy);
+      if (d > 0.3) return lyingBody(p.height, dx / d, dy / d);
+    }
+    return standingBody(p.height, p.heading);
   }
 
   /**
@@ -1946,7 +1992,8 @@ export class World {
       return;
     }
     b.lastTouch = b.lastContact = index;
-    this.curlA = 0;
+    b.wx = b.wy = b.wz = 0; // his hands take the spin off it
+    this.leaving[index] = true;
     k.handLock = K.handLock;
     // push the ball out to the edge of the reach, so it is not inside it on the next sub-step
     const zc = clamp(b.z, cz - half, cz + half);
@@ -1995,6 +2042,7 @@ export class World {
     b.y = clamp(b.y, -SIM.pitch.width / 2 + inset, SIM.pitch.width / 2 - inset);
     b.z = SIM.ball.radius;
     b.vx = b.vy = b.vz = 0;
+    b.wx = b.wy = b.wz = 0;
     b.owner = -1;
     b.outTimer = 0;
     for (const p of this.players) p.kick.active = false;
@@ -2006,6 +2054,7 @@ export class World {
     b.y = 0;
     b.z = SIM.ball.radius;
     b.vx = b.vy = b.vz = 0;
+    b.wx = b.wy = b.wz = 0;
     b.owner = -1;
     b.protect = 0;
     b.inNet = 0;

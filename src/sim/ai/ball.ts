@@ -14,7 +14,7 @@
  */
 import { STARTERS } from '../../data/team';
 import { SIM } from '../config';
-import { rollDistance, rollStopTime } from '../ballphysics';
+import { passStopTime, passTime, pathOf } from '../ballphysics';
 import { tiredFactor } from '../body';
 import type { Rng } from '../rng';
 import { turnRate, wrapPi, type Player, type SimInput } from '../world';
@@ -23,6 +23,7 @@ import {
   chanceWithin,
   errorSigma,
   computerShootScale,
+  kickAt,
   launchSpeeds,
   longLanding,
   planLong,
@@ -32,7 +33,6 @@ import {
   planShot,
   powerOfSteps,
   throwLanding,
-  rollTime,
   rotate,
   sampleError,
   weakShare,
@@ -170,6 +170,32 @@ function laneRisk(ctx: Ctx, ox: number, oy: number, ax: number, ay: number, ball
   return 1 - keep;
 }
 
+/**
+ * The chance that a shot or a lofted ball hits an opponent's body on its way (the keeper is left out of a shot: `evalShot` weighs him
+ * himself). For each opponent on the way: the height the ball has where he stands (`kickAt`, the ball's own flight), half the width of a man
+ * and the ball, against where the aim error may send it.
+ */
+function bodyRisk(ctx: Ctx, plan: KickPlan, sigma: number): number {
+  const kind = plan.kind === 'shoot' ? 'shoot' : 'long';
+  const C = SIM.body;
+  let keep = 1;
+  for (const o of ctx.opps) {
+    if (kind === 'shoot' && o.gk) continue;
+    const rx = o.x - plan.ox;
+    const ry = o.y - plan.oy;
+    const s = rx * plan.dx + ry * plan.dy;
+    if (s < 0 || s > plan.distance - 0.5) continue;
+    const at = kickAt(kind, plan.steps, s, ctx.body.shotMax);
+    const man = ctx.m.world.players[o.index] as Player;
+    if (!at || at.z > man.height + SIM.ball.radius) continue;
+    const half = C.torsoApart / 2 + C.torsoRadius + SIM.ball.radius;
+    const perp = Math.abs(rx * plan.dy - ry * plan.dx);
+    const spread = 0.1 + s * sigma;
+    keep *= 1 - (phi((half - perp) / spread) - phi((-half - perp) / spread));
+  }
+  return 1 - keep;
+}
+
 // ------------------------------------------------------------------ the options
 
 export type ActionType = 'pass' | 'long' | 'shoot' | 'clear' | 'dribble';
@@ -234,8 +260,9 @@ function evalPass(ctx: Ctx, mi: number, rng: Rng, loft: boolean): Action | null 
     }
     // step 5: ... but an opponent at the kicker's feet takes the ball as it is struck, before it has risen (a fifth of the lofted balls were lost that way)
     for (const o of ctx.opps) if (Math.hypot(o.x - plan.ox, o.y - plan.oy) < B.snatchReach) risk = 1 - (1 - risk) * B.snatchKeep;
+    risk = 1 - (1 - risk) * (1 - bodyRisk(ctx, plan, sigma)); // ... and one further out stops it with his body while it is still low
   } else {
-    risk = laneRisk(ctx, plan.ox, plan.oy, plan.ax, plan.ay, (s) => rollTime(plan.speed, s), D - 2);
+    risk = laneRisk(ctx, plan.ox, plan.oy, plan.ax, plan.ay, (s) => passTime(plan.speed, s), D - 2);
   }
   const open = openness(ctx, plan.ax, plan.ay);
   const control = loft ? B.longControl : 1;
@@ -321,8 +348,8 @@ function evalShot(ctx: Ctx, rng: Rng): Action | null {
   const lo = Math.min(left, right) - aim;
   const hi = Math.max(left, right) - aim;
   const pOn = Math.max(0, phi(hi / sigma) - phi(lo / sigma));
-  // outfield opponents in the way
-  const block = laneRisk(ctx, plan.ox, plan.oy, goalX, aimY, (s) => s / plan.speed, plan.distance - 1);
+  // outfield opponents in the way: only a body stops a ball too fast to control
+  const block = bodyRisk(ctx, plan, sigma);
   // the keeper is a stand-in until step 4: the further the corner from where he stands, the less he saves
   const save = gk ? clamp(0.62 - 0.1 * (Math.abs(aimY - gk.y) - 1.5), 0.15, 0.62) : 0;
   const pScore = pOn * (1 - block) * (1 - save);
@@ -330,33 +357,28 @@ function evalShot(ctx: Ctx, rng: Rng): Action | null {
   return { type: 'shoot', score, receiver: NONE, plan, angle: 0, speed: 0, tx: goalX, ty: aimY };
 }
 
+/** The aim spread (rad) assumed for a clearance when its line is judged. */
+const CLEAR_SPREAD = (4 * Math.PI) / 180;
+
 function evalClear(ctx: Ctx, rng: Rng): Action | null {
   const me = ctx.me;
   const dir = ctx.dir;
   // step 5: towards the touchline he is nearer to, unless an opponent stands in the first few metres of that line and the other one is freer: a keeper
-  // clearing straight into the striker standing in front of him got the ball back in his hands, again and again (7 s on end in the balance run)
-  const tx0 = clamp(me.x + dir * 32, -L / 2 + 6, L / 2 - 6);
-  const free = (sd: number) => {
-    const ux = tx0 - me.x;
-    const uy = sd * (W / 2 - 9) - me.y;
-    const ul = Math.hypot(ux, uy) || 1;
-    let d = Infinity;
-    for (const o of ctx.opps) {
-      const rx = o.x - me.x;
-      const ry = o.y - me.y;
-      const s0 = (rx * ux + ry * uy) / ul;
-      if (s0 < -1 || s0 > B.clearLane) continue;
-      d = Math.min(d, Math.abs(rx * uy - ry * ux) / ul);
-    }
-    return d;
-  };
+  // clearing straight into the striker standing in front of him got the ball back in his hands, again and again (7 s on end in the balance run).
+  // Which one is freer is read from the ball's flight against the opponents' bodies (`bodyRisk`), with a spread of 4 degrees
+  const tx = clamp(me.x + dir * 32, -L / 2 + 6, L / 2 - 6);
   const near = me.y >= 0 ? 1 : -1;
-  const side = free(-near) > free(near) + 0.5 ? -near : near;
-  const tx = tx0;
-  const ty = side * (W / 2 - 9);
-  const plan = planLong(ctx.body, tx, ty, 0, 0);
-  if (!plan.feasible) return null;
-  const score = B.clearKeep * valueAt(plan.ax, dir) + (1 - B.clearKeep) * lossAt(plan.ax, dir) + rng.range(-ctx.diff.noise, ctx.diff.noise);
+  let best: { plan: KickPlan; keep: number } | null = null;
+  for (const side of [near, -near]) {
+    const plan = planLong(ctx.body, tx, side * (W / 2 - 9), 0, 0);
+    if (!plan.feasible) continue;
+    const keep = 1 - bodyRisk(ctx, plan, CLEAR_SPREAD);
+    if (!best || keep > best.keep + 0.1) best = { plan, keep };
+  }
+  if (!best) return null;
+  const { plan } = best;
+  const pKeep = B.clearKeep * best.keep;
+  const score = pKeep * valueAt(plan.ax, dir) + (1 - pKeep) * lossAt(best.keep < 0.5 ? me.x : plan.ax, dir) + rng.range(-ctx.diff.noise, ctx.diff.noise);
   return { type: 'clear', score, receiver: NONE, plan, angle: 0, speed: 0, tx: plan.ax, ty: plan.ay };
 }
 
@@ -653,8 +675,8 @@ function aimNow(m: AiMatch, me: Player, a: KickAct): { dx: number; dy: number } 
       ty = clamp(mate.y + vy * T, -W / 2 - 1, W / 2 + 1);
       if (a.kind === 'long' || a.thrown) break;
       const o = aimFrom(body, a.kind, tx, ty);
-      const t2 = rollTime(v0, Math.hypot(tx - o.ox, ty - o.oy));
-      T = Number.isFinite(t2) ? t2 : rollStopTime(v0);
+      const t2 = passTime(v0, Math.hypot(tx - o.ox, ty - o.oy));
+      T = Number.isFinite(t2) ? t2 : passStopTime(v0);
     }
   }
   const o = aimFrom(body, a.kind, tx, ty);
@@ -882,19 +904,13 @@ export function considerTackle(t: TeamBrain, pb: PlayerBrain, index: number, m: 
 // ------------------------------------------------------------------ receiving
 
 /**
- * Where a player should run to meet a loose ball: the first place along the ball's path (the world's rolling slowdown, a
- * lofted ball's flight and first bounce) he can reach by the time the ball is there; if he can reach none, where the ball
+ * Where a player should run to meet a loose ball: the first place along the ball's path (`pathOf`: the ball's own motion played ahead,
+ * spin and bounces included) where it is low enough to take and he can be by the time it is there; if he can reach none, where the ball
  * will come to rest, or the last place looked at.
  */
 export function interceptPoint(m: AiMatch, me: Player): { x: number; y: number; t: number; ok: boolean } {
   const b = m.world.ball;
-  const g = SIM.ball.gravity;
-  const r = SIM.ball.radius;
-  const v0 = Math.hypot(b.vx, b.vy);
-  const ux = v0 > 1e-6 ? b.vx / v0 : 0;
-  const uy = v0 > 1e-6 ? b.vy / v0 : 0;
-  const air = b.z > r + 0.05 || b.vz > 0.5;
-  const tLand = air ? (b.vz + Math.sqrt(Math.max(0, b.vz * b.vz + 2 * g * (b.z - r)))) / g : 0;
+  const path = pathOf(b);
   // his own body (`body.ts`): a slow or a tired man cannot meet the balls a quick one can, and the receiver's real speed is what decides where the ball is met
   const body = m.world.bodyOf(me);
   const accel = body.accel;
@@ -920,19 +936,13 @@ export function interceptPoint(m: AiMatch, me: Player): { x: number; y: number; 
   let bSlack = Infinity;
   for (let k = 1; k <= 40; k++) {
     const t = k * 0.1;
-    // step 5: a ball in the air cannot be taken in the air (the world gives it to a foot only below 0.6 m): the receiver runs to where it comes
+    const i = Math.round(t / SIM.dt);
+    path.upTo(i);
+    // a ball above his knee cannot be taken (the world gives it to a foot only below `gainMaxHeight`): the receiver runs to where it comes
     // down, not to a point under its flight, where he used to stand while it went over his head (3 of 4 lofted balls were lost that way)
-    if (air && t < tLand - 0.05) continue;
-    let s: number;
-    if (air && t < tLand) s = v0 * t;
-    else {
-      const after = air ? t - tLand : t;
-      const vh = air ? v0 * SIM.ball.bounceGrip : v0;
-      const base = air ? v0 * tLand : 0;
-      s = base + rollDistance(vh, after);
-    }
-    px = b.x + ux * s;
-    py = b.y + uy * s;
+    if ((path.z[i] as number) > SIM.possession.gainMaxHeight) continue;
+    px = path.x[i] as number;
+    py = path.y[i] as number;
     const dx = px - me.x;
     const dy = py - me.y;
     const dd = Math.hypot(dx, dy);

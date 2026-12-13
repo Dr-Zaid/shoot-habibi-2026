@@ -11,8 +11,9 @@
  *    so the world's kick code never changes.
  */
 import { SIM } from '../config';
-import { airDragFactor, groundDecel, rollLaunchSpeed, rollSpeedAfter, rollTime } from '../ballphysics';
+import { passLaunchSpeed, passSpeedAfter, passTime, stepMotion, type BallMotion } from '../ballphysics';
 import type { Rng } from '../rng';
+import { strike, type Strike } from '../strike';
 import { contactSteps, turnLoss, turnRate, wrapPi, type KickKind } from '../world';
 import { AI } from './tuning';
 
@@ -46,74 +47,43 @@ export function stepsForPower(kind: KickKind, power: number): number {
   return clamp(Math.round(clamp(power, 0, 1) * HOLD_STEPS[kind]), 1, HOLD_STEPS[kind]);
 }
 
-/** Horizontal and vertical launch speed (m/s) of a kick at this power: exactly what `World.launch` does. `shotMax` is the kicker's own fastest shot (`body.ts`, from his shot power): a weak shooter's full hold is slower than a strong one's. */
-export function launchSpeeds(kind: KickKind, power: number, shotMax: number = K.shootMax): { h: number; vz: number } {
-  const pw = clamp(power, 0, 1);
-  switch (kind) {
-    case 'pass':
-      return { h: lerp(K.passMin, K.passMax, pw), vz: 0 };
-    case 'through':
-      return { h: lerp(K.passMin, K.passMax, pw) * K.throughFactor, vz: 0 };
-    case 'shoot': {
-      const v = lerp(K.shootMin, shotMax, pw);
-      return { h: v, vz: v * lerp(K.shootLiftMin, K.shootLiftMax, pw) };
-    }
-    case 'long': {
-      const v = lerp(K.longMin, K.longMax, pw);
-      return { h: v * Math.cos(K.longAngle), vz: v * Math.sin(K.longAngle) };
-    }
-  }
+/** Launch speed (horizontal `h` and vertical `vz`, m/s) and spin of a kick at this power: the very function `World.launch` strikes the ball with (src/sim/strike.ts). `shotMax` is the kicker's own fastest shot (`body.ts`, from his shot power): a weak shooter's full hold is slower than a strong one's. */
+export function launchSpeeds(kind: KickKind, power: number, shotMax: number = K.shootMax): Strike {
+  return strike(kind, power, shotMax);
 }
 
 // ------------------------------------------------------------------ the ball on the ground
 
-// The ground roll (rolling resistance plus air drag) is in src/sim/ballphysics.ts, shared with the world and the keeper.
-export { rollSpeedAfter, rollTime, rollDistance, rollLaunchSpeed, rollStopTime } from '../ballphysics';
+// The skid and roll of a ground pass, and the roll of a ball that already rolls, are in src/sim/ballphysics.ts with everything else the ball does.
+export { passLaunchSpeed, passSpeedAfter, passStopTime, passTime, rollSpeedAfter, rollTime, rollDistance, rollLaunchSpeed, rollStopTime } from '../ballphysics';
+
+/** What a kick gives the ball besides its speed: backspin (rad/s, negative: topspin) and sidespin (rad/s, positive: it curls to the left of its way), and the height it leaves from (m, the ground when left out). */
+export interface FlightStart {
+  back?: number;
+  side?: number;
+  z0?: number;
+}
 
 /**
- * The ball in the air or on the ground, the world's own rules (gravity, air drag only off the ground, rolling slowdown,
- * the bounce), along one fixed direction. Calls `visit(t, d, z, h, bounced)` once per simulation step with the time, the
- * distance along the direction, the height, the horizontal speed and whether the ball hit the ground during the step;
+ * A ball sent along +x by the world's own step function (`stepMotion` in src/sim/ballphysics.ts), in the world's own sub-steps. Calls
+ * `visit(t, d, z, h, bounced, left)` once per simulation step with the time, the distance along the kick, the height, the speed along the
+ * kick, whether the ball hit the ground during the step, and how far to the left of the kick's line it is (0 without sidespin);
  * stops when it returns true or at `maxSeconds`.
  */
-export function flight(h0: number, vz0: number, maxSeconds: number, visit: (t: number, d: number, z: number, h: number, bounced: boolean) => boolean | void): void {
-  const sub = B.substeps;
-  const dt = DT / sub;
-  const r = B.radius;
-  let h = h0;
-  let vz = vz0;
-  let z = r;
-  let d = 0;
-  const e = Math.sqrt(B.bounceHeightKeep);
+export function flight(
+  h0: number,
+  vz0: number,
+  maxSeconds: number,
+  visit: (t: number, d: number, z: number, h: number, bounced: boolean, left: number) => boolean | void,
+  start: FlightStart = {},
+): void {
+  const m: BallMotion = { x: 0, y: 0, z: start.z0 ?? B.radius, vx: h0, vy: 0, vz: vz0, wx: 0, wy: -(start.back ?? 0), wz: start.side ?? 0 };
+  const dt = DT / B.substeps;
   const n = Math.round(maxSeconds / DT);
   for (let step = 1; step <= n; step++) {
     let bounced = false;
-    for (let i = 0; i < sub; i++) {
-      const onGround = z <= r + 1e-6 && vz <= 0;
-      if (!onGround) {
-        vz -= B.gravity * dt;
-        const sp = Math.sqrt(h * h + vz * vz);
-        if (sp > 0) {
-          const f = airDragFactor(sp, dt);
-          h *= f;
-          vz *= f;
-        }
-      } else if (h > 0) {
-        h = Math.max(0, h - groundDecel(h) * dt);
-      }
-      d += h * dt;
-      z += vz * dt;
-      if (z < r) {
-        z = r;
-        if (vz < 0) {
-          bounced = true;
-          vz = -vz * e;
-          h *= B.bounceGrip;
-          if (vz < B.restSpeed) vz = 0;
-        }
-      }
-    }
-    if (visit(step * DT, d, z, h, bounced) === true) return;
+    for (let i = 0; i < B.substeps; i++) bounced = stepMotion(m, dt) || bounced;
+    if (visit(step * DT, m.x, m.z, m.vx, bounced, m.y) === true) return;
   }
 }
 
@@ -216,17 +186,17 @@ export function planPass(p: Body, tx: number, ty: number, tvx: number, tvy: numb
   let v0: number = K.passMin;
   for (let i = 0; i < 4; i++) {
     const d = Math.hypot(ax - a.ox, ay - a.oy);
-    const wanted = rollLaunchSpeed(arriveSpeed, d);
+    const wanted = passLaunchSpeed(arriveSpeed, d);
     steps = stepsForPower('pass', (wanted - K.passMin) / (K.passMax - K.passMin));
     v0 = launchSpeeds('pass', powerOfSteps('pass', steps)).h;
-    const t = rollTime(v0, d);
+    const t = passTime(v0, d);
     if (!Number.isFinite(t)) break;
     ax = clamp(tx + tvx * t, -LIM_X, LIM_X);
     ay = clamp(ty + tvy * t, -LIM_Y, LIM_Y);
     a = aimFrom(p, 'pass', ax, ay);
   }
   const d = Math.hypot(ax - a.ox, ay - a.oy);
-  const t = rollTime(v0, d);
+  const t = passTime(v0, d);
   plan.distance = d;
   plan.steps = steps;
   plan.power = powerOfSteps('pass', steps);
@@ -238,7 +208,7 @@ export function planPass(p: Body, tx: number, ty: number, tvx: number, tvy: numb
   plan.ax = ax;
   plan.ay = ay;
   plan.eta = t;
-  plan.arriveSpeed = rollSpeedAfter(v0, d);
+  plan.arriveSpeed = passSpeedAfter(v0, d);
   plan.feasible = Number.isFinite(t) && d <= 60;
   return plan;
 }
@@ -255,7 +225,7 @@ function trackOf(kind: 'shoot' | 'long', steps: number, shotMax: number = K.shoo
   const key = kind === 'shoot' ? `${kind}${steps}@${shotMax}` : `${kind}${steps}`;
   let tr = tracks.get(key);
   if (!tr) {
-    const { h, vz } = launchSpeeds(kind, powerOfSteps(kind, steps), shotMax);
+    const { h, vz, back, side } = launchSpeeds(kind, powerOfSteps(kind, steps), shotMax);
     const seconds = kind === 'shoot' ? 3 : 5;
     const n = Math.round(seconds / DT);
     const d = new Float64Array(n + 1);
@@ -269,7 +239,7 @@ function trackOf(kind: 'shoot' | 'long', steps: number, shotMax: number = K.shoo
       z[i] = zz;
       if (zz > B.radius + 0.05) up = true;
       if (bounced && up && land === 0) land = i;
-    });
+    }, { back, side });
     tr = { d, z, land };
     tracks.set(key, tr);
   }
@@ -290,6 +260,11 @@ function trackAt(tr: Track, dist: number): { z: number; t: number } | null {
   return null;
 }
 
+/** Where a shot or a lofted ball of this hold is when it has gone `dist` metres along the kick: its height (m) and the time since the kick (s); null if it never gets there. */
+export function kickAt(kind: 'shoot' | 'long', steps: number, dist: number, shotMax?: number): { z: number; t: number } | null {
+  return trackAt(trackOf(kind, steps, shotMax), dist);
+}
+
 // ------------------------------------------------------------------ the throw-in's throw (Milestone 4, step 2)
 
 /** Where a throw held `steps` steps (the pass button's hold) first comes down (m along the throw), and when (s after the release): the world's own air rules from head height. */
@@ -298,24 +273,19 @@ export function throwLanding(steps: number): { d: number; t: number } {
   const key = Math.max(1, Math.round(steps));
   let l = throwLandings.get(key);
   if (!l) {
-    let h = lerp(K.throwMin, K.throwMax, powerOfSteps('pass', key));
-    let vz = K.throwUp;
-    let z = K.throwReleaseZ;
-    let d = 0;
-    let t = 0;
-    const dt = DT / B.substeps;
-    for (let i = 0; i < 20 * 60 * B.substeps; i++) {
-      vz -= B.gravity * dt;
-      const sp = Math.sqrt(h * h + vz * vz);
-      const f = airDragFactor(sp, dt);
-      h *= f;
-      vz *= f;
-      d += h * dt;
-      z += vz * dt;
-      t += dt;
-      if (z < B.radius) break;
-    }
-    l = { d, t };
+    const first = { d: 0, t: 0 };
+    flight(
+      lerp(K.throwMin, K.throwMax, powerOfSteps('pass', key)),
+      K.throwUp,
+      20,
+      (t, d, _z, _h, bounced) => {
+        first.d = d;
+        first.t = t;
+        return bounced;
+      },
+      { z0: K.throwReleaseZ },
+    );
+    l = first;
     throwLandings.set(key, l);
   }
   return l;

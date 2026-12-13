@@ -164,7 +164,8 @@ describe('a forward runs in behind the defensive line when there is space', () =
 describe('a pass that is played reaches the teammate it was meant for', () => {
   it('free lanes: at least 85 % of scripted passes (stick roughly at a teammate, typical holds) arrive at him; the pressured rate is reported', () => {
     const all: PassEvent[] = [];
-    for (let seed = 1; seed <= 60; seed++) all.push(...playPasses(seed, 60).events);
+    // 75 seeds (60 before the ball physics round of 2026-12-13): which lanes are free depends on the run of play, and 60 gave 142 to 145 where more than 150 are wanted
+    for (let seed = 1; seed <= 75; seed++) all.push(...playPasses(seed, 60).events);
     // a kick that never happened (he was tackled while winding up) is no pass; a kick an opponent snatched at once is a failed one
     const left = all.filter((e) => e.kicked);
     const free = left.filter((e) => e.clearance >= 3);

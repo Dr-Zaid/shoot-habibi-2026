@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { predictCrossing } from '../src/sim/ai/keeper';
 import { flight, rollDistance, rollLaunchSpeed, rollSpeedAfter, rollTime } from '../src/sim/ai/kickmath';
-import { dragCoefficient, dragK, groundDecel, rollStopDistance, rollStopTime } from '../src/sim/ballphysics';
+import { dragCoefficient, dragK, groundDecel, rollStopDistance, rollStopTime, setRolling } from '../src/sim/ballphysics';
 import { SIM } from '../src/sim/config';
 import { NO_INPUT, World } from '../src/sim/world';
 
@@ -49,9 +49,10 @@ describe('rolling on grass', () => {
     expect(2.5 - after).toBeLessThan(1.0);
   });
 
-  it('slows by the rolling resistance plus the air drag, so a hard pass slows faster than a soft one', () => {
+  it('slows by the rolling resistance plus three fifths of the air drag (a push on a rolling ball has to turn it as well), so a hard pass slows faster than a soft one', () => {
     expect(groundDecel(0)).toBeCloseTo(SIM.ball.rollDecel, 9);
-    expect(groundDecel(20)).toBeGreaterThan(groundDecel(5) + 3);
+    expect(groundDecel(20) - SIM.ball.rollDecel).toBeCloseTo(0.6 * dragK(20) * 400, 9);
+    expect(groundDecel(20)).toBeGreaterThan(groundDecel(5) + 2);
   });
 
   it('a slow ball rolls much further than before: 5 m/s goes about 6 m and 1.7 m at 2.5 m/s', () => {
@@ -66,6 +67,7 @@ describe('the tables agree with the world (so the computer\'s passes arrive)', (
   it.each([4, 8, 12, 15, 18, 22])('a ball rolled at %d m/s stops where and when rollStopDistance and rollStopTime say', (v0) => {
     const w = ballWorld();
     w.ball.vx = v0;
+    setRolling(w.ball);
     let t = 0;
     while (w.ball.vx > 0 && t < 30) {
       w.step([NO_INPUT, NO_INPUT]);
@@ -78,6 +80,7 @@ describe('the tables agree with the world (so the computer\'s passes arrive)', (
   it.each([10, 15, 20])('after %d m/s over 10 m the speed and the time are those of rollSpeedAfter and rollTime', (v0) => {
     const w = ballWorld();
     w.ball.vx = v0;
+    setRolling(w.ball);
     let n = 0;
     while (w.ball.x + 45 < 10 && n < 600) {
       w.step([NO_INPUT, NO_INPUT]);

@@ -313,7 +313,7 @@ export const AI = {
     /** step 5: after the ball has stayed in one small place this long (s), the carrier clears it (see `AI.scrum`). */
     scrumSeconds: 4,
     /** Value of a goal and of a missed shot, in the same units as the value of a place on the pitch (0 own goal line, about 0.9 the edge of their box). */
-    goalValue: 16, // teammates-with-purpose fix: was 8 (support play and a firmer pass assist put the shots on target at 54 %; 16 brings them back to 47.9 %, docs/plans/balance-m4.md tuning log). Milestone 4, step 2: was 5; the restarts take time out of live play (shots fell from 17.0 to 13.5 a match), so the carrier shoots a little more readily (docs/plans/balance-m4.md, tuning log)
+    goalValue: 8, // ball physics round (2026-12-13): was 16. 16 was set while the shooter's judge of a blocked lane saw far more blocks than there were, so a goal had to weigh more for anybody to shoot. Now he judges the lane by the ball's flight against real bodies (`bodyRisk` in ball.ts) and at 16 he shot from anywhere (28.7 % on target): back to the 8 of Milestone 4, step 2 (docs/plans/balance-m4.md, tuning log)
     missValue: -0.5, // merge reconciliation: was -0.1 (a bad shot costs more, so fewer are taken: 21.1 to 19.2 a match)
     /** Shots are only considered from within this range (m) of the goal line. */
     shootRange: 30,

@@ -37,7 +37,24 @@ export const SIM = {
     /** A bounce keeps 60 percent of the height, so 0.6 = e^2: a speed ratio of 0.77 (research 10.2: 0.56 to 0.76 on grass, the top edge; kept, PRD section 7 says about 60 percent). */
     bounceHeightKeep: 0.6,
     /** Horizontal speed kept on each bounce. */
-    bounceGrip: 0.92,
+    /**
+     * Spin (research 10.2). A football is a thin shell: its moment of inertia is `inertia` x mass x radius^2. In the air the spin pushes the
+     * ball sideways to its way with the lift coefficient CL(S) = liftMax x s / sqrt(liftHalf^2 + s^2), s = S - liftFrom (0 below it), S =
+     * radius x spin / speed. The three numbers put the curve through what was measured: 0 at S = 0.05, 0.32 at 0.43, about 0.35 at 0.5,
+     * levelling off. The spin itself dies away by a factor e in `spinDecayDistance` metres of flight (from golf data: about 3 % over 20 m).
+     */
+    inertia: 2 / 3,
+    liftMax: 0.385,
+    liftHalf: 0.25,
+    liftFrom: 0.05,
+    spinDecayDistance: 700,
+    /**
+     * Sliding friction between ball and grass, at a bounce and while it skids. Not found for a football on grass: our choice, inside the 0.25
+     * to 0.61 reported for tennis balls on courts. The contact slides until the ball rolls, then it grips (no sideways spring back).
+     */
+    friction: 0.5,
+    /** The patch of ball on the grass (m), which slows sidespin while it rolls. Our choice. */
+    patchRadius: 0.03,
     restSpeed: 0.6,
     postRestitution: 0.6,
     netRestitution: 0.2,
@@ -46,8 +63,6 @@ export const SIM = {
     outOfPlaySeconds: 1,
     /** Seconds the goal is shown (ball in the net) before the ball goes back to the centre spot and everyone to his start. */
     goalResetSeconds: 2,
-    /** A curled shot's sideways push (Milestone 4, step 3) dies away with this time constant (s). */
-    curlDecay: 0.9,
   },
 
   player: {
@@ -97,10 +112,9 @@ export const SIM = {
     /** A loose ball within this distance (m) of a player's feet, lower than `gainMaxHeight`, is his. */
     gainReach: 0.9,
     gainMaxHeight: 0.6,
-    /** A ball moving faster than this (m/s) relative to the player bounces off instead of being controlled. */
+    /** A ball moving faster than this (m/s) relative to the player is not controlled: it passes him, or bounces off his body if it hits him. */
     gainMaxRelSpeed: 22,
-    /** How much of the closing speed a bounce keeps, and how long that player cannot take the ball afterwards (s). */
-    deflectRestitution: 0.4,
+    /** How long a player hit by such a ball cannot take it afterwards (s). */
     deflectLockout: 0.3,
     /** Nobody can take control during this many seconds after their own kick. */
     kickLockout: 0.25,
@@ -204,9 +218,60 @@ export const SIM = {
     throwUp: 1.0,
     throwMin: 5,
     throwMax: 17,
+    /** The spin each contact gives (rad/s; 2 pi is one turn a second). See src/sim/strike.ts. */
+    spin: {
+      /**
+       * Backspin of a plain shot: `shotSlow` up to `shotSlowSpeed` m/s, falling to `shotFast` at `shotFastSpeed` and above. Measured (research
+       * 10.2): 22.6 rad/s at 22 m/s with the axis tilted 30 degrees, so about 20 of it backspin, and 12 rad/s at 26 m/s.
+       */
+      shotSlow: 20,
+      shotSlowSpeed: 22,
+      shotFast: 10,
+      shotFastSpeed: 27,
+      /** Sidespin of a full curl: 64 rad/s is the 10.2 turns a second of the measured curling kick. */
+      curl: 64,
+      /** Backspin of a lofted ball (a long pass, a clearance, a goal kick, the keeper's kick from his hands). The backspin part of the measured kick for distance (22.6 rad/s, axis 30 degrees off level). */
+      long: 20,
+      /** A ground pass leaves with this share of the topspin of a rolling ball: it skids for a moment, then rolls. Our choice. */
+      passRoll: 0.8,
+    },
+    /** The dipping shot: hit up the back of the ball, so it climbs, then topspin pulls it down. Speed by power, launch angle, topspin. Our choice (no measurement found). */
+    dip: { min: 21, max: 27, angle: (21 * Math.PI) / 180, top: 50 },
+    /** The chip: the foot stabs under the ball. Speed by power, launch angle, backspin. Our choice (no measurement found). */
+    chip: { min: 11, max: 18, angle: (48 * Math.PI) / 180, back: 45 },
   },
 
   feint: { distance: 1.0, steps: 9 },
+
+  /**
+   * A player's body as the ball meets it (src/sim/contact.ts): the legs, a torso with the arms against it, a head. Heights are shares of
+   * his own height (research 9.9: hip 0.530, shoulder 0.818, middle of the head 0.935), widths are metres at 1.80 m: across the
+   * shoulders and arms 0.52 m (0.290 of height, measured), the rest our choice.
+   */
+  body: {
+    hip: 0.53,
+    shoulder: 0.818,
+    head: 0.935,
+    legRadius: 0.075,
+    /** Between the middles of the two legs (m). Together they leave no gap a ball fits through. */
+    legApart: 0.18,
+    torsoRadius: 0.13,
+    torsoApart: 0.26,
+    headRadius: 0.11,
+    /** A player lying on the grass is this thick (m, half). */
+    lyingRadius: 0.15,
+    /**
+     * The share of the speed into the body that comes back. Not found for legs or a trunk (our choice; the legs' value is the one the old
+     * bounce off a player had). A head going to meet a slow ball gives back 0.7 (measured at 4 m/s); hit unawares by a fast one, less.
+     */
+    keepLegs: 0.4,
+    keepTorso: 0.3,
+    keepHead: 0.5,
+    /** Sliding friction of shirt, skin and boot on the ball. Our choice. */
+    friction: 0.4,
+    /** Whoever sent the ball off does not block it until it is this far from him (m). */
+    leaveDistance: 0.8,
+  },
 
   /**
    * The slide tackle (Milestone 4, step 1). A committed move: a burst along the chosen direction (his own speed plus `boost`,

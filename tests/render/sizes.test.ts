@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { SIM } from '../../src/sim/config';
 import { HEIGHT_RANGE, SKIN_TONES, buildCharacter, type CharacterLook } from '../../src/render/character';
-import { BALL_DRAW_RADIUS, BALL_SHADOW_RADIUS, buildBall, buildGoal, pitchMarkings } from '../../src/render/field';
+import { BALL_DRAW_RADIUS, BALL_SHADOW_RADIUS, buildBall, buildGoal, pitchMarkings, turnBall } from '../../src/render/field';
 
 /**
  * What is drawn must be the size it is in the Laws of the Game and in the simulation. Zaid asked whether the ball is big or the
@@ -172,5 +172,32 @@ describe('the players are 1.65 to 1.95 m tall and the ball is a real ball next t
     const share = (SIM.ball.radius * 2) / 1.8;
     expect(share).toBeGreaterThan(0.11);
     expect(share).toBeLessThan(0.13);
+  });
+});
+
+describe('the drawn ball turns by its spin', () => {
+  const r = SIM.ball.radius;
+  /** Where the point that was on top of the ball is after a short turn. */
+  const top = (spin: { wx: number; wy: number; wz: number }) => {
+    const o = new THREE.Object3D();
+    turnBall(o, spin, 0.01);
+    return new THREE.Vector3(0, r, 0).applyQuaternion(o.quaternion);
+  };
+  it('a ball rolling along the pitch (+x) turns its top that way, one rolling across it (+y, away from the camera: -z in the drawing) that way; backspin the other way', () => {
+    expect(top({ wx: 0, wy: 5 / r, wz: 0 }).x).toBeCloseTo(0.05, 2); // 5 m/s for a hundredth of a second
+    expect(top({ wx: -5 / r, wy: 0, wz: 0 }).z).toBeCloseTo(-0.05, 2);
+    expect(top({ wx: 0, wy: -5 / r, wz: 0 }).x).toBeLessThan(0);
+  });
+  it('sidespin turns it about the upright: the top stays, and seen from above it turns anticlockwise for a ball that curls left', () => {
+    const o = new THREE.Object3D();
+    turnBall(o, { wx: 0, wy: 0, wz: 20 }, 0.01);
+    const front = new THREE.Vector3(1, 0, 0).applyQuaternion(o.quaternion); // towards +x becomes a little towards +y (-z in the drawing)
+    expect(front.z).toBeLessThan(-0.1);
+    expect(top({ wx: 0, wy: 0, wz: 20 }).y).toBeCloseTo(r, 6);
+  });
+  it('no spin, no turn', () => {
+    const o = new THREE.Object3D();
+    turnBall(o, { wx: 0, wy: 0, wz: 0 }, 1);
+    expect(o.quaternion.w).toBe(1);
   });
 });

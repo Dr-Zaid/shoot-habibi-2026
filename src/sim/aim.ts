@@ -18,13 +18,14 @@
  * At release the shot leaves along the line to the mark with a vertical speed that puts the ball through the mark's height at the
  * goal line at the speed the hold gave (`loftFor`), plus an aim error from the shared model (`errorSigma`: the shooting rating, the
  * power and the range; `AIM.stillFactor` of it, because he stands still at the ball and nobody is on him). A quick twist in the
- * `AIM.twist.window` seconds before the release adds curl: a sideways acceleration (to the side of the twist) that dies away in flight
- * (`World.curlA`; this game has no spin model). The computer's flight maths do not know about it, so a keeper reads a curled shot
- * from its straight path, as a real one does from the first part of it.
+ * `AIM.twist.window` seconds before the release adds curl: sidespin, which bends the ball to the side of the twist by the ball's own
+ * physics (src/sim/ballphysics.ts). The loft is solved with the spin the ball will have; the bend is the person's own, so it carries the
+ * ball off the mark to that side. A keeper sees the curl: his look ahead is the ball's own motion.
  */
 import { SIM } from './config';
 import { aimFrom, errorSigma, flight, launchSpeeds, rotate, sampleError, type Body } from './ai/kickmath';
 import type { Rng } from './rng';
+import { shotBackspin } from './strike';
 import type { SimInput } from './world';
 
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
@@ -48,8 +49,8 @@ export const AIM = {
   stickHeight: 1.8,
   /** A twist: the turning speed (deg/s) that counts, the speed that gives full curl, and how long before the release it is looked for (s). */
   twist: { threshold: 150, full: 520, window: 0.25 },
-  /** The sideways acceleration of full curl (m/s^2) and the least curl a twist that counts gives (share of full). It dies away with `SIM.ball.curlDecay`. */
-  curlAccel: 8,
+  /** The sidespin of full curl (rad/s: 64 is about 610 turns a minute, a good free kick) and the least a twist that counts gives (share of full: 25.6 rad/s, the least measured in curved kicks). */
+  curlSpin: SIM.kick.spin.curl,
   curlLeast: 0.4,
   /** A still man at the ball with nobody near him: his aim error is this share of the shared model's. */
   stillFactor: 0.6,
@@ -78,16 +79,16 @@ export function markForTilt(x: number, y: number): { lateral: number; z: number 
   return { lateral, z };
 }
 
-/** The curl (sideways acceleration, m/s^2, positive to the left of the ball's way) a twist of this peak turning speed (deg/s, positive to the right) gives. */
+/** The curl (sidespin, rad/s, positive: it bends to the left of the ball's way) a twist of this peak turning speed (deg/s, positive to the right) gives. */
 export function curlForTwist(peak: number): number {
   const a = Math.abs(peak);
   if (a < AIM.twist.threshold) return 0;
   const k = AIM.curlLeast + (1 - AIM.curlLeast) * clamp((a - AIM.twist.threshold) / (AIM.twist.full - AIM.twist.threshold), 0, 1);
-  return -Math.sign(peak) * k * AIM.curlAccel;
+  return -Math.sign(peak) * k * AIM.curlSpin;
 }
 
-/** Where a ball launched at horizontal speed `h` and vertical speed `vz` is (its height) when it has gone `dist` metres along the ground, or NaN if it does not get there within 4 s. */
-function heightAt(h: number, vz: number, dist: number): number {
+/** Where a shot struck at horizontal speed `h` and vertical speed `vz`, with a shot's backspin and this curl, is (its height) when it has gone `dist` metres along the ground, or NaN if it does not get there within 4 s. */
+function heightAt(h: number, vz: number, dist: number, curl: number): number {
   let zAt = Number.NaN;
   flight(h, vz, 4, (_t, d, zz) => {
     if (d >= dist) {
@@ -95,20 +96,20 @@ function heightAt(h: number, vz: number, dist: number): number {
       return true;
     }
     return false;
-  });
+  }, { back: shotBackspin(h), side: curl });
   return zAt;
 }
 
 /**
  * The vertical launch speed (m/s) that carries a ball leaving at horizontal speed `h` through height `z` at horizontal distance `dist`,
- * by the world's own flight rules (drag, gravity, bounce). The lowest loft that gets nearest the height is taken (a flatter shot looks
+ * by the ball's own physics (drag, gravity, the shot's backspin and the curl given, the bounce). The lowest loft that gets nearest the height is taken (a flatter shot looks
  * better and is the same ball); a height the shot cannot reach gives the nearest it can.
  */
-export function loftFor(h: number, dist: number, z: number): number {
+export function loftFor(h: number, dist: number, z: number, curl = 0): number {
   let best = 0;
   let bestErr = Infinity;
   const consider = (vz: number) => {
-    const zz = heightAt(h, vz, dist);
+    const zz = heightAt(h, vz, dist, curl);
     if (Number.isNaN(zz)) return;
     const e = Math.abs(zz - z);
     if (e < bestErr - 1e-9) {
@@ -130,7 +131,7 @@ export interface AimedShot {
   /** The unit direction the ball leaves along (the aim error already in it). */
   dx: number;
   dy: number;
-  /** The vertical launch speed (m/s) and the curl (m/s^2). */
+  /** The vertical launch speed (m/s) and the curl (sidespin, rad/s). */
   vz: number;
   curl: number;
   /** Where he aimed (the mark, in the world) and the error that was added: sideways (rad) and in height (m). */
@@ -161,7 +162,7 @@ export function planAimedShot(body: Body, goalX: number, targetY: number, target
   const d = rotate(a.dx, a.dy, errYaw);
   const h = launchSpeeds('shoot', power, body.shotMax).h;
   const dist = Math.abs(goalX - a.ox) / Math.max(1e-6, Math.abs(d.x));
-  const vz = loftFor(h, dist, clamp(targetZ + errZ, SIM.ball.radius, AIM_Z_MAX + 1));
+  const vz = loftFor(h, dist, clamp(targetZ + errZ, SIM.ball.radius, AIM_Z_MAX + 1), curl);
   return { dx: d.x, dy: d.y, vz, curl, targetY, targetZ, errYaw, errZ };
 }
 
@@ -177,7 +178,7 @@ export interface AimSnapshot {
   z: number;
   /** The phone's tilt is moving it (false: the stick or a computer taker). */
   tilt: boolean;
-  /** The curl a release now would give (m/s^2, as `curlForTwist`), and the power the held Shoot has so far (0..1). */
+  /** The curl a release now would give (rad/s, as `curlForTwist`), and the power the held Shoot has so far (0..1). */
   curl: number;
   power: number;
 }
@@ -241,7 +242,7 @@ export class AimState {
     return best;
   }
 
-  /** The curl a release now would add (m/s^2). */
+  /** The curl a release now would add (rad/s). */
   curl(): number {
     return curlForTwist(this.peakTwist());
   }

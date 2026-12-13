@@ -469,8 +469,8 @@ export class Stage {
   }
 
   /**
-   * Turns the ball by what it did on this step. On the ground it rolls without slipping (a metre of travel is 1 / r radians); in the air and
-   * off a foot it keeps the turn it had. Returns true when it was put somewhere else. (A ball with a spin of its own: set `ballSpin` from it here.)
+   * Turns the ball by what it did on this step. A free ball turns with the spin the simulation gives it; at a player's feet it rolls without
+   * slipping (a metre of travel is 1 / r radians). Returns true when it was put somewhere else.
    */
   private turnBall(world: World): boolean {
     const b = world.ball;
@@ -481,10 +481,10 @@ export class Stage {
     const cut = !this.ballSeen || Math.hypot(dist, b.z - last.z) > 1.5;
     const spin = this.ballSpin;
     const r = BALL_DRAW_RADIUS;
-    if (cut) spin.set(0, 0, 0);
+    if (cut || world.dead) spin.set(0, 0, 0);
+    else if (b.owner < 0) spin.set(b.wx, b.wz, -b.wy).multiplyScalar(SIM.dt);
     else if (b.z - SIM.ball.radius < 0.05) spin.set(mz / r, 0, -mx / r);
-    else if (b.owner >= 0) spin.set(0, 0, 0);
-    else spin.multiplyScalar(0.997).clampLength(0, 0.9);
+    else spin.set(0, 0, 0);
     const angle = spin.length();
     if (angle > 1e-6) this.ball.quaternion.premultiply(this.ballTurn.setFromAxisAngle(this.tmp.copy(spin).divideScalar(angle), angle)).normalize();
     last.x = b.x;

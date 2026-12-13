@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { rollLaunchSpeed } from '../src/sim/ballphysics';
+import { rollLaunchSpeed, setRolling } from '../src/sim/ballphysics';
 import { AWAY_TEST, HOME_TEST } from '../src/data/teams';
 import { keeperSpot, reactionSeconds } from '../src/sim/ai/keeper';
 import { launchSpeeds, stepsForPower } from '../src/sim/ai/kickmath';
@@ -391,6 +391,7 @@ describe('keeper: coming out for a ball he can reach first', () => {
     const aim = Math.atan2(-y0 * 0.3, GOAL_X - bx);
     w.ball.vx = Math.cos(aim) * speed;
     w.ball.vy = Math.sin(aim) * speed;
+    setRolling(w.ball); // a ball that already rolls, as `rollLaunchSpeed` means it
     w.ball.lastTouch = SHOOTER;
     let claimed = -1;
     let minX = spot.x;

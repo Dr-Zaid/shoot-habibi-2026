@@ -19,7 +19,7 @@
  */
 import { STARTERS } from '../../data/team';
 import { SIM } from '../config';
-import { rollLaunchSpeed, rollStopTime } from '../ballphysics';
+import { passLaunchSpeed, passSpeedAfter, passStopTime, passTime } from '../ballphysics';
 import type { Rng } from '../rng';
 import { wrapPi, type KickKind, type Player } from '../world';
 import {
@@ -30,9 +30,7 @@ import {
   longLanding,
   planLong,
   planThrow,
-  rollSpeedAfter,
   throwLanding,
-  rollTime,
   rotate,
   sampleError,
   weakShare,
@@ -295,12 +293,12 @@ function planAssisted(m: AiMatch, body: Body, kind: KickKind, r: number, power: 
   for (let i = 0; i < 5; i++) {
     const d = Math.hypot(ax - a.ox, ay - a.oy);
     let v0 = launchSpeeds(kind, p).h;
-    const arrive = rollSpeedAfter(v0, d);
-    if (arrive < ASSIST.minArrive) p = powerForSpeed(kind, rollLaunchSpeed(ASSIST.minArrive, d));
-    else if (arrive > ASSIST.maxArrive) p = powerForSpeed(kind, rollLaunchSpeed(ASSIST.maxArrive, d));
+    const arrive = passSpeedAfter(v0, d);
+    if (arrive < ASSIST.minArrive) p = powerForSpeed(kind, passLaunchSpeed(ASSIST.minArrive, d));
+    else if (arrive > ASSIST.maxArrive) p = powerForSpeed(kind, passLaunchSpeed(ASSIST.maxArrive, d));
     v0 = launchSpeeds(kind, p).h;
-    const tt = rollTime(v0, d);
-    t = Number.isFinite(tt) ? tt : rollStopTime(v0);
+    const tt = passTime(v0, d);
+    t = Number.isFinite(tt) ? tt : passStopTime(v0);
     const l = lead(t);
     ax = l.x;
     ay = l.y;

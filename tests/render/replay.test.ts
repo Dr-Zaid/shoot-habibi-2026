@@ -16,10 +16,19 @@ import { World } from '../../src/sim/world';
 
 // ------------------------------------------------------------------ a real goal, recorded as the page records it (no browser, no bodies)
 
-interface Taped { rec: Recorder; skeletons: Skeleton[]; facts: GoalFacts; match: Match }
+interface Taped { rec: Recorder; skeletons: Skeleton[]; facts: GoalFacts; match: Match; seed: number }
+
+/** The first match from `seed` on that has a goal by `pick` (which match that is changes whenever the simulation does). */
+function tape(seed: number, pick: (m: Match) => boolean): Taped {
+  for (let s = seed; s < seed + 12; s++) {
+    const t = tapeMatch(s, pick);
+    if (t) return t;
+  }
+  throw new Error('no such goal in twelve matches');
+}
 
 /** Plays a match until a goal by `pick`, recording it the way `Stage.record` does, and on to the kick-off after it. */
-function tape(seed: number, pick: (m: Match) => boolean): Taped {
+function tapeMatch(seed: number, pick: (m: Match) => boolean): Taped | null {
   const skeletons = matchLooks(HOME_TEST, AWAY_TEST).map((l) => makeSkeleton(l.height, l.build));
   const make = () => new Match(HOME_TEST, AWAY_TEST, { seed, halfMinutes: 3, difficulty: 'normal', addedTime: true, computerSubs: true, humans: [{ team: 0 }], kickoffTeam: 0 });
   const scout = make();
@@ -28,7 +37,7 @@ function tape(seed: number, pick: (m: Match) => boolean): Taped {
     scout.step([], [null]);
     if (scout.lastEvents.goal >= 0 && pick(scout)) goal = scout.steps;
   }
-  if (goal < 0) throw new Error('no such goal in this match');
+  if (goal < 0) return null;
   const m = make();
   while (m.steps < goal - 300) m.step([], [null]);
   const feed = new SolverFeed(skeletons);
@@ -57,7 +66,7 @@ function tape(seed: number, pick: (m: Match) => boolean): Taped {
   if (!facts) throw new Error('the goal did not come again');
   rec.trim(rec.newest - 1);
   facts.last = rec.newest;
-  return { rec, skeletons, facts, match: m };
+  return { rec, skeletons, facts, match: m, seed };
 }
 
 const goals: Taped[] = [];
@@ -506,8 +515,8 @@ describe('the caption', () => {
 describe('the match does not know', () => {
   it('a goal that was watched, replayed and skipped ends in the same match as one that ran straight through', () => {
     // the page holds the match by not stepping it: the same steps with the same inputs, so there is nothing to compare but the steps themselves
-    const { match } = goals[0]!;
-    const again = new Match(HOME_TEST, AWAY_TEST, { seed: 1, halfMinutes: 3, difficulty: 'normal', addedTime: true, computerSubs: true, humans: [{ team: 0 }], kickoffTeam: 0 });
+    const { match, seed } = goals[0]!;
+    const again = new Match(HOME_TEST, AWAY_TEST, { seed, halfMinutes: 3, difficulty: 'normal', addedTime: true, computerSubs: true, humans: [{ team: 0 }], kickoffTeam: 0 });
     while (again.steps < match.steps) again.step([], [null]);
     expect(again.world.snapshot()).toEqual(match.world.snapshot());
   });

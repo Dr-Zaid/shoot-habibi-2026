@@ -1,68 +1,68 @@
 # Balance over computer-against-computer matches (Milestone 4)
 
-Run on 2026-12-12 with `npm run balance`: 200 full matches (seeds 1 to 200), Normal difficulty, 5-minute halves, the full game (brains, ball play, real keepers, added time and the computer's substitutions), in Node, 78 s on this machine.
+Run on 2026-12-13 with `npm run balance`: 200 full matches (seeds 1 to 200), Normal difficulty, 5-minute halves, the full game (brains, ball play, real keepers, added time and the computer's substitutions), in Node, 92 s on this machine.
 
 "Mean" is the pooled figure for every match (for the percentages, all goals over all shots and so on); 10th and 90th are the percentiles of the 200 per-match values. Both teams are added together in each match. Passes leave out clearances (a clearance is a lofted kick the carrier chose as a clearance); "arrived" means a teammate owned the ball next. Shape: one sample a second with a carrier, the ten outfield players of each team, inside the researched range plus or minus 5 m (research 10.6).
 
 | Measure | Mean | 10th | 90th | Target | Met |
 | --- | ---: | ---: | ---: | --- | --- |
-| goals per match (both teams) | 2.76 | 1.00 | 5.00 | 2 to 4 | yes |
-| shots per match | 18.3 | 14.0 | 23.0 | 14 to 22 | yes |
-| shots on target % | 41.3 | 26.5 | 57.2 | 35 to 50 | yes |
-| shots that score % (conversion) | 15.1 | 5.0 | 26.3 | 12 to 22 | yes |
-| passes per match (clearances left out) | 257.5 | 237.0 | 280.0 |  |  |
-| passes completed % | 84.3 | 80.8 | 87.9 | 70 to 90 | yes |
-| passes per real minute of live play | 26.6 | 24.7 | 28.7 | at least 15 | yes |
-| lofted passes to a teammate per match | 1.9 | 0.0 | 3.0 | at least 1 | yes |
-| lofted passes arriving % | 83.0 | 0.0 | 100.0 |  |  |
-| clearances per match | 12.4 | 8.0 | 17.0 |  |  |
-| average possession spell (s) | 7.3 | 6.4 | 8.4 |  |  |
-| fouls per match | 2.5 | 0.0 | 5.0 | 2 to 6 | yes |
-| yellow cards per match (first cautions; research 11.10: 0.71) | 0.33 | 0.00 | 1.00 |  |  |
+| goals per match (both teams) | 2.98 | 1.00 | 5.00 | 2 to 4 | yes |
+| shots per match | 21.0 | 16.0 | 26.0 | 14 to 22 | yes |
+| shots on target % | 39.3 | 25.0 | 52.4 | 35 to 50 | yes |
+| shots that score % (conversion) | 14.2 | 5.2 | 23.5 | 12 to 22 | yes |
+| passes per match (clearances left out) | 251.9 | 230.0 | 273.0 |  |  |
+| passes completed % | 83.2 | 79.4 | 86.7 | 70 to 90 | yes |
+| passes per real minute of live play | 25.6 | 23.7 | 27.8 | at least 15 | yes |
+| lofted passes to a teammate per match | 0.7 | 0.0 | 2.0 | at least 1 | NO |
+| lofted passes arriving % | 85.6 | 0.0 | 100.0 |  |  |
+| clearances per match | 16.3 | 12.0 | 22.0 |  |  |
+| average possession spell (s) | 6.8 | 6.1 | 7.7 |  |  |
+| fouls per match | 2.1 | 0.0 | 4.0 | 2 to 6 | yes |
+| yellow cards per match (first cautions; research 11.10: 0.71) | 0.18 | 0.00 | 1.00 |  |  |
 | second yellows per match (shown as a red) | 0.01 | 0.00 | 0.00 |  |  |
-| straight red cards per match (research 11.10: 0.03) | 0.02 | 0.00 | 0.00 |  |  |
+| straight red cards per match (research 11.10: 0.03) | 0.03 | 0.00 | 0.00 |  |  |
 | offsides per match (research 11.10: about 4 in 90 real minutes, 0 to 3 expected here) | 0.2 | 0.0 | 1.0 |  |  |
-| yellows (first and second) as % of fouls (research 11.9: 17; bar 10 to 25) | 13.6 | 0.0 | 50.0 | 10 to 25 | yes |
-| straight reds as % of fouls (research 11.9: 0.8; bar at most 2) | 0.8 | 0.0 | 0.0 | 0 to 2 | yes |
+| yellows (first and second) as % of fouls (research 11.9: 17; bar 10 to 25) | 8.7 | 0.0 | 33.3 | 10 to 25 | NO |
+| straight reds as % of fouls (research 11.9: 0.8; bar at most 2) | 1.2 | 0.0 | 0.0 | 0 to 2 | yes |
 | sendings-off per match (a straight red or a second yellow) | 0.03 | 0.00 | 0.00 |  |  |
-| substitutions per match (both teams) | 5.6 | 4.0 | 7.0 |  |  |
+| substitutions per match (both teams) | 5.2 | 4.0 | 7.0 |  |  |
 | added time, first half (match minutes as shown; research 11.7: 3.2 to 4.1) | 3.1 | 1.0 | 5.0 | 3.2 to 4.1 | NO |
-| added time, second half (match minutes as shown; research 11.7: 6.5 to 7.5) | 6.5 | 4.0 | 9.0 | 6.5 to 7.5 | yes |
-| added time lost, first half (match minutes, before rounding) | 3.2 | 1.4 | 5.5 |  |  |
-| added time lost, second half (match minutes, before rounding) | 6.6 | 4.3 | 9.0 |  |  |
-| fouls where advantage was played, per match | 0.45 | 0.00 | 1.00 |  |  |
-|   of them kept | 0.32 | 0.00 | 1.00 |  |  |
-|   of them called back | 0.13 | 0.00 | 1.00 |  |  |
-| slide tackles per match | 40.0 | 10.0 | 73.0 |  |  |
-| fair challenges per match (ball-first slides, standing tackles) | 2.2 | 1.0 | 4.0 |  |  |
-| throw-ins per match (research 11.10: 5 to 8) | 6.5 | 3.0 | 10.0 |  |  |
-| goal kicks per match (research 11.10: 3 to 6) | 6.6 | 4.0 | 10.0 |  |  |
-| corners per match (research 11.10: 2 to 5) | 1.6 | 0.0 | 3.0 |  |  |
+| added time, second half (match minutes as shown; research 11.7: 6.5 to 7.5) | 6.0 | 4.0 | 8.1 | 6.5 to 7.5 | NO |
+| added time lost, first half (match minutes, before rounding) | 3.2 | 1.1 | 5.3 |  |  |
+| added time lost, second half (match minutes, before rounding) | 6.0 | 3.8 | 8.4 |  |  |
+| fouls where advantage was played, per match | 0.36 | 0.00 | 1.00 |  |  |
+|   of them kept | 0.28 | 0.00 | 1.00 |  |  |
+|   of them called back | 0.08 | 0.00 | 0.00 |  |  |
+| slide tackles per match | 36.2 | 12.0 | 64.2 |  |  |
+| fair challenges per match (ball-first slides, standing tackles) | 2.1 | 0.0 | 4.0 |  |  |
+| throw-ins per match (research 11.10: 5 to 8) | 3.2 | 1.0 | 5.0 |  |  |
+| goal kicks per match (research 11.10: 3 to 6) | 8.2 | 5.0 | 11.0 |  |  |
+| corners per match (research 11.10: 2 to 5) | 0.5 | 0.0 | 2.0 |  |  |
 |   of them from a keeper holding the ball over 8 s | 0.00 | 0.00 | 0.00 |  |  |
 | dropped balls per match | 0.00 | 0.00 | 0.00 |  |  |
-| free kicks per match (from fouls, and indirect from offsides; research 11.10 scaled: about 4) | 2.2 | 0.0 | 4.0 |  |  |
+| free kicks per match (from fouls, and indirect from offsides; research 11.10 scaled: about 4) | 1.9 | 0.0 | 4.0 |  |  |
 |   of them with a wall (direct, within 30 m of goal) | 0.2 | 0.0 | 1.0 |  |  |
-|   of them taken quickly (out of range, nobody within 9.15 m) | 0.0 | 0.0 | 0.0 |  |  |
-| penalties per match (research 11.10: 0.3 real, in 90 minutes) | 0.20 | 0.00 | 1.00 |  |  |
+|   of them taken quickly (out of range, nobody within 9.15 m) | 0.1 | 0.0 | 0.0 |  |  |
+| penalties per match (research 11.10: 0.3 real, in 90 minutes) | 0.13 | 0.00 | 1.00 |  |  |
 | penalties scored % (research 11.10: about 80) | 92.3 | 0.0 | 100.0 |  |  |
 | restarts that went to the opponents (the countdown ran out) | 0.00 | 0.00 | 0.00 |  |  |
-| restarts abandoned (the taker never got the ball: play went on from the spot) | 0.03 | 0.00 | 0.00 |  |  |
+| restarts abandoned (the taker never got the ball: play went on from the spot) | 0.00 | 0.00 | 0.00 |  |  |
 | goals taken back (a goal directly from a throw-in, or into the taker's own goal) | 0.00 | 0.00 | 0.00 |  |  |
-| restarts where somebody was still too near when the taker was let go | 1.05 | 0.00 | 2.00 |  |  |
-| seconds from the ball going out to a restart being taken (mean per restart) | 3.22 | 2.84 | 3.60 |  |  |
-| dead-ball time per match (s) | 83.0 | 64.6 | 101.3 |  |  |
-| longest stuck state (s, per match; Met = the worst match) | 3.7 | 2.8 | 4.9 | 0 to 10 | yes |
+| restarts where somebody was still too near when the taker was let go | 0.96 | 0.00 | 2.00 |  |  |
+| seconds from the ball going out to a restart being taken (mean per restart) | 3.30 | 2.91 | 3.74 |  |  |
+| dead-ball time per match (s) | 71.5 | 52.6 | 89.9 |  |  |
+| longest stuck state (s, per match; Met = the worst match) | 4.0 | 3.0 | 5.2 | 0 to 10 | yes |
 | longest loose ball at rest (s, per match) | 0.1 | 0.0 | 0.3 |  |  |
-| shape in possession: length ok % | 94.1 | 91.4 | 96.5 | 90 to 100 | yes |
-| shape in possession: width ok % | 97.9 | 96.6 | 99.2 | 90 to 100 | yes |
-| shape in possession: both ok % | 92.2 | 89.7 | 94.9 | 90 to 100 | yes |
-| shape out of possession: length ok % | 95.0 | 92.3 | 97.1 | 90 to 100 | yes |
-| shape out of possession: width ok % | 94.1 | 91.4 | 96.2 | 90 to 100 | yes |
-| shape out of possession: both ok % | 91.1 | 87.9 | 93.8 | 90 to 100 | yes |
+| shape in possession: length ok % | 94.6 | 92.3 | 96.8 | 90 to 100 | yes |
+| shape in possession: width ok % | 97.9 | 96.7 | 99.2 | 90 to 100 | yes |
+| shape in possession: both ok % | 92.7 | 89.9 | 95.1 | 90 to 100 | yes |
+| shape out of possession: length ok % | 96.0 | 93.6 | 98.2 | 90 to 100 | yes |
+| shape out of possession: width ok % | 94.7 | 92.6 | 96.8 | 90 to 100 | yes |
+| shape out of possession: both ok % | 92.0 | 89.0 | 94.5 | 90 to 100 | yes |
 
-Crashes: 0. Matches that did not reach full time: 0. Longest stuck state in any match: 6.6 s, seed 111 (bar 10 s). Fouls: called by the referee since Milestone 4, step 1; restarts for a ball out of play (throw-ins, goal kicks, corners, the countdowns and the keeper's 8 seconds) since step 2; free kicks and penalties since step 3 (a foul in the offender's own penalty area is a penalty, any other a direct free kick, with a wall within 30 m of goal); offside since step 4 (an indirect free kick where the man became involved); cards with sending off, added time and substitutions since steps 5 and 6.
-Goal count per match, all 200: 0: 13, 1: 37, 2: 39, 3: 54, 4: 30, 5: 14, 6: 8, 7+: 5.
-Choices by the carriers over the 200 matches (decisions, both teams): {"pass":51370,"long":380,"shoot":3784,"clear":2544,"dribble":518164}.
+Crashes: 0. Matches that did not reach full time: 0. Longest stuck state in any match: 8.4 s, seed 153 (bar 10 s). Fouls: called by the referee since Milestone 4, step 1; restarts for a ball out of play (throw-ins, goal kicks, corners, the countdowns and the keeper's 8 seconds) since step 2; free kicks and penalties since step 3 (a foul in the offender's own penalty area is a penalty, any other a direct free kick, with a wall within 30 m of goal); offside since step 4 (an indirect free kick where the man became involved); cards with sending off, added time and substitutions since steps 5 and 6.
+Goal count per match, all 200: 0: 10, 1: 30, 2: 43, 3: 40, 4: 44, 5: 20, 6: 9, 7+: 4.
+Choices by the carriers over the 200 matches (decisions, both teams): {"pass":50535,"long":134,"shoot":4285,"clear":3291,"dribble":523014}.
 
 ## Tuning log
 
@@ -184,3 +184,26 @@ Free kicks and penalties (step 3), offside (step 4) and cards, added time and su
 - **Fouls 2.5 a match**, near the bottom of the PRD's 2 to 6 (research scaled: 4.1). Step 5 measured 3.3 on its own branch; the free-kick branch's opponents, who now stand 9.15 m off at a free kick instead of 1.5 m, give fewer second challenges after a foul (the same fall the step-3 note above records). Inside the bar, so left alone; if Zaid wants a busier referee, `AI.slide.rash` is the value (step 5: the card proportions did not move with it).
 - **Added time in the first half 3.1 minutes**, just under research's 3.2 to 4.1 (a reference, not a PRD or card bar), because fewer fouls stop play. Left alone.
 - **`rashAngle` and determinism**: the step-5 note says 130 failed `tests/rules-restarts.test.ts` "is deterministic". Reproduced on the cards branch (`5432a46`) at 130: the comparison of the two runs passed; the line that failed was the test's count of set-ups in its one match (seed 7, 3-minute halves: 2 against more than 3). So 130 never broke determinism: it changed that seed's match. On this branch 130 passes the whole test. The simulation's module-level caches (`bodyOf` by ratings object, the kick tracks, the throw landings, the back lines) are pure memos of their keys and cannot carry state from one match to the next. `tests/sim-determinism.test.ts` now plays whole matches with every rule on at rash angles 100, 130 and 180 and seeds 7, 21 and 64, each twice, the second time after all the others, and asserts identical snapshots, events and logs.
+
+### The ball feels real (2026-12-13: spin, landing, the ball against bodies)
+
+Every step measured on all 200 seeds before the next one was made. "Before" is the table of the merge round.
+
+| Step | Goals | Shots | On target % | Conversion % | Passes % | Lofted | Corners | Throw-ins |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Before | 2.76 | 18.3 | 41.3 | 15.1 | 84.3 | 1.9 | 1.6 | 6.5 |
+| 1. The world moves the ball with one function (`stepMotion`), same physics | 2.76 | 18.3 | 41.3 | 15.1 | 84.3 | 1.9 | 1.6 | 6.5 |
+| 2. Everybody who predicts the ball reads that function | 2.91 | 18.2 | 42.1 | 16.0 | 83.9 | 1.9 | 1.7 | 6.5 |
+| 3. Spin, skid and grip, kicks that spin | 3.65 | 20.2 | 41.9 | 18.1 | 82.9 | 0.9 | 1.8 | 3.2 |
+| 4. The ball bounces off bodies; the old bounce 0.9 m away from a man is gone | 3.94 | 20.3 | 47.0 | 19.4 | 83.4 | 0.8 | 0.5 | 2.9 |
+| 5. Kickers judge the lane by the ball's flight against real bodies (`bodyRisk`) | 2.50 | 22.4 | 28.7 | 11.2 | 83.9 | 0.7 | 0.5 | 4.2 |
+| 6. `AI.ball.goalValue` 16 back to 8; a keeper reacts again to a shot that came off somebody; a free kick over the wall clears 2.15 m (was 2.0); a restart's taker walks all the way to the ball (the table above) | 2.98 | 21.0 | 39.3 | 14.2 | 83.2 | 0.7 | 0.5 | 3.2 |
+
+- The one tuned number is `goalValue`. 16 had been set against a shooter who saw far more blocked lanes than there were (he judged a shot by whether a defender could reach its line, as for a pass). With the lane judged truthfully, 16 made him shoot from anywhere. Measured: 16 gave 28.7 % on target, 12 gave 34.3, 10 gave 36.8, 8 gave 40.0.
+- **Lofted passes to a teammate are 0.7 (target at least 1, not a PRD number).** A ball with backspin hangs 0.15 to 0.4 s longer (28 m: 2.08 s instead of 1.92; 45 m: 2.77 instead of 2.38) and cannot land nearer than 22 m (it was 19), so the carrier rates it lower. He also rates it too low: he gives his lofted balls a 27 % chance and about 80 % arrive. Letting him count the time the receiver has under the ball was tried and taken out again: he then played 56 lofted balls a match, because nobody contests a ball in the air yet. To be put right with the headers.
+- **Corners 0.5 (research 11.10: 2 to 5, not a bar).** Most of the old ones came from shots that bounced off the air beside a defender. Real blocks mostly come back into play.
+- Throw-ins fall with the landing: the grass takes two fifths of a lofted ball's speed along the ground (it took 8 %), so fewer run out.
+- **Abandoned restarts are gone (0.03 to 0.00 a match).** An old fault that one of the new trajectories showed (seed 11 of `tests/rules-restarts.test.ts`): a taker who stood 0.94 m from the ball when the kick was given counted as being in his place, could not reach the ball, and stood there until the restart was given up after 12 s. He now walks on until he has it.
+- **Bars that changed.** Lofted passes: above, a real effect. Yellows as a share of fouls: 8.7 % here (bar 10 to 25), which makes `npm run balance` exit 1; that is about 37 cards in 200 matches, where 4 more or fewer move it by a point. Over 800 matches (seeds 1 to 800) it is 10.6 % for this code and 12.8 % for the code before the round, so it is met, near its floor; no card rule was touched. Added time in the second half (6.0 against research's 6.5 to 7.5; before 6.5) and in the first (3.1 against 3.2 to 4.1; before 3.1): the ball goes out less, so less time is lost. Nothing was tuned for any of these.
+- Over 800 matches: goals 3.08 (before 2.79), shots 21.2 (18.2), on target 39.6 % (41.4), conversion 14.6 % (15.3), fouls 2.3 (2.5), corners 0.4 (1.7), lofted 0.7 (1.9).
+- Tried and left out: an automatic leg stuck out up to 0.8 m at a ball too fast to control. The bars hold without it (goals 3.27 with, 3.08 without), so it was not worth three invented numbers; blocking a shot on purpose belongs with the next step.

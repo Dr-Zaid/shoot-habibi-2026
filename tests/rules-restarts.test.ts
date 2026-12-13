@@ -232,7 +232,8 @@ describe('who touched the ball last', () => {
   /** A shot along y = 8 towards the right-hand goal line, wide of the goal; `defender` (or nobody) stands in the way and grazes it. */
   function shotWide(defender: boolean): Match {
     const m = newMatch({ brains: false, ballPlay: false, restarts: 'laws' });
-    if (defender) m.world.placePlayer(14, 51.6, 8.8, 0);
+    // 0.25 m beside its line, so it clips his leg (it was 0.8 m, where a ball used to bounce off the air; since 2026-12-13 it has to hit him)
+    if (defender) m.world.placePlayer(14, 51.6, 8.25, 0);
     m.world.placeBall(46, 8);
     m.world.ball.vx = 30;
     m.world.ball.lastTouch = 9; // the shooter, team 0

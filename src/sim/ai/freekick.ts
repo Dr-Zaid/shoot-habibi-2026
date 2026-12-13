@@ -16,6 +16,7 @@ import { AIM_HALF_WIDTH, aimSigma, loftFor } from '../aim';
 import { SIM } from '../config';
 import type { Rng } from '../rng';
 import { FK, nearGoal, type Pt } from '../rules/freekick';
+import { shotBackspin } from '../strike';
 import type { Player, World } from '../world';
 import { aimFrom, flight, launchSpeeds, stepsForPower, type Body } from './kickmath';
 import type { AiMatch } from './team';
@@ -38,7 +39,7 @@ export const FREEKICK = {
   /** With a wall: the chance he goes over it (when he can clear it) rather than at the open side. */
   overChance: 0.4,
   /** The height (m) a shot over the wall must clear at the wall's distance, and the heights he aims at on the goal line (m) for it. */
-  wallHeight: 2.0,
+  wallHeight: 2.15, // the tallest man (1.95 m) plus the ball's radius and a hand's width: since the ball meets bodies (2026-12-13) 2.0 m is into his hair
   overZ: [2.05, 2.35] as readonly [number, number],
   /** The slow powers (share of the full hold) a shot over the wall tries, from a random one round the list. */
   overPowers: [0.4, 0.45, 0.5, 0.55, 0.6, 0.35, 0.65] as readonly number[],
@@ -111,7 +112,7 @@ function lineIsClear(from: Pt, to: Pt, wall: readonly Pt[]): boolean {
   return true;
 }
 
-/** The height (m) a ball launched at (h, vz) has when it has gone `dist` m along the ground, by the world's rules (0 if it never gets there). */
+/** The height (m) a shot struck at (h, vz) has when it has gone `dist` m along the ground, by the world's rules (0 if it never gets there). */
 function heightAfter(h: number, vz: number, dist: number): number {
   let zAt = 0;
   flight(h, vz, 3, (_t, d, z) => {
@@ -120,7 +121,7 @@ function heightAfter(h: number, vz: number, dist: number): number {
       return true;
     }
     return false;
-  });
+  }, { back: shotBackspin(h) });
   return zAt;
 }
 

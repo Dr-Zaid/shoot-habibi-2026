@@ -36,7 +36,7 @@ import { STARTERS } from '../data/team';
 import { aimOf, ASSIST, assistKick, passLifeSteps, pickReceiver, powerOfHold } from './ai/assist';
 import { tackleChanceGood } from './ai/ball';
 import { AI } from './ai/tuning';
-import { rollDistance } from './ai/kickmath';
+import { pathOf } from './ballphysics';
 import { SIM } from './config';
 import type { Match } from './match';
 import { ModeTracker, type ButtonMode, type Holder } from './mode';
@@ -451,9 +451,11 @@ export class HumanControl {
     } else {
       const sp = Math.hypot(ball.vx, ball.vy);
       if (sp > 1e-6) {
-        const d = rollDistance(sp, CONTROL.lookAhead);
-        tx += (ball.vx / sp) * d;
-        ty += (ball.vy / sp) * d;
+        const path = pathOf(ball);
+        const i = Math.round(CONTROL.lookAhead / SIM.dt);
+        path.upTo(i);
+        tx = path.x[i] as number;
+        ty = path.y[i] as number;
       }
       const last = ball.lastTouch;
       contest = last < 0 || (w.players[last] as Player).team !== team || sp < CONTROL.restSpeed;

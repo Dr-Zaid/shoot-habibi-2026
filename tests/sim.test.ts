@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { SIM } from '../src/sim/config';
 import { inputFromPad } from '../src/sim/input';
 import { stickSpeed, stickValue } from '../src/sim/stick';
+import { setRolling } from '../src/sim/ballphysics';
 import { NO_INPUT, World, contactSteps } from '../src/sim/world';
 import type { KickKind, SimInput } from '../src/sim/world';
 
@@ -413,6 +414,7 @@ describe('holding the ball (Fix 1)', () => {
     fast.ball.x = 8;
     fast.ball.y = 0;
     fast.ball.vx = -25;
+    setRolling(fast.ball);
     for (let i = 0; i < 40; i++) {
       fast.step([NO_INPUT, NO_INPUT]);
       expect(fast.ball.owner).toBe(-1);

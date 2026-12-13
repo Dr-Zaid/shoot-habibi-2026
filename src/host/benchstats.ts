@@ -3,8 +3,11 @@
  * Nothing here collects or sends anything; the text it makes is only shown on the page and copied when the person presses Copy.
  */
 
-/** The fixed match of the speed test: this seed, and the steps played before the measured part (25 seconds of play, no drawing). */
-export const BENCH_SEED = 7;
+/**
+ * The fixed match of the speed test: this seed, and the steps played before the measured part (25 seconds of play, no drawing). It must be in
+ * open play for the whole measured part, so a change of the simulation can need a new seed: tests/bench-match.test.ts says when.
+ */
+export const BENCH_SEED = 3;
 export const PREROLL_STEPS = 1500;
 
 /** The time one frame has at 60 frames a second, in milliseconds. */

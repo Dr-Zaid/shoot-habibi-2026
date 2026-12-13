@@ -7,6 +7,7 @@
  * `ball.ts` (step 3); the goalkeeper's saves are step 4.
  */
 import { STARTERS } from '../../data/team';
+import { pathOf } from '../ballphysics';
 import { SIM } from '../config';
 import type { Rng } from '../rng';
 import { wrapPi, type Player, type SimInput } from '../world';
@@ -72,8 +73,11 @@ export function decide(t: TeamBrain, slot: number, m: AiMatch, rng: Rng): void {
       } else {
         // run to where it will be a moment from now
         const ahead = Math.min(0.5, Math.hypot(ball.x - w.players[index]!.x, ball.y - w.players[index]!.y) / SIM.player.sprintSpeed);
-        pb.tx = clamp(ball.x + ball.vx * ahead, -SIM.pitch.length / 2 - 1, SIM.pitch.length / 2 + 1);
-        pb.ty = clamp(ball.y + ball.vy * ahead, -SIM.pitch.width / 2 - 1, SIM.pitch.width / 2 + 1);
+        const path = pathOf(ball);
+        const i = Math.round(ahead / SIM.dt);
+        path.upTo(i);
+        pb.tx = clamp(path.x[i] as number, -SIM.pitch.length / 2 - 1, SIM.pitch.length / 2 + 1);
+        pb.ty = clamp(path.y[i] as number, -SIM.pitch.width / 2 - 1, SIM.pitch.width / 2 + 1);
       }
       return;
     }

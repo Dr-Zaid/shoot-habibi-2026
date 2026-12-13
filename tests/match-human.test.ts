@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { AWAY_TEST, HOME_TEST } from '../src/data/teams';
 import { KeyboardController } from '../src/input/keyboard';
 import { ASSIST, assistKick, pickReceiver } from '../src/sim/ai/assist';
-import { HOLD_STEPS, launchSpeeds, longLanding, rollSpeedAfter } from '../src/sim/ai/kickmath';
+import { HOLD_STEPS, launchSpeeds, longLanding, passSpeedAfter } from '../src/sim/ai/kickmath';
 import { SIM } from '../src/sim/config';
 import { CONTROL } from '../src/sim/human';
 import { inputFromPad } from '../src/sim/input';
@@ -170,7 +170,7 @@ describe('the pass assist: who gets it, with what power, and the error', () => {
     const arrive = (m: Match, a: ReturnType<typeof assistKick>, kind: 'pass' | 'through') => {
       const o = pos(m, 9);
       const d = Math.hypot(a.ax - o.x, a.ay - o.y);
-      return rollSpeedAfter(launchSpeeds(kind, a.power).h, d);
+      return passSpeedAfter(launchSpeeds(kind, a.power).h, d);
     };
     // inside the band: exactly the power he gave
     let m = placed();
