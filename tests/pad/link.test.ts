@@ -150,17 +150,18 @@ describe('joining', () => {
   });
 
   it('a service that never answers: says it is slow, then gives up, and a late answer is closed', async () => {
-    let late!: (l: Link) => void;
-    const j = new Joiner({ connect: () => new Promise((r) => (late = r)) }, { t: 'hello', token: 'me' }, () => Date.now());
+    // the first attempt's answer, kept: since Round 7 a failed first attempt is tried again by itself a few seconds later, and that is another attempt
+    const answers: ((l: Link) => void)[] = [];
+    const j = new Joiner({ connect: () => new Promise((r) => answers.push(r)) }, { t: 'hello', token: 'me' }, () => Date.now());
     const log: JoinState[] = [];
     j.onState = (s) => log.push(s);
     j.join('ABCD');
     await pass(JOIN.slowMs + 1);
     expect(log.at(-1)).toEqual({ s: 'looking', slow: true });
-    await pass(JOIN.patienceMs);
+    await pass(JOIN.patienceMs - JOIN.slowMs);
     expect(log.at(-1)).toEqual({ s: 'failed', why: 'silent' });
     const l = new Link();
-    late(l);
+    answers[0]!(l);
     await pass(1);
     expect(l.open).toBe(false);
     expect(j.link).toBeNull();

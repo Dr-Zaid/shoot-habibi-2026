@@ -392,11 +392,25 @@ class PeerPadLink implements PadLink {
   }
 }
 
+/**
+ * What the phone is told when the pairing service found the computer's room but the two could not make a path for the packets (the ICE
+ * checks failed or never finished). The usual cause is a phone and a computer on different networks. The list of servers is PeerJS's default
+ * (docs/research.md, "Different networks": its two free relays no longer exist), so there is no relay to fall back to. `troubleOf`
+ * (src/pad/joiner.ts) reads it by its words.
+ */
+export const NO_PATH_MESSAGE = 'No path to the computer. Is the game page still open on it? If the phone is on mobile data or a different network, put it on the same Wi-Fi as the computer.';
+/** The pairing service never answered the phone at all. */
+export const NO_BROKER_MESSAGE = 'The pairing broker did not answer in 20 seconds. Check the phone\'s internet connection.';
+/** The pad waits this long for a link before it gives an attempt up. */
+export const PAD_PATIENCE_MS = 20000;
+
 export class PeerPadTransport implements PadTransport {
   connect(room: string, hello: PadMessage): Promise<PadLink> {
     return new Promise((resolve, reject) => {
       const peer = new Peer({ debug: 1 });
       let settled = false;
+      /** The link to the room, once the pairing service has passed the phone's offer on. */
+      let made: DataConnection | null = null;
       const fail = (msg: string) => {
         if (settled) return;
         settled = true;
@@ -408,13 +422,19 @@ export class PeerPadTransport implements PadTransport {
         }
         reject(new Error(msg));
       };
-      const timer = setTimeout(() => fail('No answer from the computer in 20 seconds. Is the game page still open?'), 20000);
+      // the room was found (a link was made) but nothing came of it: no path between the two. Never even reached the service: the service.
+      const timer = setTimeout(() => fail(made ? NO_PATH_MESSAGE : NO_BROKER_MESSAGE), PAD_PATIENCE_MS);
       peer.on('error', (err) => {
         if (err.type === 'peer-unavailable') fail('That room was not found. Check the code on the computer screen.');
         else fail(`Link error (${err.type}): ${err.message}`);
       });
       peer.on('open', () => {
         const conn = peer.connect(hostPeerId(room), { reliable: true, serialization: 'json' });
+        made = conn;
+        // the browser says the checks failed (often long after the patience is over, but when it is sooner, say so sooner)
+        conn.on('iceStateChanged', (st) => {
+          if (st === 'failed') fail(NO_PATH_MESSAGE);
+        });
         conn.on('open', () => {
           if (settled) return;
           settled = true;

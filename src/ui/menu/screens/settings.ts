@@ -2,6 +2,7 @@
 import { key } from '../art';
 import { cx } from '../html';
 import { t } from '../texts';
+import { lk } from '../link-texts';
 import { button, choice, heading, helpLine, onOff, tabs, type View } from '../view';
 
 function page(v: View): string {
@@ -75,6 +76,6 @@ export function controls(v: View): string {
     `</ul></section>`;
   return (
     `<div class="shade"></div><div class="board controls two">${heading(c.heading, c.dual)}<div class="cols">${keyboard}${phoneCol}</div>` +
-    `<div class="foot">${button(v, 'back', c.back, 'big')}${v.f.playing === 'match' ? '' : button(v, 'lesson', c.lesson, 'big')}</div></div>${helpLine(v)}`
+    `<div class="foot">${button(v, 'back', c.back, 'big')}${v.f.playing === 'match' ? '' : button(v, 'lesson', c.lesson, 'big')}${button(v, 'gamepad', lk.controller, 'big')}</div></div>${helpLine(v)}`
   );
 }

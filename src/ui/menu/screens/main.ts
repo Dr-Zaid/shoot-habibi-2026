@@ -4,6 +4,7 @@ import { cx, esc } from '../html';
 import { quickTeams } from '../machine';
 import { ct } from '../cup-texts';
 import { t } from '../texts';
+import { lk } from '../link-texts';
 import { button, helpLine, type View } from '../view';
 import { codeCard, slots } from './start';
 
@@ -21,6 +22,6 @@ export function main(v: View): string {
     `<div class="shade"></div><div class="mainTop">${logo()}</div><div class="tv" aria-hidden="true"><div class="glass"></div><i class="knob"></i><i class="knob"></i><i class="grille"></i></div>` +
     `<div class="wall">${card(v, 'quick', t.main.quick, `${t.main.versus(h ?? '', a ?? '')}<br>${t.main.quickLine(String(o.half), t.setup.levels[o.difficulty])}`)}${card(v, 'exhibition', t.main.exhibition, t.main.exhibitionLine)}${card(v, 'cup', t.main.cup, t.main.cupLine, v.f.cupWaiting !== undefined && v.f.cupWaiting !== null ? t.main.cupOn(ct.roundsLower[v.f.cupWaiting] ?? '') : '')}${card(v, 'practice', t.main.practice, t.main.practiceLine)}</div>` +
     `<aside class="${cx('phonesBox', any && 'any')}">${codeCard(v)}${slots(v)}</aside>` +
-    `<nav class="under">${button(v, 'phones', t.main.phones)}${button(v, 'controls', t.main.controls)}${button(v, 'settings', t.main.settings)}${button(v, 'credits', t.main.credits)}</nav><p class="credit">${t.credits.short}</p>${helpLine(v)}`
+    `<nav class="under">${button(v, 'phones', t.main.phones)}${button(v, 'controls', t.main.controls)}${button(v, 'settings', t.main.settings)}${v.f.fullscreen ? button(v, 'fullscreen', v.f.fullscreen === 'on' ? lk.exitFullscreen : lk.fullscreen) : ''}${button(v, 'credits', t.main.credits)}</nav><p class="credit">${t.credits.short}</p>${helpLine(v)}`
   );
 }

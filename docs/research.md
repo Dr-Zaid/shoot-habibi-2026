@@ -783,3 +783,68 @@ Sources: [football-data.co.uk, the results files](https://www.football-data.co.u
 Not found, so tune by feel: how many real seconds "a few seconds" of advantage is, a recent league-wide offside average, the share of fouls that are in the penalty area, the first-half added time as a published figure, and full-season penalty conversion for 2024/25 and 2025/26.
 
 Sources for 11.10: the sources of 11.1 to 11.9 above.
+
+## 12. The phone link across networks, full screen, game controllers (Round 7, builder C, 2026-12-13)
+
+### 12.1 Why pairing fails when the phone and the computer are on different networks
+
+What Zaid saw: "if I select another network, a lot of times there is an error until I select the same network."
+
+**What was checked (2026-12-13, from the Mac, home network):**
+
+| Check | Result |
+| --- | --- |
+| The pairing service (`0.peerjs.com`) | Answers. The room code and the handshake (offer, answer, candidates) travel through it. This part works from anywhere. |
+| PeerJS 1.5.5's default ICE servers (read in `node_modules/peerjs`) | One STUN server (`stun.l.google.com:19302`) and two free relays (`turn:eu-0.turn.peerjs.com:3478`, `turn:us-0.turn.peerjs.com:3478`, user `peerjs`). The game passes no config of its own, so these are the servers in use. |
+| DNS for the two relay names | Google (8.8.8.8) and Cloudflare (1.1.1.1) both answer "no error, no records" for `eu-0.turn.peerjs.com` and `us-0.turn.peerjs.com`. The names no longer exist. |
+| A headless Chromium asked for relay candidates from those two servers (`iceTransportPolicy: "relay"`, 8 s) | No relay candidate at all. The same browser with the STUN server alone got a `host` candidate (the local address hidden behind a random `.local` name) and an `srflx` candidate (the public address). |
+
+**So, in plain words.** The game has no relay. A link between two devices is made in one of three ways: on the same Wi-Fi (the two see each other's local addresses: `host`), through each one's public address (`srflx`, learnt from STUN: works only when both routers let outside packets in once the inside one has sent first), or through a relay server that passes the packets on (`relay`: always works, needs a server somebody runs). The first two are all we have. On different networks the first is impossible, and the second fails when either side sits behind a carrier-grade or "symmetric" NAT, which is how mobile data (and many home internet lines, Iraqi ones included) is built: the public address the STUN server sees is not the one the packets would have to come to. Then every check fails and the browser gives up after about 30 seconds. The phone's page waited 20 seconds and printed "No answer from the computer", which sounds like the game page is closed, when the true cause is that no path exists. That is why it "sometimes works": a friendly home router on both sides lets the second way through.
+
+**Three more things that look the same from the phone and are not the relay's fault:**
+
+- **A local build.** The QR code of `npm run dev` and `npm run preview` holds the Mac's LAN address (`https://192.168.x.x:4173`). A phone on another network cannot even load that page. Only the public test link loads from anywhere.
+- **Safari and Chrome hide local addresses** behind `.local` names (so a page cannot read them). Two devices on the same Wi-Fi can only use them if multicast DNS gets through the router. A guest network or a router with "client isolation" blocks that, and then even the same Wi-Fi fails, falling back to the public-address way.
+- **Mobile data on the phone with Wi-Fi on the computer** is the typical failing pair (carrier NAT on one side).
+
+**What this build does about it (no relay, no account, no key):**
+
+- The phone's error now says it in plain words with the fix: "Put the phone on the same Wi-Fi as the computer, then try again. If it already is, check that the game is still open."
+- The words are chosen from where it stopped: the pairing service answered and found the room but no path came of it (this message), the pairing service never answered (a message about the phone's internet), the room was not found (check the letters).
+- A phone that failed tries again by itself after 3 s, 6 s, then every 10 s, so moving it to the right Wi-Fi is enough (no tap). Before this it gave up after one try and waited for a tap.
+- A phone that is already playing and drops (changed Wi-Fi, mobile data came on) shows the same hint after 6 s on its "Lost the computer" card.
+
+**What would fix different networks for good, if Zaid wants it (every option needs an account or a server that only Zaid can make, so none is built):**
+
+1. A TURN relay with a free tier and an account (Cloudflare Calls TURN, Metered's free plan). One line in `src/net/transport.ts` (`iceServers`), plus a key set by Zaid. Traffic is small (8 bytes at 60 Hz, about 2 kB a second each way), so a free tier is plenty.
+2. Run `coturn` on a small server (about 5 dollars a month). Same one line.
+3. Leave it: same Wi-Fi is the way the game is meant to be played (the computer shows the match, the phone is next to it).
+
+Not measured here: a real phone on mobile data against this Mac, because it needs a phone on another network. Zaid can see which way a link was made on the computer: press the backtick key, each phone's line shows `path: host`, `srflx` or `relay`. On the same Wi-Fi it should say `host` (or `srflx` on a router with client isolation).
+
+### 12.2 Full screen
+
+| Question | Finding | Status |
+| --- | --- | --- |
+| Computer: how does a page go full screen? | The Fullscreen API (`requestFullscreen`), only from a key press or a click. Esc leaves (the browser's own). A reload leaves full screen, and nothing may re-enter without a new press. Safari on the Mac also has the prefixed names. | Checked (MDN) |
+| Does a game controller's button count as that press? | No. A Gamepad API button is not a "user activation" in browsers, so a controller cannot start full screen; the page says "Press F or click Full screen" then. | Checked (MDN, user activation) |
+| iPhone: any full screen for a page? | No Fullscreen API for pages (it is only for video). The only full screen is a Home Screen web app: Share, Add to Home Screen. Opened from there it has no address bar, with `display: standalone` in the manifest (iOS 16.4 and later read it) and `apple-mobile-web-app-capable`. | Checked (iOS PWA notes), Test on device |
+| iPhone: is the Home Screen app's storage the same as Safari's? | No. It has its own. So the room remembered in Safari is not there on the first launch of the Home Screen app: it asks for the 4 letters once, and remembers them for good. | Checked (iOS PWA notes), Test on device |
+| iPad: full screen? | The Fullscreen API works on an iPad, so it gets the button. | Checked (caniuse) |
+| Android Chrome | The Fullscreen API works from a tap. Orientation lock (`screen.orientation.lock('landscape')`) works once full screen. An installed web app with `display_override: ["fullscreen", "standalone"]` opens full. | Checked (MDN, caniuse) |
+| What the manifest has | `display: standalone`, `orientation: landscape`, start page `pad/`, icons 192, 512 and a maskable 512, drawn in code (`tools/make-pad-icons.mjs`); `apple-touch-icon` 180. iPhone ignores `orientation`; the "turn your phone" screen stays. | Built, Test on device |
+
+To test on the iPhone: open the pad link in Safari, Share, Add to Home Screen, open it from the Home Screen, type the letters once. Close it and open it again: it must join the game by itself and, because iOS only asks about motion from a tap, show one "Start" button.
+
+### 12.3 Game controllers (Gamepad API)
+
+| Question | Finding | Status |
+| --- | --- | --- |
+| Which controllers? | Any controller the browser gives the "standard" mapping to: PS4 and PS5 (DualShock 4, DualSense), Xbox One and Series, Switch Pro, and most others, USB or Bluetooth. Buttons 0 to 3 are Cross/A, Circle/B, Square/X, Triangle/Y, 4 and 5 are L1 and R1, 6 and 7 are L2 and R2 (analogue, with `value`), 9 is Options, 12 to 15 the d-pad; axes 0 and 1 the left stick, 2 and 3 the right (down is positive). | Checked (W3C Gamepad spec, MDN) |
+| When does a page see one? | After a first button press or stick push (a privacy rule): `gamepadconnected` fires then. A controller that is plugged in and left alone is not visible. | Checked (MDN) |
+| Is a controller read by event? | No. The state is polled with `navigator.getGamepads()` once a frame. | Checked (MDN) |
+| Rumble | Not used. | Not built |
+
+How it is built: a controller is a `GamepadLink` in the same room as the phones (`src/input/gamepad.ts`). The room cannot tell it from a phone, so the two seats, reconnecting, pausing and the menus all work the same and phones and controllers mix. The right stick is sent as the phone's aiming packet (so it aims penalties and free kicks and the keeper's dive, like the tilt does), only while it is pushed; at rest the left stick aims, as for the keyboard.
+
+Sources: [MDN: Fullscreen API](https://developer.mozilla.org/en-US/docs/Web/API/Fullscreen_API), [MDN: User activation](https://developer.mozilla.org/en-US/docs/Web/Security/User_activation), [MDN: Gamepad API](https://developer.mozilla.org/en-US/docs/Web/API/Gamepad_API/Using_the_Gamepad_API), [W3C: Gamepad, standard mapping](https://www.w3.org/TR/gamepad/#remapping), [MDN: RTCIceCandidate type](https://developer.mozilla.org/en-US/docs/Web/API/RTCIceCandidate/type), [MDN: WebRTC protocols and NAT](https://developer.mozilla.org/en-US/docs/Web/API/WebRTC_API/Protocols), [iOS PWA compatibility notes](https://firt.dev/notes/pwa-ios/), the PeerJS 1.5.5 source in `node_modules/peerjs`, and the DNS and relay checks above.

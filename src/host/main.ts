@@ -4,6 +4,7 @@
 import { GameSound } from '../audio';
 import type { Team } from '../data/team';
 import { AWAY_TEST, HOME_TEST, teamById } from '../data/teams';
+import { GamepadHub, type PadEvent, type PadLike } from '../input/gamepad';
 import { KeyboardController } from '../input/keyboard';
 import { BTN, padUrl } from '../net/protocol';
 import type { PadState } from '../net/protocol';
@@ -32,10 +33,12 @@ import { Cup } from '../ui/menu/cup-mode'; // [cup]
 import { CupHud } from '../ui/menu/cup-hud'; // [cup]
 import { ct } from '../ui/menu/cup-texts'; // [cup]
 import { t } from '../ui/menu/texts';
+import { lk } from '../ui/menu/link-texts';
 import { BallTest } from './balltest';
 import { BreakCard, Holds, KickoffWait, type Source } from './holds';
+import { Fullscreen } from './fullscreen';
 import { MatchHud } from './hud';
-import { loadKept, saveKept } from './keep';
+import { loadKept, saveKept, seatsFor } from './keep';
 import { PadFeed, type PadFacts } from './padfeed';
 import { PauseMenu } from './pause';
 
@@ -186,6 +189,34 @@ const room = new Room(
 );
 
 const padFeed = new PadFeed(room);
+
+/**
+ * Game controllers (src/input/gamepad.ts): each one that is plugged in or woken takes a seat in the room as a phone does, so seats, menus,
+ * pausing and reconnecting all work unchanged. The notices say what came or went.
+ */
+const gamepads = new GamepadHub({
+  join: (link) => room.handleLink(link),
+  pads: () => (typeof navigator.getGamepads === 'function' ? (navigator.getGamepads() as ArrayLike<PadLike | null>) : []),
+  notify: (e: PadEvent) => {
+    if (e.kind === 'full') return front.notice(lk.pad.full, 6000);
+    if (e.kind === 'unsupported') return front.notice(lk.pad.unsupported, 8000);
+    const name = lk.pad.name[e.family];
+    if (e.kind === 'joined') front.notice(e.reconnect ? lk.pad.back(e.player + 1, name) : lk.pad.joined(e.player + 1, name), 6000);
+    else front.notice(lk.pad.left(e.player + 1, name), 60000);
+    front.changed();
+  },
+});
+
+/** Full screen: the F key and the buttons on the main and pause menus (src/host/fullscreen.ts). */
+let fullscreenStore: Storage | null = null;
+try {
+  fullscreenStore = window.sessionStorage;
+} catch {
+  // private browsing: full screen is not remembered
+}
+const fullscreen = new Fullscreen(document as never, fullscreenStore);
+fullscreen.onChange = () => front?.changed();
+fullscreen.onRefused = () => front?.notice(lk.fullscreenRefused, 5000);
 /** [menu] The menus are open: the phones show arrows, OK and Back. */
 let phonesMenu = false;
 
@@ -328,19 +359,19 @@ function padOrigin(): string {
 }
 
 /** [menu] Asks the pairing service for a room code, again and again until there is one; the menus say how it is going. */
-/** sessionStorage: the room code and the seats survive a reload of this page (finding 2). */
+/** localStorage: the room code stays this browser's for good, and the seats survive a reload of this page (finding 2, and Round 7: no scanning each time). */
 let sessionStore: Storage | null = null;
 try {
-  sessionStore = window.sessionStorage;
+  sessionStore = window.localStorage;
 } catch {
   // private browsing: a reload gets a new code
 }
 const kept = loadKept(sessionStore);
-if (kept) room.restore(kept.tokens);
+if (kept) room.restore(seatsFor(kept, Date.now()));
 const hostTransports: PeerHostTransport[] = [];
 /** Writes the room code and the seats down for a reload. */
 function keepRoom(): void {
-  if (roomCode) saveKept(sessionStore, { code: roomCode, tokens: room.tokens() });
+  if (roomCode) saveKept(sessionStore, { code: roomCode, tokens: room.tokens(), at: Date.now() });
 }
 
 const pairing = new Pairing({
@@ -617,7 +648,7 @@ const acting = (i: SimInput | undefined): boolean => !!i && (Math.hypot(i.x, i.y
 function kickPromptText(h: number): string {
   const seats = match?.control?.seats.length ?? 1;
   const who = seats > 1 ? `${t.connect.player(h + 1)}: ` : '';
-  return who + (room.isReady(h) ? t.hud.kickPhone : t.hud.kickKeys);
+  return who + (gamepads.isController(h) ? lk.pad.kick : room.isReady(h) ? t.hud.kickPhone : t.hud.kickKeys);
 }
 
 // ------------------------------------------------------------------ inputs
@@ -800,6 +831,7 @@ function frame(nowMs: number): void {
   const owed = realDt > STALL ? 0 : Math.min(MAX_CATCH_UP, realDt);
   if (realDt > MAX_CATCH_UP && realDt <= STALL && !paused && (mode !== 'match' || started)) noteBehind(realDt - MAX_CATCH_UP);
   last = nowMs;
+  gamepads.poll(nowMs);
   room.update();
   front.poll(nowMs); // [menu]
   if (holds.tick(nowMs) || holds.count(nowMs) > 0) applyHolds(nowMs); // the count-in: 3, 2, 1, then play
@@ -977,7 +1009,7 @@ function boot(): void {
         pauseMenu?.open((match?.control?.seats[h]?.team ?? 0) as 0 | 1);
       },
       retryRoom: () => pairing.retry(),
-      phones: () => [0, 1].map((i) => ({ connected: room.isConnected(i), ready: room.isReady(i), dropped: dropped[i] === true })) as [PhoneFact, PhoneFact],
+      phones: () => [0, 1].map((i) => ({ connected: room.isConnected(i), ready: room.isReady(i), dropped: dropped[i] === true, pad: gamepads.isController(i) })) as [PhoneFact, PhoneFact],
       pad: (i) => room.getInput(i),
       phonesInMenu: (on) => {
         phonesMenu = on;
@@ -987,6 +1019,7 @@ function boot(): void {
       coach: () => momentOf(0),
       stage: () => stage as StageHooks | null,
       subs: pauseMenu,
+      fullscreen: fullscreen.supported ? { active: () => fullscreen.active, toggle: () => void fullscreen.toggle() } : null,
     },
     direct ? 'ready' : 'title',
   );
@@ -1010,7 +1043,16 @@ function boot(): void {
   // the debug panel sits over the near side of the pitch: it starts hidden (the ` key shows it), except in ?mode=practice
   if (direct && mode === 'practice') $('overlay').classList.remove('hidden');
 
+  gamepads.attach(window);
+  fullscreen.resumeOnPress(window);
+  window.addEventListener('beforeunload', () => fullscreen.markUnloading());
   window.addEventListener('keydown', (e) => {
+    // F: full screen on and off (a key the keyboard controller does not use). Not Cmd+F or Ctrl+F: those are the browser's.
+    if (e.code === 'KeyF' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && fullscreen.supported) {
+      void fullscreen.toggle();
+      e.preventDefault();
+      return;
+    }
     // The plan says "D", but D is also "move right" on the keyboard controller, so the toggle is the ` key.
     if (e.code === 'Backquote' && !e.repeat) $('overlay').classList.toggle('hidden');
     // [menu] an open menu takes the keys it knows
@@ -1044,6 +1086,7 @@ function boot(): void {
   });
   // the broker frees this page's room code at once, so a reload gets the same code back quickly (finding 2)
   window.addEventListener('pagehide', () => {
+    fullscreen.markUnloading();
     keepRoom();
     for (const tr of hostTransports) tr.close();
   });
@@ -1149,6 +1192,7 @@ function boot(): void {
      */
     advance: (n: number, opts: { feed?: boolean; draw?: number } = {}) => {
       const now = performance.now();
+      gamepads.poll(now);
       if (mode === 'match' && match) {
         if (!started && n > 0) kickOff();
         const inputs = readHumanInputs(now);

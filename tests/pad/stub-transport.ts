@@ -6,6 +6,7 @@
 import { decodeAim, decodeState, encodeAim, encodeState } from '../../src/net/protocol';
 import type { HostMessage, PadAim, PadMessage, PadState } from '../../src/net/protocol';
 import { Room } from '../../src/net/room';
+import { NO_PATH_MESSAGE } from '../../src/net/transport';
 import type { CandidateType, ChannelKind, ControllerLink, PadLink, PadTransport } from '../../src/net/transport';
 
 interface Sent {
@@ -15,7 +16,8 @@ interface Sent {
 
 const stub = {
   /** What the next `connect` does: link, fail as the broker would, fail as a wrong room would, or never answer. */
-  answer: 'ok' as 'ok' | 'broker' | 'room' | 'never',
+  // a page that boots and joins by itself (a remembered game) is told what to answer before it loads: `window.__stubAnswer`
+  answer: ((window as unknown as { __stubAnswer?: string }).__stubAnswer ?? 'ok') as 'ok' | 'broker' | 'room' | 'network' | 'never',
   connects: 0,
   /** Milliseconds each `connect` takes. */
   delay: 30,
@@ -124,6 +126,8 @@ export class PeerPadTransport implements PadTransport {
     // the words the real one uses (src/net/transport.ts)
     if (answer === 'broker') throw new Error('Link error (network): Lost connection to server.');
     if (answer === 'room') throw new Error('That room was not found. Check the code on the computer screen.');
+    // the words the real one uses when the pairing service found the room but no path could be made (different networks)
+    if (answer === 'network') throw new Error(NO_PATH_MESSAGE);
     const l = new PairLink(`pad-${stub.connects}`);
     stub.links.push(l);
     stub.room.handleLink(l.host);

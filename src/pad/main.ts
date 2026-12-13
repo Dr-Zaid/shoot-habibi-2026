@@ -16,8 +16,10 @@ import { ThumbStick, arrowOf } from '../input/stick';
 import { TiltProcessor, landscapeSideFromAngle } from '../input/tilt';
 import type { Sensitivity } from '../input/tilt';
 import { ICONS } from './icons';
+import { fullscreenOffer, isIos, TIP_KEY, type PhoneFacts } from './install';
 import { Joiner } from './joiner';
 import type { JoinState, Trouble } from './joiner';
+import { chooseRoom, forgetRoom, saveRoom } from './memory';
 import { PadAudio } from './sound';
 import type { PadSound } from './sound';
 import { isZoomed, setupZoomGuard } from './zoom';
@@ -101,7 +103,21 @@ const wire = new WireBits();
 const labels = new ButtonLabels();
 const joiner = new Joiner(new PeerPadTransport(), { t: 'hello', token: tabToken() }, () => performance.now());
 
-let room = normaliseRoomCode(new URLSearchParams(location.search).get('room') ?? '');
+/** localStorage, or nothing in private browsing: the remembered room and the dismissed tip. */
+function storage(): Storage | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+// the room in the address (a scan, a link) wins; else the one this phone joined last, which it joins again by itself (src/pad/memory.ts)
+const chosen = chooseRoom(location.search, storage());
+let room = chosen.room;
+let roomRemembered = chosen.remembered;
+/** The computer answered and the phone is linked, but on iOS the motion question can only be asked from a tap: it waits for one. */
+let waitingForStart = false;
+let motionAsked = false;
 let player = 0;
 let motion: MotionState = 'pending';
 let motionListening = false;
@@ -582,9 +598,10 @@ function applyTiltMode(): void {
 // ------------------------------------------------------------------ joining
 
 const TROUBLE: Record<Trouble, string> = {
-  service: 'The pairing service is not answering right now. Wait a few seconds and try again, it usually works.',
+  service: 'The pairing service is not answering right now. Check the phone\'s internet. This page keeps trying by itself.',
   room: 'That game is not open any more. Check the letters on the big screen, or scan the code again.',
-  silent: 'The computer did not answer. Is the game still open on it? Then try again, it usually works.',
+  silent: 'The computer did not answer. Is the game still open on it? Put the phone on the same Wi-Fi as the computer. This page keeps trying by itself.',
+  network: 'The phone could not reach the computer. Put the phone on the same Wi-Fi as the computer, then try again. If it already is, check that the game is still open. This page keeps trying by itself.',
 };
 
 function connectMsg(text: string, warn = false): void {
@@ -595,6 +612,7 @@ function connectMsg(text: string, warn = false): void {
 
 /** The tap handler. The first calls must happen before any await, or Safari refuses them. */
 function onConnectTap(): void {
+  motionAsked = true;
   // 1. Motion permission (iOS 13+). Keep the promise, await it later.
   const dme = (window as unknown as { DeviceMotionEvent?: MotionApi }).DeviceMotionEvent;
   const permission: Promise<'granted' | 'denied'> | null =
@@ -614,18 +632,45 @@ async function connectFlow(permission: Promise<'granted' | 'denied'> | null): Pr
     return;
   }
   typed.blur();
-  // the link does not wait for the answer about motion: the two run side by side
-  joiner.join(room);
-  if (motion === 'granted') return;
+  // the link does not wait for the answer about motion: the two run side by side (a phone that joined by itself is linked already)
+  if (joiner.state.s !== 'live') joiner.join(room);
+  const go = () => {
+    // a phone that joined by itself and waited for this tap goes on to its first screen now
+    if (waitingForStart) {
+      waitingForStart = false;
+      show('calibrate');
+    }
+  };
+  if (motion === 'granted') return go();
   let allowed = true;
   if (permission) allowed = (await permission.catch(() => 'denied')) === 'granted';
-  if (!allowed) return setMotion('denied');
+  if (!allowed) {
+    setMotion('denied');
+    return go();
+  }
+  beginMotion();
+  go();
+}
+
+/** The sensor is listened to; it may take a moment to deliver its first sample, and a later one can still upgrade the state. */
+function beginMotion(): void {
   startMotionListening();
   setMotion('pending');
-  // Give the sensor a moment to deliver its first sample. Later samples can still upgrade the state.
   window.setTimeout(() => {
     if (motion === 'pending') setMotion('unsupported');
   }, 1500);
+}
+
+/** Needs a tap to ask about motion (iOS 13 and later): the join may happen by itself, the question may not. */
+const motionNeedsTap = (): boolean => typeof (window as unknown as { DeviceMotionEvent?: MotionApi }).DeviceMotionEvent?.requestPermission === 'function';
+
+/** Opened with a remembered game: join it now, with no tap and no scan (the motion question waits for a tap where the phone insists on one). */
+function autoJoin(): void {
+  if (!roomRemembered || !isValidRoomCode(room)) return;
+  connectMsg('Joining your game...');
+  keepAwake(); // joining without a tap skips the one place that asks for it
+  if (!motionNeedsTap()) beginMotion();
+  joiner.join(room);
 }
 
 function onJoinState(s: JoinState): void {
@@ -641,22 +686,28 @@ function onJoinState(s: JoinState): void {
   $('lostHead').textContent = gone ? 'The computer started a new game' : 'Lost the computer';
   $('lostText').textContent = gone
     ? 'Scan the new code on the big screen with your camera, or type its 4 letters here:'
-    : 'Your place is kept. This page keeps trying by itself.';
+    : 'Your place is kept. This page keeps trying by itself. If the phone changed Wi-Fi or went to mobile data, put it back on the computer\'s Wi-Fi.';
   $('retryBtn').textContent = gone ? 'Join' : 'Try again';
   if (lost) closeSettings(false);
   if (lost) $('link').dataset.bars = '0';
   if (s.s === 'looking') connectMsg(s.slow ? 'Still looking. The first time can take a little longer.' : 'Looking for the computer...');
   if (s.s === 'failed') {
     btn.textContent = 'Try again';
+    btn.disabled = s.retrying === true;
     connectMsg(TROUBLE[s.why], true);
-    // a wrong code can be typed afresh
-    if (s.why === 'room') $('roomRow').style.display = 'block';
+    // a wrong code can be typed afresh (the room label and "another game?" make way for the field, so the screen is not too tall)
+    if (s.why === 'room') {
+      $('roomRow').style.display = 'block';
+      $('roomLabel').textContent = '';
+      $('changeRoom').hidden = true;
+    }
   }
 }
 
 function onHostMessage(m: HostMessage): void {
   switch (m.t) {
     case 'welcome':
+      saveRoom(storage(), room); // joined: the next time this page opens, it joins this game by itself
       welcomePlayer(m.player);
       overlay(null);
       note('');
@@ -666,6 +717,14 @@ function onHostMessage(m: HostMessage): void {
       if (m.reconnect && calibrated) {
         show('play');
         joiner.link?.sendControl({ t: 'calibrated' });
+      } else if (!motionAsked && motionNeedsTap()) {
+        // joined by itself: iOS only takes the motion question from a tap, so the first screen waits for one (the Play button, now "Start")
+        waitingForStart = true;
+        show('connect');
+        const btn = $<HTMLButtonElement>('connectBtn');
+        btn.disabled = false;
+        btn.textContent = 'Start';
+        connectMsg('Connected to the computer. Tap Start to play.');
       } else show('calibrate');
       break;
     case 'full':
@@ -855,6 +914,90 @@ function closeSettings(tell: boolean): void {
   if (tell) joiner.link?.sendControl({ t: 'gear', open: false });
 }
 
+// ------------------------------------------------------------------ full screen, and the remembered game
+
+function phoneFacts(): PhoneFacts {
+  const d = document as Document & { webkitFullscreenEnabled?: boolean };
+  const mq = (q: string): boolean => typeof matchMedia === 'function' && matchMedia(q).matches;
+  return {
+    userAgent: navigator.userAgent,
+    platform: navigator.platform,
+    maxTouchPoints: navigator.maxTouchPoints,
+    standalone: (navigator as unknown as { standalone?: boolean }).standalone === true || mq('(display-mode: standalone)') || mq('(display-mode: fullscreen)'),
+    canFullscreen: (d.fullscreenEnabled ?? d.webkitFullscreenEnabled) === true && typeof document.documentElement.requestFullscreen === 'function',
+  };
+}
+
+/** The real Fullscreen API where there is one (Android Chrome, an iPad); a tip about Add to Home Screen where there is not (an iPhone's Safari). */
+function setupFullscreen(): void {
+  const facts = phoneFacts();
+  const offer = fullscreenOffer(facts);
+  const store = storage();
+  if (offer === 'button') {
+    const words = (): string => (document.fullscreenElement ? 'Leave full screen' : 'Full screen');
+    const toggle = (): void => {
+      if (document.fullscreenElement) void document.exitFullscreen();
+      else {
+        void document.documentElement.requestFullscreen({ navigationUI: 'hide' }).then(
+          () => void screen.orientation?.lock?.('landscape').catch(() => {}), // a phone that cannot lock keeps the rotate prompt
+          () => {},
+        );
+      }
+    };
+    const connectBtn = $('fsConnect');
+    connectBtn.hidden = false;
+    connectBtn.textContent = words();
+    connectBtn.addEventListener('click', toggle);
+    const playBtn = $('fsPlay');
+    playBtn.hidden = false;
+    onTap(playBtn, toggle);
+    document.addEventListener('fullscreenchange', () => {
+      connectBtn.textContent = words();
+      playBtn.classList.toggle('on', !!document.fullscreenElement);
+      layout();
+    });
+  } else if (offer === 'tip' && isIos(facts)) {
+    let dismissed = false;
+    try {
+      dismissed = store?.getItem(TIP_KEY) === '1';
+    } catch {
+      // not remembered
+    }
+    if (!dismissed) {
+      $('installTip').hidden = false;
+      $('tipClose').addEventListener('click', () => {
+        $('installTip').hidden = true;
+        try {
+          store?.setItem(TIP_KEY, '1');
+        } catch {
+          // not remembered
+        }
+      });
+    }
+  }
+}
+
+/** "Another game? Type its letters": forgets the remembered room and shows the field. */
+function setupRoomChoice(): void {
+  const change = $('changeRoom');
+  change.hidden = !roomRemembered;
+  change.addEventListener('click', () => {
+    joiner.leave();
+    waitingForStart = false;
+    roomRemembered = false;
+    forgetRoom(storage());
+    room = '';
+    $('roomLabel').textContent = '';
+    $('roomRow').style.display = 'block';
+    change.hidden = true;
+    const btn = $<HTMLButtonElement>('connectBtn');
+    btn.disabled = false;
+    btn.textContent = 'Play';
+    connectMsg('Type the 4 letters from the big screen.');
+    show('connect');
+  });
+}
+
 // ------------------------------------------------------------------ boot
 
 function setupTouch(): void {
@@ -888,6 +1031,8 @@ function boot(): void {
 
   joiner.onState = onJoinState;
   joiner.onMessage = onHostMessage;
+  setupRoomChoice();
+  setupFullscreen();
   if (typeof (window as unknown as { DeviceMotionEvent?: MotionApi }).DeviceMotionEvent?.requestPermission === 'function')
     connectMsg('Your phone will ask about motion. Say yes: tilting is how you sprint.');
   // Play stays a plain `click`: the motion permission call must be made synchronously inside this handler,
@@ -934,6 +1079,7 @@ function boot(): void {
   window.setInterval(() => {
     if (document.visibilityState === 'visible') joiner.check();
   }, 1000);
+  autoJoin();
 
   // For the headless tests and for debugging on the phone.
   (window as unknown as { __pad: unknown }).__pad = {
@@ -943,6 +1089,10 @@ function boot(): void {
         motion,
         calibrated,
         room,
+        roomRemembered,
+        waitingForStart,
+        standalone: phoneFacts().standalone,
+        fullscreenOffer: fullscreenOffer(phoneFacts()),
         linkOpen: linked(),
         channel: joiner.link?.channelKind ?? 'none',
         join: joiner.state.s,

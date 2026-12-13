@@ -2,6 +2,7 @@
 import { key, logo, painting } from '../art';
 import { cx, esc } from '../html';
 import { t } from '../texts';
+import { lk } from '../link-texts';
 import { button, helpLine, type View } from '../view';
 
 export function title(v: View): string {
@@ -13,7 +14,7 @@ export function title(v: View): string {
 export function slots(v: View, names?: readonly [string, string]): string {
   return `<div class="slots">${v.phones
     .map((p, i) => {
-      const line = p.connected ? (p.ready ? t.connect.in : t.connect.almost) : p.dropped ? t.connect.dropped : i === 0 ? t.connect.waiting : t.connect.waitingTwo;
+      const line = p.connected ? (p.pad ? lk.pad.in : p.ready ? t.connect.in : t.connect.almost) : p.dropped ? t.connect.dropped : i === 0 ? t.connect.waiting : t.connect.waitingTwo;
       return `<div id="pill${i}" class="${cx('slot', `p${i + 1}`, p.connected && 'in', p.connected && p.ready && 'set', p.dropped && !p.connected && 'lost')}"><span class="gem">${i + 1}</span><span class="who"><b>${t.connect.player(i + 1)}${names ? ` (${esc(names[i as 0 | 1])})` : ''}</b> <span>${line}</span></span>${p.connected ? `<span class="burst" aria-hidden="true">${'<i class="nq"></i>'.repeat(10)}</span>` : ''}</div>`;
     })
     .join('')}</div>`;

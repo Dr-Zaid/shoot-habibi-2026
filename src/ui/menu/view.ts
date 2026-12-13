@@ -6,12 +6,15 @@ import type { MenuTeam } from './teams';
 import type { Pictures } from './pictures';
 import { cx, esc } from './html';
 import { t } from './texts';
+import { lk } from './link-texts';
 
 export interface PhoneFact {
   connected: boolean;
   /** Set has been tapped: he is ready to play. */
   ready: boolean;
   dropped: boolean;
+  /** The seat is held by a game controller, not a phone. */
+  pad?: boolean;
 }
 
 export interface View {
@@ -57,7 +60,12 @@ export const isGraphics = (x: string): boolean => (GRAPHICS_CHOICES as readonly 
 export const tabs = SETTINGS_TABS;
 
 /** The line at the foot of a screen that says how to move. It names the phone's buttons once a phone is there. */
-export const helpLine = (v: View): string => `<p class="help">${v.phones[0].ready || v.phones[1].ready ? t.help.phone : t.help.keys}</p>`;
+export const helpLine = (v: View): string => {
+  const ready = v.phones.filter((p) => p.ready);
+  // only game controllers: Cross and Circle, not the phone's OK and Back
+  const text = ready.length === 0 ? t.help.keys : ready.every((p) => p.pad) ? lk.pad.help : t.help.phone;
+  return `<p class="help">${text}</p>`;
+};
 
 /** A button that goes back, at the top of a screen, for the mouse; the keyboard and the phone have their own. */
 export const heading = (text: string, sub = ''): string => `<header class="head"><h1>${text}</h1>${sub ? `<p>${sub}</p>` : ''}</header>`;

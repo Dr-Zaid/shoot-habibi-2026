@@ -6,6 +6,7 @@ import { LESSON_STEPS } from '../lesson';
 import type { SideNumbers } from '../stats';
 import { inkOn, type MenuTeam } from '../teams';
 import { t } from '../texts';
+import { lk } from '../link-texts';
 import { button, helpLine, type View } from '../view';
 
 const colours = (team: MenuTeam): string => `--bg:${team.kits.home.main};--ink:${inkOn(team.kits.home.main)}`;
@@ -15,9 +16,10 @@ export function pause(v: View): string {
   const m = v.f.playing === 'match' ? v.match : null;
   const line = m ? `<p class="scoreline"><b>${esc(m.home.shortName)}</b><span>${m.score[0]} - ${m.score[1]}</span><b>${esc(m.away.shortName)}</b><em>${p.half(m.half)}, ${m.clock}</em></p>` : `<p class="scoreline"><em>${p.practice}</em></p>`;
   const sure = v.s.armed;
+  const fs = v.f.fullscreen ? button(v, 'fullscreen', v.f.fullscreen === 'on' ? lk.exitFullscreen : lk.fullscreen) : '';
   const list = m
-    ? `${button(v, 'resume', p.resume)}${v.f.canSubstitute ? button(v, 'subs', p.subs) : ''}${button(v, 'settings', p.settings)}${button(v, 'controls', p.controls)}${button(v, 'restart', sure === 'restart' ? p.restartSure : p.restart, sure === 'restart' ? 'sure' : '')}${button(v, 'quit', sure === 'quit' ? p.quitSure : p.quit, sure === 'quit' ? 'sure' : '')}`
-    : `${button(v, 'resume', p.resume)}${button(v, 'lesson', p.lesson)}${button(v, 'controls', p.controls)}${button(v, 'settings', p.settings)}${button(v, 'quit', p.quit)}`;
+    ? `${button(v, 'resume', p.resume)}${v.f.canSubstitute ? button(v, 'subs', p.subs) : ''}${button(v, 'settings', p.settings)}${button(v, 'controls', p.controls)}${fs}${button(v, 'restart', sure === 'restart' ? p.restartSure : p.restart, sure === 'restart' ? 'sure' : '')}${button(v, 'quit', sure === 'quit' ? p.quitSure : p.quit, sure === 'quit' ? 'sure' : '')}`
+    : `${button(v, 'resume', p.resume)}${button(v, 'lesson', p.lesson)}${button(v, 'controls', p.controls)}${button(v, 'settings', p.settings)}${fs}${button(v, 'quit', p.quit)}`;
   return `<div class="shade left"></div><div class="pauseBox"><h1>${p.heading}</h1>${line}<nav class="list">${list}</nav></div>${helpLine(v)}`;
 }
 
