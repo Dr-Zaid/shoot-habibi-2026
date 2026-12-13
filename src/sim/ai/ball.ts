@@ -29,6 +29,11 @@ import {
   planThrow,
   phi,
   planShot,
+  HOLD_STEPS,
+  planChip,
+  planFinesse,
+  finesseTurn,
+  shotAt,
   powerOfSteps,
   throwLanding,
   rotate,
@@ -43,6 +48,8 @@ import { receiverOffside } from './onside';
 import { setMove } from './steer';
 import { levelOf, type AiMatch, type KickAct, type PlayerBrain, type TeamBrain } from './team';
 import { AI, DIFFICULTY, STYLE, type DifficultyValues } from './tuning';
+import { naturalCurl } from '../strike';
+import { SHOT_STYLE } from './shotstyle';
 
 const L = SIM.pitch.length;
 const W = SIM.pitch.width;
@@ -188,11 +195,13 @@ function bodyRisk(ctx: Ctx, plan: KickPlan, sigma: number): number {
     const ry = o.y - plan.oy;
     const s = rx * plan.dx + ry * plan.dy;
     if (s < 0 || s > plan.distance - 0.5) continue;
-    const at = kickAt(kind, plan.steps, s, ctx.body.shotMax);
+    const lofted = kind === 'shoot' ? null : kickAt(kind, plan.steps, s, ctx.body.shotMax);
+    const at = kind === 'shoot' ? shotAt(plan.steps, s, ctx.body.shotMax, plan.style ?? 'plain', plan.curl ?? 1) : lofted ? { ...lofted, left: 0 } : null;
     const man = ctx.m.world.players[o.index] as Player;
     if (!at || at.z > man.height + SIM.ball.radius) continue;
     const half = C.torsoApart / 2 + C.torsoRadius + SIM.ball.radius;
-    const perp = Math.abs(rx * plan.dy - ry * plan.dx);
+    // how far he is from where the ball is as it passes him: a finesse bends `left` metres off its launch line
+    const perp = Math.abs(plan.dx * ry - plan.dy * rx - at.left);
     const spread = 0.1 + s * sigma;
     keep *= 1 - (phi((half - perp) / spread) - phi((-half - perp) / spread));
   }
@@ -333,9 +342,73 @@ function evalShot(ctx: Ctx, rng: Rng): Action | null {
   // the corner away from the keeper (the nearer corner if he is on the line)
   const aimY = gk && Math.abs(gk.y - me.y * 0.5) > 0.2 ? (gk.y > me.y * 0.5 ? -half : half) : me.y >= 0 ? -half : half;
   const pressed = ctx.near < 3;
-  const plan = planShot(ctx.body, goalX, aimY, pressed ? 20 : undefined);
-  if (!plan.feasible) return null;
+  const plain = planShot(ctx.body, goalX, aimY, pressed ? 20 : undefined);
+  // Round 7, section F: the finesse and the chip are weighed against the power shot by the same chance of scoring; the best is taken
+  let best = plain.feasible ? shotChance(ctx, plain, gk, aimY) : -1;
+  let plan = plain;
+  let ty = aimY;
+  const F = SHOT_STYLE.finesse;
+  if (toGoal >= F.minDist && toGoal <= F.maxDist && Math.abs(me.y) >= F.minWide) {
+    // from the edge of the box at an angle: placed in the far corner, bending back in
+    const farY = (me.y > 0 ? -1 : 1) * (SIM.goal.width / 2 - F.postMargin);
+    const way = naturalCurl(me.x, me.y, goalX - me.x, farY - me.y, me.strongFoot);
+    const f = planFinesse(ctx.body, goalX, farY, way, pressed ? 20 : undefined);
+    if (f.feasible) {
+      const c = shotChance(ctx, f, gk, farY);
+      if (c > best) {
+        best = c;
+        plan = f;
+        ty = farY;
+      }
+    }
+  }
+  const C = SHOT_STYLE.chip;
+  // the keeper where he will be when the ball leaves the foot (the button's hold and the swing), carried on by his own run: a keeper
+  // coming out is chipped where he is going, not where he was when the shooter looked up
+  const gp = gk ? (ctx.m.world.players[gk.index] as Player) : null;
+  const lead = ((plain.feasible ? plain.steps : HOLD_STEPS.shoot / 2) + Math.round(SIM.kick.contact.shoot / SIM.dt)) * SIM.dt;
+  // (no further than the place he is running to: a keeper stops on his spot, he does not run on through it)
+  const kb = gk ? ctx.m.brains?.teams[(1 - ctx.t.team) as 0 | 1]?.players[0] : undefined;
+  const run = gp ? Math.min(gp.speed * lead, kb ? Math.hypot(kb.tx - gp.x, kb.ty - gp.y) : Infinity) : 0;
+  const kx = gp ? gp.x + Math.cos(gp.heading) * run : 0;
+  const ky = gp ? gp.y + Math.sin(gp.heading) * run : 0;
+  const off = Math.abs(goalX - kx);
+  if (gk && off >= C.sense[levelOf(ctx.m, ctx.t.team)] && toGoal >= C.minDist && toGoal <= C.maxDist && off <= toGoal - C.ahead) {
+    // the keeper is well off his line between him and the goal: over him, into the goal behind
+    const chipY = clamp(-ky * 0.5, -half / 2, half / 2);
+    const along = Math.hypot(kx - me.x, ky - me.y);
+    const c = planChip(ctx.body, goalX, chipY, along, C.overZ, C.underZ);
+    if (c.feasible && !coveredBehind(ctx, kx, ky, goalX, chipY, C.cover)) {
+      const ch = shotChance(ctx, c, gk, chipY);
+      if (ch > best) {
+        best = ch;
+        plan = c;
+        ty = chipY;
+      }
+    }
+  }
+  if (best < 0) return null;
+  const score = best * B.goalValue + (1 - best) * B.missValue + rng.range(-ctx.diff.noise, ctx.diff.noise);
+  return { type: 'shoot', score, receiver: NONE, plan, angle: 0, speed: 0, tx: goalX, ty };
+}
 
+/** Is an outfield opponent within `r` m of the segment from (ax, ay) to (bx, by)? (Somebody behind the keeper to clear a chip.) */
+function coveredBehind(ctx: Ctx, ax: number, ay: number, bx: number, by: number, r: number): boolean {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const l2 = dx * dx + dy * dy || 1;
+  for (const o of ctx.opps) {
+    if (o.gk) continue;
+    const f = clamp(((o.x - ax) * dx + (o.y - ay) * dy) / l2, 0, 1);
+    if (Math.hypot(o.x - (ax + f * dx), o.y - (ay + f * dy)) <= r) return true;
+  }
+  return false;
+}
+
+/** The chance a shot of this plan (a power shot, a finesse or a chip) at (goal line, aimY) scores: on target, past the bodies, past the keeper. */
+function shotChance(ctx: Ctx, plan: KickPlan, gk: Opp | undefined, aimY: number): number {
+  const me = ctx.me;
+  const goalX = plan.ax;
   const rel = atRelease(me, wrapPi(Math.atan2(plan.dy, plan.dx) - me.heading), plan.steps);
   const sigma = errorSigma({
     kind: 'shoot',
@@ -347,22 +420,24 @@ function evalShot(ctx: Ctx, rng: Rng): Action | null {
     sprint: rel.sprint,
     stamina: me.stamina,
     range: plan.distance,
+    style: plan.style,
   }) * computerShootScale(plan.distance);
-  // the chance the error leaves the ball between the posts: the angles to the two posts, from where the ball leaves
+  // the chance the error leaves the ball between the posts: the angles to the two posts, from where the ball leaves, measured from the aim
+  // (wrapped: shooting at the goal at -x the angles straddle +-180 degrees; unwrapped, that side's shots were judged far wider than they are)
   const post = SIM.goal.width / 2 - SIM.goal.post;
   const aim = Math.atan2(aimY - plan.oy, goalX - plan.ox);
-  const left = Math.atan2(post - plan.oy, goalX - plan.ox);
-  const right = Math.atan2(-post - plan.oy, goalX - plan.ox);
-  const lo = Math.min(left, right) - aim;
-  const hi = Math.max(left, right) - aim;
+  const left = wrapPi(Math.atan2(post - plan.oy, goalX - plan.ox) - aim);
+  const right = wrapPi(Math.atan2(-post - plan.oy, goalX - plan.ox) - aim);
+  const lo = Math.min(left, right);
+  const hi = Math.max(left, right);
   const pOn = Math.max(0, phi(hi / sigma) - phi(lo / sigma));
-  // outfield opponents in the way: only a body stops a ball too fast to control
-  const block = bodyRisk(ctx, plan, sigma);
+  // outfield opponents in the way: only a body stops a ball too fast to control (a chip goes over them)
+  const block = plan.style === 'chip' ? 0 : bodyRisk(ctx, plan, sigma);
   // the keeper is a stand-in until step 4: the further the corner from where he stands, the less he saves
-  const save = gk ? clamp(0.62 - 0.1 * (Math.abs(aimY - gk.y) - 1.5), 0.15, 0.62) : 0;
-  const pScore = pOn * (1 - block) * (1 - save);
-  const score = pScore * B.goalValue + (1 - pScore) * B.missValue + rng.range(-ctx.diff.noise, ctx.diff.noise);
-  return { type: 'shoot', score, receiver: NONE, plan, angle: 0, speed: 0, tx: goalX, ty: aimY };
+  let save = gk ? clamp(0.62 - 0.1 * (Math.abs(aimY - gk.y) - 1.5), 0.15, 0.62) : 0;
+  if (gk && plan.style === 'finesse') save = Math.min(0.62, save + SHOT_STYLE.finesse.saveExtra);
+  if (gk && plan.style === 'chip') save = SHOT_STYLE.chip.save;
+  return pOn * (1 - block) * (1 - save);
 }
 
 /**
@@ -645,6 +720,11 @@ export function startAction(ctx: Ctx, pb: PlayerBrain, a: Action): void {
     thrown: a.thrown === true,
     cross: a.cross === true,
   };
+  if (plan.style === 'finesse' || plan.style === 'chip') {
+    ctx.t.chosen[plan.style] = (ctx.t.chosen[plan.style] ?? 0) + 1;
+    act.style = plan.style;
+    act.curl = plan.curl ?? 1;
+  }
   if (a.receiver >= 0) {
     const mate = m.world.players[a.receiver] as Player;
     if (mate.speed > 1.2) {
@@ -743,6 +823,14 @@ function aimNow(m: AiMatch, me: Player, a: KickAct): { dx: number; dy: number } 
     }
   }
   const o = aimFrom(body, a.kind, tx, ty);
+  if (a.style === 'finesse') {
+    // sent off the line to the target by its bend, so that it bends back onto it (Round 7, section F)
+    const turn = finesseTurn(a.steps, Math.hypot(tx - o.ox, ty - o.oy), body.shotMax, a.curl ?? 1);
+    if (turn !== null) {
+      const d = rotate(o.dx, o.dy, turn);
+      return { dx: d.x, dy: d.y };
+    }
+  }
   return { dx: o.dx, dy: o.dy };
 }
 
@@ -755,9 +843,16 @@ export function applyBall(m: AiMatch, t: TeamBrain, slot: number, index: number,
   const me = w.players[index] as Player;
   const pb = t.players[slot] as PlayerBrain;
   const ball = w.ball;
+  out.shotStyle = undefined;
+  out.curl = undefined;
 
   const act = pb.act;
   if (act) {
+    if (act.style && act.phase === 'charge') {
+      // a finesse or a chip: said on every step the button is held and on the step it is let go, as a person's controller says it
+      out.shotStyle = act.style;
+      out.curl = act.curl ?? 0;
+    }
     if (ball.owner !== index && act.phase === 'charge') {
       pb.act = null; // the ball went (tackled, or a heavy touch): nothing to kick
       if (t.pass && t.pass.from === index && ball.owner >= 0) t.pass = null;
@@ -778,6 +873,7 @@ export function applyBall(m: AiMatch, t: TeamBrain, slot: number, index: number,
           sprint: sprintShare(me),
           stamina: me.stamina,
           range: Math.hypot(act.tx - me.x, act.ty - me.y),
+          style: act.style,
         }) * (act.kind === 'shoot' ? computerShootScale(Math.hypot(act.tx - me.x, act.ty - me.y)) : 1);
         const dir = rotate(aim.dx, aim.dy, sampleError(rng, sigma));
         out.x = dir.x * 0.15;

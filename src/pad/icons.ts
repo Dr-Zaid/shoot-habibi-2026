@@ -15,4 +15,7 @@ export const ICONS: Record<string, string> = {
   Help: draw(`<circle cx="17" cy="14" r="6.5"/><path d="M5 40c1-13 23-13 24 0M39 13v14M32 20h14"/>`),
   OK: draw(`<path d="M8 26l11 11L41 12"/>`),
   Back: draw(`<path d="M41 24H10M21 11L8 24l13 13"/>`),
+  // Round 7, section F: the Shoot button slid up (a ball lifted over a bar) and slid sideways (a ball bending in)
+  Chip: draw(`<path d="M6 42C10 10 32 6 40 30"/><path d="M28 42h16"/>${ball(40, 33, 5)}`),
+  Finesse: draw(`<path d="M8 40C26 38 36 28 37 11M29 15l8-6 5 9"/>${ball(8, 40, 5)}`),
 };

@@ -1,4 +1,4 @@
-import { BTN } from '../net/protocol';
+import { BTN, shotStyleOf } from '../net/protocol';
 import type { PadAim, PadState } from '../net/protocol';
 import type { SimInput } from './world';
 
@@ -20,6 +20,12 @@ export function inputFromPad(s: PadState, aim?: PadAim | null): SimInput {
     sprint: buttonSprint ? 1 : tilt > 0 ? tilt / 127 : 0,
     close: tilt < 0 ? -tilt / 127 : 0,
   };
+  // the shot bits (Round 7, section F): a finesse or a chip, and a finesse's way
+  const shot = shotStyleOf(s.buttons);
+  if (shot.style !== 'power') {
+    base.shotStyle = shot.style;
+    base.curl = shot.curl;
+  }
   const a = aim === undefined ? s.aim : aim;
   if (a) base.aim = { x: a.lateral, y: a.pitch, twist: a.twist };
   return base;

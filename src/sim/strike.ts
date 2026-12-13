@@ -6,13 +6,18 @@
  * backspin in rad/s (negative: topspin) and `side` sidespin in rad/s (positive: the ball curls to the left of its way). Sizes: research
  * 10.2 for the plain and the curled shot; the rest is our choice (no measurement was found) and says so in `SIM.kick.spin`.
  *
- * `KickStyle` is the way a shot is struck. Every shot of a match is 'plain' (with the curl of a twist on an aimed shot); 'dip' and 'chip'
- * have no input on the controllers yet and are asked for by the practice page only (`World.strikeStyle`).
+ * `KickStyle` is the way a shot is struck. 'plain' is the power shot (with the curl of a twist on an aimed shot). 'finesse' and 'chip'
+ * (Round 7, section F) come from the controllers through `SimInput.shotStyle`, for a person and the computer alike; 'dip' and 'curl' are
+ * asked for by the practice page only (`World.strikeStyle`).
+ *
+ * The finesse: the side of the foot, placed. Slower than the power shot at the same charge (`SIM.kick.finesse.speed`, 80 %), low, with
+ * strong sidespin that bends it back in (`curlSign` +1: to the kicker's left), and more accurate (the error model's `finesse` share). The
+ * chip: under the ball, high and soft with backspin, the charge setting its length.
  */
 import { SIM } from './config';
 import type { KickKind } from './world';
 
-export type KickStyle = 'plain' | 'curl' | 'dip' | 'chip';
+export type KickStyle = 'plain' | 'curl' | 'dip' | 'chip' | 'finesse';
 
 export interface Strike {
   /** Speed along the ground and upwards (m/s). */
@@ -32,8 +37,20 @@ export function shotBackspin(speed: number): number {
   return lerp(S.shotSlow, S.shotFast, clamp((speed - S.shotSlowSpeed) / (S.shotFastSpeed - S.shotSlowSpeed), 0, 1));
 }
 
-/** The kick of this kind at this power (0..1). `shotMax` is the kicker's own fastest shot (`body.ts`). */
-export function strike(kind: KickKind, power: number, shotMax: number = K.shootMax, style: KickStyle = 'plain'): Strike {
+/**
+ * The way a finesse bends when the shooter gives no side ('natural'): back in towards the middle of the goal the ball is struck at, so a
+ * ball aimed outside the far post comes back inside it. +1: to the left of the ball's way (`Strike.side` positive), -1: to the right.
+ * Struck straight at the middle, the strong foot's own way (a right foot's inside bends the ball left).
+ */
+export function naturalCurl(x: number, y: number, dx: number, dy: number, foot: 'left' | 'right'): 1 | -1 {
+  const gx = (dx >= 0 ? 1 : -1) * (SIM.pitch.length / 2);
+  const cross = dx * (0 - y) - dy * (gx - x); // > 0: the goal's middle is to the left of the ball's way
+  if (Math.abs(cross) < 0.02 * Math.hypot(gx - x, y)) return foot === 'right' ? 1 : -1;
+  return cross > 0 ? 1 : -1;
+}
+
+/** The kick of this kind at this power (0..1). `shotMax` is the kicker's own fastest shot (`body.ts`). `curlSign` is a finesse's way (+1 left, -1 right). */
+export function strike(kind: KickKind, power: number, shotMax: number = K.shootMax, style: KickStyle = 'plain', curlSign: number = 1): Strike {
   const pw = clamp(power, 0, 1);
   switch (kind) {
     case 'pass':
@@ -49,6 +66,11 @@ export function strike(kind: KickKind, power: number, shotMax: number = K.shootM
       if (style === 'chip') {
         const v = lerp(K.chip.min, K.chip.max, pw);
         return { h: v * Math.cos(K.chip.angle), vz: v * Math.sin(K.chip.angle), back: K.chip.back, side: 0 };
+      }
+      if (style === 'finesse') {
+        const F = K.finesse;
+        const h = lerp(K.shootMin, shotMax, pw) * F.speed;
+        return { h, vz: h * lerp(F.liftMin, F.liftMax, pw), back: shotBackspin(h) * F.back, side: (curlSign < 0 ? -1 : 1) * F.side };
       }
       if (style === 'dip') {
         const v = lerp(K.dip.min, K.dip.max, pw);

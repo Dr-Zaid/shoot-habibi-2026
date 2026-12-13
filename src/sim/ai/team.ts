@@ -81,6 +81,9 @@ export interface KickAct {
   thrown?: boolean;
   /** A cross (ai/air.ts): aimed at the planned point in the box, not led again from where the receiver is. */
   cross?: boolean;
+  /** A shot struck as a finesse or a chip (Round 7, section F; absent: the power shot), and a finesse's way (+1 it bends left, -1 right). */
+  style?: 'finesse' | 'chip';
+  curl?: number;
 }
 
 /** A pass on its way (or about to be): who is meant to get it, and where. Read by the receiver and by the team's chaser choice. */

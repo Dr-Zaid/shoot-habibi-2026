@@ -2,7 +2,8 @@
  * The human's kick assist (Milestone 3, step 6). When a person lets go of Pass, Through or Long, the ball goes to the
  * teammate best lined up with the stick, using the same pass maths as the computer players (kickmath.ts: where the ball
  * really leaves from, the receiver led by the time the ball takes) and the same error model, with the passer's own ratings.
- * Shoot keeps the stick's direction (with the error model; no aim help).
+ * Shoot keeps the stick's direction (with the error model; no aim help). A finesse (Round 7, section F) is sent off that line by its own
+ * bend, so that it bends back onto it where it meets the goal line: the stick says where it ends up, the bend says how it gets there.
  *
  * The rules, in one place:
  *  - Direction: a teammate inside a cone round the stick (round the way he faces if the stick is at rest) is chosen by
@@ -22,9 +23,12 @@ import { SIM } from '../config';
 import { passLaunchSpeed, passSpeedAfter, passStopTime, passTime } from '../ballphysics';
 import type { Rng } from '../rng';
 import { wrapPi, type KickKind, type Player } from '../world';
+import { naturalCurl, type KickStyle } from '../strike';
 import {
   aimFrom,
   errorSigma,
+  finesseTurn,
+  kickOrigin,
   HOLD_STEPS,
   launchSpeeds,
   longLanding,
@@ -104,6 +108,9 @@ export interface KickAssist {
   ax: number;
   ay: number;
   eta: number;
+  /** A shot struck as a finesse or a chip (Round 7, section F), and a finesse's way, settled here (+1 it bends left, -1 right). Absent: plain. */
+  style?: KickStyle;
+  curl?: number;
 }
 
 /** The longest hold of each button in seconds. */
@@ -229,7 +236,7 @@ function mateAt(m: AiMatch, index: number, mate: Player, t: number): { x: number
  * What happens to a kick the player at `index` lets go of. `stickX`/`stickY` is his stick at that moment, `power` the power
  * his hold gave. The random numbers come from `rng`, drawn in a fixed order (two for the error).
  */
-export function assistKick(m: AiMatch, index: number, kindIn: KickKind, stickX: number, stickY: number, power: number, rng: Rng, throwIn = false, forced?: number): KickAssist {
+export function assistKick(m: AiMatch, index: number, kindIn: KickKind, stickX: number, stickY: number, power: number, rng: Rng, throwIn = false, forced?: number, shot?: { style: 'power' | 'finesse' | 'chip'; curl: number }): KickAssist {
   // a throw-in's throw: whatever button he used, it is a pass, aimed at the teammate best lined up, with the throw's own flight
   const kind: KickKind = throwIn ? 'pass' : kindIn;
   const w = m.world;
@@ -242,6 +249,23 @@ export function assistKick(m: AiMatch, index: number, kindIn: KickKind, stickX: 
   if (kind === 'shoot') {
     const dir = m.attackDir[me.team] as number;
     range = Math.hypot((L / 2) * dir - me.x, me.y);
+    if (shot?.style === 'chip') out.style = 'chip';
+    if (shot?.style === 'finesse') {
+      out.style = 'finesse';
+      const o = kickOrigin(body, 'shoot', out.dx, out.dy);
+      out.curl = shot.curl !== 0 ? Math.sign(shot.curl) : naturalCurl(o.x, o.y, out.dx, out.dy, me.strongFoot);
+      // where the stick's line meets the goal line he attacks (no further than 40 m): the bend brings the ball back onto it there
+      const gx = (L / 2) * dir;
+      if (out.dx * dir > 0.05) {
+        const along = Math.min(40, (gx - o.x) / out.dx);
+        const turn = along > 2 ? finesseTurn(Math.max(1, Math.round(clamp(power, 0, 1) * HOLD_STEPS.shoot)), along, body.shotMax, out.curl) : null;
+        if (turn !== null) {
+          const d = rotate(out.dx, out.dy, turn);
+          out.dx = d.x;
+          out.dy = d.y;
+        }
+      }
+    }
   } else {
     // `forced`: the target the preview showed (human.ts), so what was shown is what the ball goes to
     const r = forced !== undefined ? forced : pickReceiver(m, index, aim, kind);
@@ -261,6 +285,7 @@ export function assistKick(m: AiMatch, index: number, kindIn: KickKind, stickX: 
     sprint: sprintShare(me),
     stamina: me.stamina,
     range,
+    style: out.style,
   });
   const d = rotate(out.dx, out.dy, sampleError(rng, sigma));
   out.dx = d.x;

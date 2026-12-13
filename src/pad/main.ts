@@ -11,6 +11,7 @@ import { Thumbs, WireBits } from '../input/buttons';
 import { SLIDE_MS, SWEET, fillTime, zoneOf } from '../input/charge';
 import { BUTTON_NAMES, ButtonLabels } from '../input/labels';
 import type { ButtonName } from '../input/labels';
+import { ShotGesture } from '../input/shotgesture';
 import { SteadyHold } from '../input/steady';
 import { ThumbStick, arrowOf } from '../input/stick';
 import { TiltProcessor, landscapeSideFromAngle } from '../input/tilt';
@@ -99,6 +100,8 @@ const stick = new ThumbStick();
 const thumbs = new Thumbs();
 const wire = new WireBits();
 const labels = new ButtonLabels();
+/** Round 7, section F: the Shoot button's slide (up: chip; left or right: finesse curling that way). */
+const gesture = new ShotGesture();
 const joiner = new Joiner(new PeerPadTransport(), { t: 'hello', token: tabToken() }, () => performance.now());
 
 let room = normaliseRoomCode(new URLSearchParams(location.search).get('room') ?? '');
@@ -260,7 +263,7 @@ function sendAim(now: number): void {
 
 /** The buttons under the thumbs changed: the packet first, then the words, the sound and the light. */
 function buttonsChanged(now: number): void {
-  if (wire.update(thumbs.bits, now)) {
+  if (wire.update(thumbs.bits | gesture.bits(now), now)) {
     sendAim(now); // the computer strikes a free kick with the aim it has when Shoot is let go: make it the newest
     sendNow(now);
   }
@@ -334,7 +337,8 @@ function onDown(e: PointerEvent): void {
     else stick.down(x, y);
     redraw();
   } else {
-    thumbs.down(id, x, y);
+    // Shoot with its attack meaning: the thumb stays Shoot wherever it slides, and the slide picks the shot (src/input/shotgesture.ts)
+    if (thumbs.down(id, x, y) === BTN.shoot && !menu && labels.modeOf('shoot') === 'attack') gesture.begin(id, x, y);
     buttonsChanged(now);
   }
   hideTiltPicture();
@@ -348,12 +352,18 @@ function onMove(e: PointerEvent): void {
     t.y = y;
   }
   if (id === stickId) stickTo(x, y, performance.now());
-  else if (thumbs.has(id) && thumbs.move(id, x, y)) buttonsChanged(performance.now());
+  else if (gesture.has(id)) {
+    if (gesture.move(id, x, y)) {
+      audio.play('tick'); // the thumb feels the shot change
+      buttonsChanged(performance.now());
+    }
+  } else if (thumbs.has(id) && thumbs.move(id, x, y)) buttonsChanged(performance.now());
 }
 
 function lift(id: number): void {
   touches.delete(id);
   const now = performance.now();
+  gesture.end(id, now);
   if (id === stickId) {
     stickId = -1;
     stick.up();
@@ -390,6 +400,7 @@ function letGo(): void {
   const busy = stickId !== -1 || thumbs.bits !== 0 || wire.bits !== 0;
   touches.clear();
   thumbs.clear();
+  gesture.clear();
   wire.clear();
   pressed.clear();
   stickId = -1;
@@ -404,7 +415,7 @@ function letGo(): void {
 /** Sixty times a second, whatever the thumbs do. */
 function beat(): void {
   const now = performance.now();
-  const edge = wire.update(thumbs.bits, now);
+  const edge = wire.update(thumbs.bits | gesture.bits(now), now);
   if (edge || now - lastSent >= BEAT_SKIP_MS) {
     sendNow(now);
     if (linked()) sendAim(now);
@@ -480,7 +491,7 @@ function draw(): void {
   let more = false;
   for (const n of BUTTON_NAMES) {
     const p = parts[n];
-    const word = menu ? (n === 'pass' ? 'OK' : 'Back') : labels.text(n);
+    const word = menu ? (n === 'pass' ? 'OK' : 'Back') : (n === 'shoot' && gesture.word()) || labels.text(n);
     if (drawn.words[n] !== word) {
       drawn.words[n] = word;
       p.word.textContent = word;
@@ -490,6 +501,8 @@ function draw(): void {
     }
     p.el.classList.toggle('defence', !menu && labels.modeOf(n) === 'defence');
     p.el.classList.toggle('slide', word === 'Slide');
+    // a finesse slid left bends the other way: its picture is mirrored
+    if (n === 'shoot') p.icon.style.transform = word === 'Finesse' && gesture.zone === 'left' ? 'scaleX(-1)' : '';
     const hold = pressed.get(n);
     p.el.classList.toggle('down', !!hold);
     const full = hold && !menu ? fillTime(n, hold.mode) : 0;
