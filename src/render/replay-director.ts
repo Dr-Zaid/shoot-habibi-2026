@@ -667,7 +667,8 @@ export class Director {
     const look = this.series(curve, 9, (f, out) => {
       rec.ballAt(f, out);
       // before the ball arrives the frame already waits near the goal
-      const t = clamp((s.frame - f) / 36, 0, 1);
+      const approach = clamp((s.frame - f) / 36, 0, 1);
+      const t = approach * approach * (3 - 2 * approach);
       out[0] += (gx - out[0]) * 0.45 * t;
       out[1] += (s.crossY * 0.8 - out[1]) * 0.45 * t;
       out[2] = out[2] * 0.6 + 0.42;
@@ -680,7 +681,7 @@ export class Director {
       const d = Math.hypot(y - s.crossY, o);
       places.push({
         off: [s.side * o, y, h],
-        move: [0, -side * 0.3, 0.05],
+        move: [0, -side * 0.41, 0.09],
         fov: clamp(lensFor(3.1, d), 20, 46),
         taste: 0.12 * Math.abs(d - 5.5) + (o > 0 ? 0.5 : 0) + 0.35 * Math.abs(h - 0.5) + (side === near ? 0.15 : 0),
       });

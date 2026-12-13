@@ -85,6 +85,7 @@ export interface TraceSegment {
 }
 
 export interface TraceDef {
+  finish?: 'chip' | 'finesse';
   name: string;
   /** Optional point the head looks at (the ball, later), by time in seconds from the start. */
   look?: (t: number) => { x: number; y: number };
@@ -768,6 +769,7 @@ const airScratch = makeAirView();
 
 export function runTrace(def: TraceDef): TraceStep[] {
   const world = new World();
+  if (def.finish) world.strikeStyle[0] = def.finish === 'chip' ? 'chip' : 'curl';
   world.setActive(0, true);
   const p = world.players[0]!;
   p.x = def.startX;

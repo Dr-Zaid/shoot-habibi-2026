@@ -41,6 +41,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const MODE = process.env.SHEET_MODE === 'stick' ? 'stick' : 'body';
 const BODIES = process.env.SHEET_BODIES || 'both';
 const JOBS = [
+  ...['chip','finesse'].map(action => ({ action, speed: 4.5, span: 16, cols: 8, cameras: ['side34', 'match'] })),
+  ...Object.entries({ official: 4, flag: 0, quick: 6, longStride: 6, receive: 1, loss: 2, tired: 4, away: 0 }).map(([action, speed]) => ({
+    action, speed, frames: Array.from({ length: 12 }, (_, i) => i * (action === 'away' ? 18 : 5)), cols: 6, cameras: ['side34'],
+  })),
   { action: 'turnaround', speed: 0, frames: [0, 45, 90, 135, 180, 225, 270, 315], cols: 4, cameras: ['close'] },
   { action: 'rest', name: 'faces', speed: 0, frames: [0], cols: 1, cameras: ['faceFront', 'face34', 'faceSide'], cellW: 1000, cellH: 1120 },
   { action: 'lineup', speed: 0, frames: [0, 1], cols: 1, cameras: ['close'], cellW: 1600, cellH: 620 },
@@ -69,12 +73,19 @@ const JOBS = [
   { action: 'knockedDown', speed: 0, span: 16, cols: 8, cameras: ['side', 'side34', 'match'] },
   { action: 'throwIn', speed: 0, span: 16, cols: 8, cameras: ['side', 'side34', 'match'] },
   // the goalkeeper (src/review/keeper-scenes.ts): 16 frames over each save, from his side and from in front
-  ...['Set', 'Low', 'High', 'Tips', 'Held', 'Miss', 'Catch', 'Over', 'Punch', 'Block', 'Scoop', 'Spread', 'Roll', 'Punt', 'MatchPenalty'].map((n) => ({ action: `keeper${n}`, speed: 0, span: 16, cols: 4, cameras: ['close', 'side34'], cellW: 480, cellH: 300 })),
+  ...['Set', 'Low', 'High', 'Tips', 'Held', 'Miss', 'Catch', 'Over', 'Punch', 'Block', 'Scoop', 'Spread', 'Roll', 'Punt', 'MatchPenalty'].map((n) => ({ action: `keeper${n}`, speed: 0, span: 16, cols: 4, cameras: ['close', 'side34', 'match'], cellW: 480, cellH: 300 })),
 ].filter((j) => !ONLY || ONLY.includes(j.name ?? j.action));
 if (JOBS.length === 0) { console.error('no such action: ' + ONLY.join(',')); process.exit(2); }
 
 function findChromium() {
   const cache = join(homedir(), 'Library', 'Caches', 'ms-playwright');
+  if (process.env.SHEET_METAL) {
+    for (const n of readdirSync(cache).filter(n => /^chromium-\d+$/.test(n)).sort().reverse()) {
+      const exe = join(cache, n, 'chrome-mac-arm64', 'Google Chrome for Testing.app', 'Contents', 'MacOS', 'Google Chrome for Testing');
+      if (existsSync(exe)) return exe;
+    }
+    throw Error('Metal capture needs full Chromium');
+  }
   const names = readdirSync(cache).filter((n) => n.startsWith('chromium_headless_shell-')).sort().reverse();
   for (const n of names) for (const sub of readdirSync(join(cache, n))) for (const bin of ['chrome-headless-shell', 'headless_shell']) {
     const p = join(cache, n, sub, bin); if (existsSync(p)) return p;
@@ -92,7 +103,7 @@ const stopServer = () => { try { process.kill(-server.pid, 'SIGTERM'); } catch {
 let browser;
 try {
   browser = await chromium.launch({ executablePath: findChromium(), headless: true,
-    args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+    args: process.env.SHEET_METAL ? ['--headless=new', '--mute-audio', '--use-angle=metal'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   const ctx = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1440, height: 810 }, deviceScaleFactor: 1 });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => console.log('[review] pageerror', e.message));

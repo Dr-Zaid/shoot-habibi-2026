@@ -1,3 +1,4 @@
+import { officialArms } from '../motion/official';
 /**
  * The actions the review page can show. Later steps add pass, shot and the rest here.
  * Each action says how long its loop is (in 60 Hz steps) and writes the solver's pose for an exact step.
@@ -17,7 +18,7 @@
  * Pass and shot (step 4) do the same with the ball: the solver reads the kick and the ball from the simulation each
  * step, and the ball is drawn where the simulation has it.
  */
-import { Locomotion, makeDribbleView, makeKickView, restPose, stepLength, type Pose, type Skeleton } from '../motion';
+import { SIDE_FOOT, Locomotion, makeDribbleView, makeKickView, restPose, stepLength, type Pose, type Skeleton } from '../motion';
 import { SIM } from '../sim/config';
 import {
   CIRCLE,
@@ -79,7 +80,9 @@ export interface ActionDef {
 }
 
 /** One solver per action, replayed from the start whenever an earlier frame or another speed is asked for. */
+type Situation = 'quick' | 'longStride' | 'receive' | 'loss' | 'tired' | 'away';
 class GaitDriver {
+  constructor(private situation?: Situation) {}
   private loco: Locomotion | null = null;
   private skel: Skeleton | null = null;
   private speed = -1;
@@ -112,6 +115,14 @@ class GaitDriver {
       // the simulation's own rule: speed rises at `accel` to the target, position moves by speed x dt
       this.v = Math.min(speed, this.v + SIM.player.accel * SIM.dt);
       this.x += this.v * SIM.dt;
+      if (this.situation) {
+        const frameNow = this.done - this.warmup(speed);
+        const distance = this.situation === 'receive' ? Math.max(0.5, 10 - frameNow / 5) : 32;
+        loco.setLookTarget(this.x + distance, 0);
+        const cue = this.situation;
+        loco.situation(cue === 'quick' ? 99 : cue === 'longStride' ? 50 : 75, cue === 'tired' ? 0.05 : 1,
+          cue === 'receive' ? distance / 12 : -1, cue === 'loss' && frameNow === 5, Math.max(0, frameNow), 0, cue === 'away');
+      }
       loco.step(this.x, 0, 0, this.v);
       this.done++;
     }
@@ -129,8 +140,8 @@ function copyPose(src: Pose, out: Pose): void {
   out.local.set(src.local);
 }
 
-function gaitAction(label: string, defaultSpeed: number): ActionDef {
-  const driver = new GaitDriver();
+function gaitAction(label: string, defaultSpeed: number, situation?: Situation): ActionDef {
+  const driver = new GaitDriver(situation);
   return {
     label,
     defaultSpeed,
@@ -195,7 +206,10 @@ class TraceDriver {
       this.def.control?.(s.t, loco);
       loco.setAction(s.act);
       loco.setAir(s.air);
-      loco.setKick(fillKickView(s, this.view));
+      fillKickView(s, this.view);
+      this.view.finish = this.def.finish ?? 'plain';
+      if (this.def.finish === 'finesse') this.view.style = this.view.chargeStyle = SIDE_FOOT;
+      loco.setKick(this.view);
       loco.setDribble(fillDribbleView(s, this.dview));
       if (s.act.throwState !== 0) {
         // (as the game page's feed does: his arms throw it, his legs stay as they are)
@@ -304,6 +318,18 @@ function dribbleSprintAction(): ActionDef {
   };
 }
 
+export function flagWeight(frame: number): number {
+  return Math.sin(Math.PI * 0.5 * Math.min(1, Math.max(0, Math.min(frame - 6, 61 - frame) / 22))) ** 2;
+}
+
+function officialAction(flag: boolean): ActionDef {
+  const run = gaitAction(flag ? 'Assistant' : 'Referee', flag ? 0 : 4);
+  return { ...run, loopFrames: () => 66, pose(s, f, v, out) {
+    run.pose(s, f, v, out);
+    officialArms(out.local, flag ? flagWeight(f) : 0);
+  }};
+}
+
 export const ACTIONS: Record<string, ActionDef> = {
   rest: {
     label: 'Rest pose',
@@ -312,6 +338,14 @@ export const ACTIONS: Record<string, ActionDef> = {
       restPose(skel, out);
     },
   },
+  official: officialAction(false),
+  flag: officialAction(true),
+  quick: gaitAction('Fast runner', 6, 'quick'),
+  longStride: gaitAction('Relaxed runner', 6, 'longStride'),
+  receive: gaitAction('Incoming pass', 1, 'receive'),
+  loss: gaitAction('Possession lost', 2, 'loss'),
+  tired: gaitAction('Low stamina', 4, 'tired'),
+  away: gaitAction('Off ball', 0, 'away'),
   walk: gaitAction('Walk', 1.4),
   jog: gaitAction('Jog', SIM.player.jogSpeed),
   sprint: gaitAction('Sprint', SIM.player.sprintSpeed),
@@ -333,6 +367,8 @@ export const ACTIONS: Record<string, ActionDef> = {
   dribble: traceAction('Dribble at a jog (the ball is pushed once a stride)', TRACE_DRIBBLE, ['dribble', 0.5], 3, [0.43, 1.1], SIM.player.jogSpeed),
   dribbleSprint: dribbleSprintAction(),
   pass: traceAction('Pass from a jog (side-foot)', TRACE_PASS, ['let go', -0.5], 2.5, [0.3, 1.05], SIM.player.jogSpeed),
+  chip: traceAction('Chip', { ...TRACE_SHOT, finish: 'chip' }, ['let go', -0.5], 2.5, [20 / 60, 65 / 60], SIM.player.jogSpeed),
+  finesse: traceAction('Finesse', { ...TRACE_SHOT, finish: 'finesse' }, ['let go', -0.5], 2.5, [20 / 60, 65 / 60], SIM.player.jogSpeed),
   shot: traceAction('Shot from a jog (instep), full power', TRACE_SHOT, ['let go', -0.5], 2.5, [20 / 60, 65 / 60], SIM.player.jogSpeed),
   shotLow: traceAction('Shot from a jog (instep), low power', TRACE_SHOT_LOW, ['let go', -0.5], 2.5, [20 / 60, 65 / 60], SIM.player.jogSpeed),
   shotSprint: traceAction('Shot from a sprint (instep), full power', TRACE_SHOT_SPRINT, ['let go', -0.5], 2.5, [20 / 60, 65 / 60], SIM.player.sprintSpeed),

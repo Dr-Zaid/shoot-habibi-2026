@@ -323,19 +323,19 @@ class ScorerCamera {
       this.cutAway(director, moment);
     }
     const drift = 1 - Math.exp(-dt * 2.4);
-    p.round += (this.want.round - p.round) * drift;
+    p.round += wrap(this.want.round - p.round) * drift;
     p.height += (this.want.height - p.height) * drift;
-    const away = p.away * (still ? 1 : 1 - 0.045 * Math.min(2.6, this.age));
+    const away = p.away * (still ? 1 : 1 - 0.12 * Math.sin(Math.min(1, this.age / 2.6) * Math.PI / 2) ** 2);
     v.x = this.soft[0]! + Math.cos(p.round) * away;
     v.y = this.soft[1]! + Math.sin(p.round) * away;
     v.z = p.height;
     v.tx = this.soft[0]!;
     v.ty = this.soft[1]!;
-    v.tz = 1.22;
+    v.tz = 1.19 + .10 * (1 - Math.exp(-this.age * 1.2));
     v.fx = this.at[0]!;
     v.fy = this.at[1]!;
     v.fz = 1.2;
-    v.fov = lensFor(2.1, p.away);
+    v.fov = lensFor(2.25, p.away);
     // room on the side he faces
     v.sx = 0.16 * Math.sin(p.round - this.facing);
     v.sy = -0.02;

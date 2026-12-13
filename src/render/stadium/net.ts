@@ -140,11 +140,13 @@ export class GoalNet {
     this.hit.steps++;
     if (hit && !this.touching) {
       const direction = axis === 0 ? this.side : axis === 1 ? 1 : -Math.sign(ball.y);
+      // A driven shot loads more neighbouring knots than a glancing touch.
+      const spread = .16 + .18 * THREE.MathUtils.smoothstep(this.speed, 4, 29);
       const impulse = direction * THREE.MathUtils.clamp(this.speed * .64, 2, 17);
       for (let k = 0; k < this.rest.length; k += 3) {
         if (this.fixed[k / 3]) continue;
         const r2 = (this.rest[k]! - dx) ** 2 + (this.rest[k + 1]! - ball.z) ** 2 + (this.rest[k + 2]! + ball.y) ** 2;
-        this.velocity[k + axis]! += Math.exp(-r2 / .28) * impulse;
+        this.velocity[k + axis]! += Math.exp(-r2 / spread) * impulse;
       }
       if (this.speed > 4) Object.assign(this.hit, { axis, way: direction, steps: 0 });
       this.active = 132;
@@ -163,7 +165,7 @@ export class GoalNet {
         const offset = p[k]! - this.rest[k]!;
         let pull = 0;
         for (const n of neighbours) pull += p[3 * n + a]! - this.rest[3 * n + a]! - offset;
-        this.velocity[k] = .938 * this.velocity[k]! + SIM.dt * (780 * pull - 66 * offset);
+        this.velocity[k] = (.947 - .014 * Math.min(1, Math.abs(offset))) * this.velocity[k]! + SIM.dt * (780 * pull - 66 * offset);
       }
     }
     for (let k = 0; k < p.length; k++) p[k]! += SIM.dt * this.velocity[k]!;

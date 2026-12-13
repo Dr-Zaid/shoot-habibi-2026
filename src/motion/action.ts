@@ -262,6 +262,21 @@ export class ActionBody {
       this.blend(this.from, this.target, e, x, y, out, 0);
       this.weight = 1 - e;
     }
+    if (this.kind === ACT.knocked) {
+      // Reach before impact, then fold a knee under the hips while pressing up.
+      const rise = this.phase === P_OUT;
+      const pulse = 4 * e * (1 - e);
+      const knee = this.lead === 0 ? J.kneeL : J.kneeR;
+      const addPitch = (joint: number, degrees: number) => {
+        quatFromAxisAngle(this.qa, 0, 0, 1, 0, degrees * DEG * pulse);
+        quatMul(out.local, joint * 4, this.qa, 0, out.local, joint * 4);
+      };
+      addPitch(J.shoulderL, rise ? -20 : -29);
+      addPitch(J.shoulderR, rise ? -16 : -24);
+      addPitch(J.spine, rise ? 18 : 8);
+      addPitch(knee, rise ? 44 : 17);
+      addPitch(this.lead === 0 ? J.hipL : J.hipR, rise ? -48 : -12);
+    }
     this.lift(out);
     if (this.phase === P_OUT && u >= 1) {
       this.active = false;

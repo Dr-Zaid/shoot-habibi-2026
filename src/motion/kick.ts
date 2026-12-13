@@ -21,6 +21,7 @@ export const INSTEP: KickStyle = 1;
  * Feet are 0 = left, 1 = right.
  */
 export interface KickView {
+  finish?: 'chip' | 'finesse' | 'plain';
   /** The ball is his (or loose within his kicking reach): a held kick button shows the backswing. */
   canKick: boolean;
   /** His strong foot. */

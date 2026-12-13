@@ -202,6 +202,7 @@ export interface FeedRig {
   shiftY: number;
   hold: number;
   /** He is jockeying: backing off a carrier in front of him, drawn facing the carrier (`JOCKEY`). */
+  owned: boolean;
   jockey: boolean;
 }
 
@@ -249,6 +250,7 @@ export class SolverFeed {
       shiftX: 0,
       shiftY: 0,
       hold: 0,
+      owned: false,
       jockey: false,
     }));
   }
@@ -312,6 +314,17 @@ export class SolverFeed {
       rig.py = p.y;
       if (i === scorer) loco.celebrate(CELEB.armsWide);
       loco.setLookTarget(b.x, b.y);
+      const dx = b.x - p.x, dy = b.y - p.y;
+      const r = world.lastKick;
+      const lost = rig.owned && !rig.reset && b.owner !== i && !(r.player === i && r.step === world.steps - 1);
+      rig.owned = b.owner === i;
+      if (!keeper) {
+        const vv = b.vx * b.vx + b.vy * b.vy;
+        const pass = b.owner < 0 && r.player !== i && world.players[r.player]?.team === p.team && r.kind !== 'shoot';
+        const eta = pass && vv > 4 ? -(dx * b.vx + dy * b.vy) / vv : -1;
+        const near = eta > 0 && eta < 1 && Math.hypot(dx + eta * b.vx, dy + eta * b.vy) < 2;
+        loco.situation(p.ratings.pace ?? 75, p.stamina, near ? eta : -1, lost, world.steps, i, dx * dx + dy * dy > 400 && !near);
+      }
       loco.setAction(fillActionView(world, i, p, rig.action));
       loco.setAir(fillAirView(world, p, rig.air));
       rig.hands = rig.action.throwState !== THROW.none;
@@ -392,11 +405,14 @@ export class SolverFeed {
     const released = r.player === i && r.step === world.steps - 1 && r.kind !== 'throw' && r.part === 'foot';
     v.canKick = (b.owner === i || (b.owner < 0 && Math.hypot(b.x - p.x, b.y - p.y) <= SIM.kick.kickReach)) && b.z <= 0.8 && b.inNet === 0;
     v.strongFoot = p.strongFoot === 'left' ? 0 : 1;
-    v.chargeStyle = chargeKind ? styleOf(chargeKind) : INSTEP;
+    const style: string = k.active ? k.style : world.strikeStyle[i] ?? 'plain';
+    v.finish = (k.active ? k.kind : chargeKind) !== 'shoot' ? 'plain'
+      : style === 'chip' ? 'chip' : style === 'finesse' || style === 'curl' ? 'finesse' : 'plain';
+    v.chargeStyle = v.finish === 'finesse' ? SIDE_FOOT : chargeKind ? styleOf(chargeKind) : INSTEP;
     v.charge = chargeKind ? Math.min(1, chargeTime / HOLD_MAX[chargeKind]) : 0;
     v.chargeTime = chargeKind ? chargeTime : 0;
     v.pending = k.active;
-    v.style = styleOf(k.kind);
+    v.style = v.finish === 'finesse' ? SIDE_FOOT : styleOf(k.kind);
     v.foot = k.foot === 'left' ? 0 : 1;
     v.stepsLeft = k.stepsLeft;
     v.steps = k.steps;

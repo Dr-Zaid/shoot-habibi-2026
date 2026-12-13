@@ -46,10 +46,14 @@ export function headPoints(cast: Cast, head: number): HeadPoints {
   const step = h.real(`pos-${id}`);
   const [cx, cy, cz] = h.meta.centre;
   const pos = new Float32Array(base.length);
+  const width = 0.065 * Math.sin(2.4 * (head + 1));
   for (let i = 0; i < pos.length; i += 3) {
     pos[i] = base[i]! + step[i]! + cx;
     pos[i + 1] = base[i + 1]! + step[i + 1]! + cy;
     pos[i + 2] = base[i + 2]! + step[i + 2]! + cz;
+    // Localised below the eyes, fading before the neck seam.
+    const jaw = Math.exp(-(((pos[i + 2]! - cz + 0.067) / 0.033) ** 2));
+    pos[i + 1] = cy + (pos[i + 1]! - cy) * (1 + width * jaw);
   }
   const out = { pos, nrm: smoothNormals(pos, h.whole('level0'), h.whole('weld')), open: h.real(`open-${id}`) };
   by.set(head, out);
@@ -156,8 +160,9 @@ class CloseUp {
   readonly look: THREE.Vector2;
   /** The face's movements now (blink, joy, effort, pain, anger), shared by the skin and the brows and lashes on it. */
   readonly face: number[];
+  readonly pull = { value: 0 };
 
-  constructor(squad: Squad, man: Human, who: number, keeper: boolean) {
+  constructor(squad: Squad, man: Human, who: number, readonly keeper: boolean) {
     const { cast, wardrobe } = squad;
     const me = man.person;
     const head = cast.heads.meta.heads[me.head]!;
@@ -175,7 +180,7 @@ class CloseUp {
     const drawn: [string, THREE.BufferGeometry | null, () => THREE.MeshStandardMaterial][] = [
       ['skin', parts.skin, () => skinMaterial(wardrobe, who, skin)],
       ['eyes', parts.eyes, () => eye],
-      ['kit', parts.kit, () => kitMaterial(wardrobe, who)],
+      ['kit', parts.kit, () => kitMaterial(wardrobe, who, this.pull)],
       ['pile', parts.pile, () => pileMaterial(wardrobe, me.hair, curly, ((parts.pile?.userData.layers as number | undefined) ?? 1), cast.heads.meta.masks.names.indexOf(`cut-${me.cut}`))],
       ['cards', parts.cards, () => hairMaterial(wardrobe, me.hair, 'core')],
       ['cards', parts.cards, () => hairMaterial(wardrobe, me.hair, 'soft')],
@@ -625,10 +630,12 @@ export class Squad {
     const t = (now + i * 1.37) % period;
     const face = close.face;
     face[0] = t < 0.14 ? Math.sin((Math.PI * t) / 0.14) : 0;
-    face[1] = joy;
-    face[2] = effort;
+    // A raised saving arm is not a celebration. Follow the arm swing at the waist.
+    close.pull.value = man.bones[9]!.quaternion.y - man.bones[16]!.quaternion.y;
+    face[1] = joy * (1 - pain) * (close.keeper ? 0 : 1);
+    face[2] = effort * (0.78 + 0.12 * Math.sin(now * 7 + i));
     face[3] = pain;
-    face[4] = 0;
+    face[4] = (0.09 + 0.21 * effort) * (1 - joy) * (1 - pain);
     if (this.faceHold) for (let q = 0; q < face.length; q++) face[q] = this.faceHold[q] ?? 0;
     // the eyes: the ball in the head's own frame (x ahead, y to his left, z up)
     const head = man.bones[4]!;

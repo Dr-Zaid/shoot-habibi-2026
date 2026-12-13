@@ -64,7 +64,7 @@ const fragmentShader = `
 export class PlayerShadows {
   private readonly contact = new THREE.InstancedMesh(
     new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
-    new THREE.MeshBasicMaterial({ map: contactTexture(), transparent: true, opacity: 0.48, depthWrite: false }), 66,
+    new THREE.MeshBasicMaterial({ map: contactTexture(), transparent: true, opacity: 0.57, depthWrite: false }), 66,
   );
   private readonly transform = new THREE.Matrix4();
   private readonly geometry = new THREE.InstancedBufferGeometry();
@@ -115,8 +115,16 @@ export class PlayerShadows {
         const wide = joint === J.pelvis;
         const weight = Math.max(0, 1 - m[13] / (wide ? 1.65 : 0.42));
         if (!weight) continue;
-        this.transform.makeScale((wide ? 1.9 : .56) * weight, 1, (wide ? 1.6 : .52) * weight);
-        this.transform.setPosition(m[12], .012, m[14]);
+        if (wide) {
+          this.transform.makeScale(1.9 * weight, 1, 1.6 * weight);
+          this.transform.setPosition(m[12], .012, m[14]);
+        } else {
+          // The ellipse follows the sole from heel to toe as the foot pivots.
+          const toe = body.bones[joint === J.ankleL ? J.toeL : J.toeR]!.matrixWorld.elements;
+          const x = toe[12] - m[12], z = toe[14] - m[14];
+          const a = Math.atan2(z, x), c = Math.cos(a) * weight, s = Math.sin(a) * weight;
+          this.transform.set(.77*c, 0, -.42*s, m[12]+.48*x, 0, 1, 0, .012, .77*s, 0, .42*c, m[14]+.48*z, 0, 0, 0, 1);
+        }
         this.contact.setMatrixAt(this.contact.count++, this.transform);
       }
       for (let i = 0; i < count; i++) {
