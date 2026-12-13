@@ -397,12 +397,19 @@ export class KeeperLocomotion extends Locomotion {
     const n = 14;
     this.upright(n);
     // (up quickly when he has to run)
-    this.go(HZ, lerp(0.935, 0.8, c) * k, n, Math.hypot(this.velX, this.velY) > 0.04 ? 0.07 : 0.035);
+    // Shift the base one boot at a time, settling before the save.
+    const rock = c * (this.view.contact > 16 ? Math.sin(this.since * 0.105) : 0);
+    this.go(HZ, lerp(0.935, 0.775 + 0.026 * rock * rock, c) * k, n, Math.hypot(this.velX, this.velY) > 0.04 ? 0.07 : 0.035);
     this.trunk(lerp(1, 20, c) * DEG, lerp(2, 18, c) * DEG, 0, 0, n);
     this.feetAt(lerp(0.13, 0.235, c));
     for (let f = 0; f < 2; f++) {
+      const i = f * 2;
+      this.home[i] = this.home[i]! - Math.sin(this.s[FACE]!) * rock * 0.055 * k;
+      this.home[i+1] = this.home[i+1]! + Math.cos(this.s[FACE]!) * rock * 0.055 * k;
+    }
+    for (let f = 0; f < 2; f++) {
       const sg = f === 0 ? 1 : -1;
-      this.go3(PALM + f * 3, lerp(0.12, 0.43, c) * k, sg * lerp(0.28, 0.27, c) * k, lerp(-0.48, -0.1, c) * k, n, 0.07);
+      this.go3(PALM + f * 3, lerp(0.12, 0.43, c) * k, sg * lerp(0.28, 0.31, c) * k, lerp(-0.48, -0.1, c) * k, n, 0.07);
       this.go(HAND + f, c * 0.8, n);
     }
     this.lookAtBall(10);
@@ -526,13 +533,13 @@ export class KeeperLocomotion extends Locomotion {
     const cap = (n <= 6 ? 0.3 : 0.2) * k;
     for (let f = 0; f < 2; f++) {
       const sg = f === 0 ? 1 : -1;
-      let a = lerp(0.6, -0.38, hug) * KEEP.grip, c = 0.8 * KEEP.grip;
+      let a = lerp(0.6, -0.46, hug) * KEEP.grip, c = 0.8 * KEEP.grip;
       if (one === f) {
         a = KEEP.grip + 0.045 * k;
         c = 0;
       } else if (one >= 0) {
-        a = 0.24 * k;
-        c = 0.16 * k;
+        a = 0.21 * k;
+        c = 0.14 * k;
       }
       this.go3(PALM + f * 3, x + sx * a + sg * lx * c, y + sy * a + sg * ly * c, z + sz * a + sg * lz * c - 0.45 * KEEP.grip * hug, n, cap);
       this.go(HAND + f, 1, Math.max(1, Math.min(n, 8)));
@@ -558,8 +565,8 @@ export class KeeperLocomotion extends Locomotion {
     this.go(SPIN, 0, n);
     const stride = lowness * across * clamp(d, 0, 0.9) * 0.62;
     this.feetAt(lerp(0.2, 0.26, lowness), d > 0.05 ? (x / d) * stride : 0, d > 0.05 ? (y / d) * stride : 0);
-    this.oneHand = -1;
-    this.reach(x, y, z, n, -1);
+    this.oneHand = this.doing === 'punch' ? (this.side(x, y) >= 0 ? 0 : 1) : -1;
+    this.reach(x, y, z, n, this.oneHand);
     this.lookAtBall(6);
   }
 
@@ -637,10 +644,10 @@ export class KeeperLocomotion extends Locomotion {
     const gone = w.diveStep;
     for (let f = 0; f < 2; f++) {
       const near = f === lead;
-      if (this.foot[f] !== AIR && (this.strained[f] === 1 || Math.hypot(this.s[TX]!, this.s[TY]!) > 1.05 || (near ? gone > w.diveSteps * 0.62 : gone > w.diveSteps * 0.16))) this.lift(f);
+      if (this.foot[f] !== AIR && (this.strained[f] === 1 || Math.hypot(this.s[TX]!, this.s[TY]!) > 0.96 || (near ? gone > w.diveSteps * 0.54 : gone > w.diveSteps * 0.16))) this.lift(f);
       this.strained[f] = 0;
       const sg = f === 0 ? 1 : -1;
-      if (this.foot[f] === STAND) this.roll[f] = (near ? 52 : 40) * DEG * smooth(near ? (gone / w.diveSteps - 0.12) / 0.4 : gone / (w.diveSteps * 0.2));
+      if (this.foot[f] === STAND) this.roll[f] = (near ? 56 : 43) * DEG * smooth(near ? (gone / w.diveSteps - 0.07) / 0.36 : gone / (w.diveSteps * 0.2));
       if (near) this.go3(FOOT + f * 3, -0.14 * k, sg * 0.1 * k, -0.8 * k, 14, 0.09);
       else this.go3(FOOT + f * 3, lerp(0.06, 0.15, high) * k, sg * 0.14 * k, lerp(-0.68, -0.57, high) * k, 14, 0.09);
       if (this.foot[f] === AIR) this.go(FREE + f, 1, 10);
@@ -670,7 +677,7 @@ export class KeeperLocomotion extends Locomotion {
     this.go(HY, this.diveY * trail + oy * forward, n, 0.07);
     // (the height follows the simulation's own climb or fall, from the crouch he pushed off from)
     const u = clamp(w.diveStep / w.diveSteps, 0, 1);
-    this.go(HZ, w.bodyNowZ - lerp(0.1, bodyZ - hips, smooth(u * 1.6)), 3, 0.085);
+    this.go(HZ, w.bodyNowZ - lerp(0.1, bodyZ - hips, smooth(u * 1.6)) - 0.04 * (1 - smooth(u * 4)), 3, 0.085);
     this.go(TX, this.diveX * tip * share, n, 0.17);
     this.go(TY, this.diveY * tip * share, n, 0.17);
     this.trunk(0, 0, -this.side(this.diveX, this.diveY) * tip * (1 - share), 0, n);
@@ -727,7 +734,7 @@ export class KeeperLocomotion extends Locomotion {
       this.s[HZ] = this.s[HZ]! + this.v[HZ]!;
       this.go(TX, this.diveX * 80 * DEG, n, 0.12);
       this.go(TY, this.diveY * 80 * DEG, n, 0.12);
-      this.go(SPIN, dir * (w.holding ? 22 : 34) * DEG, 24, 0.05);
+      this.go(SPIN, dir * (w.holding ? 26 : 39) * DEG, 24, 0.05);
       this.trunk(0, (w.holding ? 34 : 14) * DEG, -dir * 4 * DEG, 0, 16);
       const sgn = lead === 0 ? 1 : -1;
       const curl = w.holding ? 1 : 0.35;
@@ -762,12 +769,12 @@ export class KeeperLocomotion extends Locomotion {
     this.go(TX, this.diveX * a, n, 0.1);
     this.go(TY, this.diveY * a, n, 0.1);
     this.go(SPIN, 0, n, 0.08);
-    this.go(HZ, (first ? 0.36 : rise < 38 ? 0.56 : 0.8) * k, first ? 16 : 14, 0.035);
+    this.go(HZ, (first ? 0.34 : rise < 38 ? 0.54 : 0.8) * k, first ? 16 : 14, 0.035);
     this.trunk((first ? 16 : rise < 38 ? 30 : 20) * DEG, 24 * DEG, 0, 0, n);
     this.feetAt(0.2);
     // the far foot comes under him first; the near knee stays down until he pushes up from it
     // (once his trunk is coming up: a foot planted under a body still lying over would fold the hip shut)
-    if (this.foot[far] === AIR && rise > 16) this.stepTo(far, x, y, 15);
+    if (this.foot[far] === AIR && rise > 14) this.stepTo(far, x, y, 15);
     if (this.foot[lead] === AIR) {
       if (rise > 34) this.stepTo(lead, x, y, 14);
       else {
@@ -945,7 +952,7 @@ export class KeeperLocomotion extends Locomotion {
     }
     if (!busy && this.foot[0] === STAND && this.foot[1] === STAND) {
       let worst = -1;
-      let most = 0.075 * this.size;
+      let most = (this.doing === 'set' ? 0.049 : 0.075) * this.size;
       for (let f = 0; f < 2; f++) {
         const ex = x + this.home[f * 2]! - this.at[f * 4]!;
         const ey = y + this.home[f * 2 + 1]! - this.at[f * 4 + 1]!;
@@ -1205,6 +1212,17 @@ export class KeeperLocomotion extends Locomotion {
     }
     if (this.limit(q, 12, 62 * DEG) && mode === STAND) this.strained[f] = 1;
     quatCopy(pose.local, a * 4, q, 12);
+    // Release the boot before the lateral split forces the hip past its range.
+    if (this.flying()) {
+      rotateVec(p3, 0, pose.local, h * 4, 0, 0, -1);
+      const sign = f === 0 ? 1 : -1;
+      if (sign * p3[1]! > 0.96) {
+        this.strained[f] = 1;
+        const r = Math.hypot(p3[0]!, p3[2]!) || 1;
+        quatFromAxisAngle(q, 0, sign * p3[2]! / r, 0, -sign * p3[0]! / r, Math.acos(0.96) - Math.acos(Math.min(1, sign * p3[1]!)));
+        quatMul(pose.local, h * 4, q, 0, pose.local, h * 4);
+      }
+    }
   }
 
   private armTo(f: number, w: number): void {
