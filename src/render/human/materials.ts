@@ -45,7 +45,7 @@ const SKIN_LIGHT = swap(
   'reflectedLight.directDiffuse += irradiance * diffuseBRDF * ( 1.0 - F );',
   `
   float facing = dot( geometryNormal, directLight.direction );
-  vec3 sink = vec3( 0.30, 0.115, 0.06 );
+  vec3 sink = vec3( 0.24, 0.085, 0.045 );
   vec3 soft = saturate( ( vec3( facing ) + sink ) / ( 1.0 + sink ) );
   soft *= soft * ( 3.0 - 2.0 * soft ) * 0.35 + 0.65;
   // thin parts (ears, the edge of the nose) let light from behind through
@@ -55,20 +55,33 @@ const SKIN_LIGHT = swap(
 `,
 );
 
+/**
+ * In a match he is a hundred pixels tall and most of what makes him solid is smaller than a pixel. So with distance the
+ * broad light is pushed a little: lower and inner parts darker, a cool edge where the floodlights behind catch him. Close
+ * up it does nothing. `amount` is there to compare with and without.
+ */
+export const farLight = { value: 1 };
+const FAR = `
+  float far = farLight * smoothstep( 8.0, 26.0, length( vViewPosition ) );
+  float upward = dot( normal, normalize( ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz ) );
+  float farShade = mix( 1.0, 0.62 + 0.5 * smoothstep( -0.75, 0.8, upward ), far );
+  float farEdge = far * pow( 1.0 - saturate( dot( normal, normalize( vViewPosition ) ) ), 2.2 ) * smoothstep( -0.35, 0.5, upward );
+`;
+
 export function skinMaterial(t: HumanTextures, env: THREE.Texture): THREE.MeshStandardMaterial {
-  const m = new THREE.MeshStandardMaterial({ map: t.skin, normalMap: t.pores, normalScale: new THREE.Vector2(0.8, 0.8), roughness: 1, envMap: env, envMapIntensity: 0.7 });
+  const m = new THREE.MeshStandardMaterial({ map: t.skin, normalMap: t.pores, normalScale: new THREE.Vector2(1.5, 1.5), roughness: 1, envMap: env, envMapIntensity: 0.7 });
   m.onBeforeCompile = (shader) => {
     withPoint(shader);
     let f = shader.fragmentShader;
     f = swap(f, '#include <lights_physical_pars_fragment>', SKIN_LIGHT);
     f = swap(f, '#include <roughnessmap_fragment>', `
       float poreLight = texture2D( normalMap, vNormalMapUv ).b;
-      float roughnessFactor = mix( 0.66, 0.44, ( vPoint.g - 0.5 ) * 2.0 ) + 0.16 * ( 0.75 - poreLight );
-      diffuseColor.rgb *= 0.94 + 0.08 * poreLight;
+      float roughnessFactor = mix( 0.64, 0.46, saturate( ( vPoint.g - 0.5 ) * 2.0 ) ) + 0.3 * ( 0.75 - poreLight );
+      diffuseColor.rgb *= 0.9 + 0.13 * poreLight;
     `);
     // the tile's blue is the height of the skin, not part of the slope
     f = swap(f, '#include <normal_fragment_maps>', `
-      vec2 pore = ( texture2D( normalMap, vNormalMapUv ).xy * 2.0 - 1.0 ) * normalScale;
+      vec2 pore = ( texture2D( normalMap, vNormalMapUv ).xy * 2.0 - 1.0 ) * normalScale * smoothstep( 0.1, 0.5, vPoint.g );
       normal = normalize( tbn * vec3( pore, 1.0 ) );
     `);
     f = swap(f, '#include <aomap_fragment>', `
@@ -79,7 +92,13 @@ export function skinMaterial(t: HumanTextures, env: THREE.Texture): THREE.MeshSt
       reflectedLight.directDiffuse *= mix( vec3( 1.0 ), crease, 0.55 );
       reflectedLight.indirectSpecular *= open * open;
       reflectedLight.directSpecular *= smoothstep( 0.1, 0.7, open );
+      ${FAR}
+      reflectedLight.directDiffuse *= farShade;
+      reflectedLight.indirectDiffuse *= farShade;
+      reflectedLight.indirectDiffuse += farEdge * ( diffuseColor.rgb * 0.5 + vec3( 0.04, 0.05, 0.07 ) );
     `);
+    shader.uniforms.farLight = farLight;
+    f = `uniform float farLight;\n${f}`;
     shader.fragmentShader = f;
   };
   return m;
@@ -106,36 +125,60 @@ export function eyeMaterial(t: HumanTextures, env: THREE.Texture): THREE.MeshSta
   return m;
 }
 
-/** Hair (cut-out cards), or with `fine` the brows and lashes (a few hairs over skin, blended so each stays soft). */
-export function hairMaterial(t: HumanTextures, env: THREE.Texture, colour: string, fine = false): THREE.MeshStandardMaterial {
-  const m = new THREE.MeshStandardMaterial({ map: t.hair, color: 0xffffff, roughness: 1, envMap: env, envMapIntensity: 0.28, side: THREE.DoubleSide });
-  if (fine) {
+/** Hair shines in a band across the strands, not in a spot: a clear one near white and a wider one in its own colour. */
+const HAIR_LIGHT = swap(
+  swap(THREE.ShaderChunk.lights_physical_pars_fragment, 'reflectedLight.directSpecular += irradiance * specularBRDF * material.multiScatteringCompensation;', `
+  float away = saturate( dot( geometryNormal, directLight.direction ) * 0.65 + 0.35 );
+  vec3 halfway = normalize( directLight.direction + geometryViewDir );
+  float along1 = dot( normalize( strandWay + geometryNormal * ( 0.10 + 0.12 * strandLight ) ), halfway );
+  float along2 = dot( normalize( strandWay - geometryNormal * 0.12 ), halfway );
+  float band1 = pow( sqrt( max( 0.0, 1.0 - along1 * along1 ) ), 110.0 );
+  float band2 = pow( sqrt( max( 0.0, 1.0 - along2 * along2 ) ), 22.0 );
+  reflectedLight.directSpecular += away * directLight.color * ( band1 * 0.1 * strandLight + band2 * 1.1 * hairTone ) * strandShine;
+`),
+  'reflectedLight.directDiffuse += irradiance * diffuseBRDF * ( 1.0 - F );',
+  'reflectedLight.directDiffuse += away * directLight.color * diffuseBRDF;',
+);
+
+/**
+ * Hair is drawn in two goes: `core`, the solid middle of each lock, cut out and sorted by depth; then `soft`, the same locks
+ * blended, which adds the fine ends the cut leaves ragged. `fine` is the brows and lashes: single hairs over skin, blended.
+ */
+export type HairPass = 'core' | 'soft' | 'fine';
+
+export function hairMaterial(t: HumanTextures, env: THREE.Texture, colour: string, pass: HairPass): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial({ map: t.hair, color: 0xffffff, roughness: 1, envMap: env, envMapIntensity: 0.3, side: THREE.DoubleSide });
+  if (pass === 'core') {
+    m.alphaTest = 0.5;
+    m.alphaToCoverage = true;
+  } else {
     m.transparent = true;
     m.depthWrite = false;
-  } else {
-    m.alphaTest = 0.36;
-    m.alphaToCoverage = true;
+    if (pass === 'soft') m.alphaTest = 0.02;
   }
   const tone = { value: new THREE.Color(colour) };
   m.onBeforeCompile = (shader) => {
     withPoint(shader);
     shader.uniforms.hairTone = tone;
-    let f = `uniform vec3 hairTone;\n${shader.fragmentShader}`;
+    let f = `uniform vec3 hairTone;\nvec3 strandWay;\nfloat strandLight, strandShine;\n${shader.fragmentShader}`;
+    f = swap(f, '#include <lights_physical_pars_fragment>', HAIR_LIGHT);
     f = swap(f, '#include <map_fragment>', `
       #include <map_fragment>
-      float strand = sampledDiffuseColor.r;
       float head = step( 0.5, vPoint.b );
-      diffuseColor.rgb = hairTone * mix( 1.5, ( 0.4 + 1.3 * strand * strand ), head ) * vPoint.r;
+      strandLight = sampledDiffuseColor.r;
+      strandShine = head * vPoint.r;
+      diffuseColor.rgb = hairTone * mix( 1.35, 0.5 + 1.1 * strandLight, head ) * vPoint.r;
       diffuseColor.a = sampledDiffuseColor.a * mix( vPoint.g, 1.0, head );
     `);
-    f = swap(f, '#include <roughnessmap_fragment>', 'float roughnessFactor = mix( 0.9, 0.7 - 0.15 * strand, head );');
-    // a card is lit the same from both sides
-    f = swap(f, '#include <normal_fragment_begin>', swap(THREE.ShaderChunk.normal_fragment_begin, 'gl_FrontFacing ? 1.0 : - 1.0', '1.0'));
+    f = swap(f, '#include <roughnessmap_fragment>', 'float roughnessFactor = 0.8;');
+    // a card is lit the same from both sides; the way its strands run is the way its picture runs
+    f = swap(f, '#include <normal_fragment_begin>', `${swap(THREE.ShaderChunk.normal_fragment_begin, 'gl_FrontFacing ? 1.0 : - 1.0', '1.0')}
+      vec3 px = dFdx( - vViewPosition ), py = dFdy( - vViewPosition );
+      vec2 ux = dFdx( vMapUv ), uy = dFdy( vMapUv );
+      strandWay = normalize( ( py * ux.x - px * uy.x ) * sign( ux.x * uy.y - uy.x * ux.y ) + vec3( 1e-5 ) );
+    `);
     f = swap(f, '#include <aomap_fragment>', `
-      // the shine of hair takes the colour of the hair
-      vec3 shine = ( hairTone * 5.0 + 0.04 ) * head * vPoint.r;
-      reflectedLight.directSpecular *= ( 0.04 + 0.2 * strand ) * shine;
-      reflectedLight.indirectSpecular *= 0.6 * strand * shine;
+      reflectedLight.indirectSpecular *= 0.5 * strandLight * strandShine * ( hairTone * 4.0 + 0.1 );
     `);
     shader.fragmentShader = f;
   };
@@ -196,7 +239,9 @@ export function kitMaterial(t: HumanTextures, env: THREE.Texture, kit: KitColour
       backSpot: toNumber(spots.back, 0.3),
       frontSpot: toNumber(spots.front, 0.125),
     });
+    shader.uniforms.farLight = farLight;
     let f = `
+      uniform float farLight;
       uniform sampler2D kitZones, kitKnit, kitNumber;
       uniform vec3 kitShirt, kitTrim, kitShorts, kitSocks, kitBoots, kitNumberTone;
       uniform mat3 backSpot, frontSpot;
@@ -214,8 +259,11 @@ export function kitMaterial(t: HumanTextures, env: THREE.Texture, kit: KitColour
       float knitAt = part.r + part.g + 0.4 * part.b;
       vec3 base = kitShirt * part.r + kitShorts * part.g + kitSocks * part.b + kitBoots * boot;
       base *= 1.0 + 0.16 * zone.g * part.r;
+      // an edge is a slope in the picture; it is cut here, as sharp as the screen allows at any distance
+      float cut = max( fwidth( zone.r ), 0.015 );
+      float trimAt = smoothstep( 0.5 - cut, 0.5 + cut, zone.r );
       vec3 trim = mix( kitTrim, kitShirt, part.g );
-      base = mix( base, trim, zone.r );
+      base = mix( base, trim, trimAt );
       float num = part.r * max( numberAt( backSpot, vec2( kuv.x, 1.0 - kuv.y ) ), numberAt( frontSpot, vec2( kuv.x, 1.0 - kuv.y ) ) );
       num = smoothstep( 0.4, 0.6, num );
       base = mix( base, kitNumberTone, num );
@@ -223,10 +271,12 @@ export function kitMaterial(t: HumanTextures, env: THREE.Texture, kit: KitColour
       vec3 knit = texture2D( kitKnit, kuv * 62.0 ).rgb;
       float knitHere = knitAt * ( 1.0 - 0.85 * num );
       base *= mix( 1.0, 0.82 + 0.24 * knit.b, knitHere );
+      // woven cloth gives back less light, and less pure a colour, than the paint chip it is named after
+      base = mix( vec3( dot( base, vec3( 0.3, 0.59, 0.11 ) ) ), base, mix( 1.0, 0.9, knitAt ) ) * mix( 1.0, 0.78, min( 1.0, knitAt ) );
       diffuseColor.rgb = base;
       float openAt = formAt.b;
     `);
-    f = swap(f, '#include <roughnessmap_fragment>', 'float roughnessFactor = mix( mix( 0.78, 0.5, num ), mix( 0.36, 0.55, zone.r ), boot );');
+    f = swap(f, '#include <roughnessmap_fragment>', 'float roughnessFactor = mix( mix( 0.78, 0.5, num ), mix( 0.36, 0.55, trimAt ), boot );');
     f = swap(f, '#include <normal_fragment_maps>', `
       vec2 slope = formAt.xy * 2.0 - 1.0;
       slope.y = - slope.y; // drawn with up as up; the picture is counted from the top
@@ -236,7 +286,7 @@ export function kitMaterial(t: HumanTextures, env: THREE.Texture, kit: KitColour
     f = swap(f, '#include <aomap_fragment>', `
       float open = openAt * openAt * 0.35 + openAt * 0.65;
       // the inside of a sleeve or a leg is dark
-      if ( ! gl_FrontFacing ) open *= 0.35;
+      if ( ! gl_FrontFacing ) open *= 0.5;
       reflectedLight.indirectDiffuse *= open;
       reflectedLight.directDiffuse *= mix( 1.0, open, 0.5 );
       reflectedLight.indirectSpecular *= open;
@@ -244,6 +294,11 @@ export function kitMaterial(t: HumanTextures, env: THREE.Texture, kit: KitColour
       // the fuzz of cloth catches light at its edges
       float rimAt = pow( 1.0 - saturate( dot( normal, normalize( vViewPosition ) ) ), 3.0 );
       reflectedLight.indirectDiffuse += reflectedLight.indirectDiffuse * rimAt * 1.2 * ( 1.0 - boot );
+      ${FAR}
+      farShade *= mix( 1.0, openAt * openAt, far * 0.6 );
+      reflectedLight.directDiffuse *= farShade;
+      reflectedLight.indirectDiffuse *= farShade;
+      reflectedLight.indirectDiffuse += farEdge * ( diffuseColor.rgb * 0.55 + vec3( 0.05, 0.06, 0.085 ) );
     `);
     shader.fragmentShader = f;
   };

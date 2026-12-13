@@ -1,0 +1,547 @@
+{
+  "id": "brazil",
+  "name": "Brazil",
+  "shortName": "BRA",
+  "type": "national",
+  "placeholder": false,
+  "draftNames": true,
+  "character": "Flair and tricks everywhere. Defending is somebody else's job.",
+  "crest": "assets/crests/brazil.svg",
+  "kits": {
+    "home": {
+      "main": "#f6c400",
+      "second": "#0b8a3c",
+      "numberColour": "#14142b",
+      "pattern": "sash",
+      "shorts": "#1d3f9b",
+      "socks": "#f6c400"
+    },
+    "away": {
+      "main": "#1d3f9b",
+      "second": "#f6c400",
+      "numberColour": "#0a0420",
+      "pattern": "halves",
+      "shorts": "#ffffff",
+      "socks": "#1d3f9b"
+    }
+  },
+  "formation": "4-4-2",
+  "style": {
+    "pressing": 0.5,
+    "tempo": 0.8,
+    "width": 0.85,
+    "directness": 0.4,
+    "lineHeight": 0.6
+  },
+  "traits": [
+    "flair",
+    "dribbling",
+    "showboat"
+  ],
+  "players": [
+    {
+      "name": "Colanderinho",
+      "number": 1,
+      "position": "GK",
+      "strongFoot": "right",
+      "height": 1.84,
+      "ratings": {
+        "pace": 61,
+        "acceleration": 58,
+        "stamina": 63,
+        "passing": 63,
+        "shooting": 29,
+        "shotPower": 54,
+        "dribbling": 31,
+        "tackling": 26,
+        "heading": 37,
+        "strength": 60,
+        "goalkeeping": 73
+      },
+      "look": {
+        "skin": "brown",
+        "hair": "bald",
+        "hairColour": "#3a2a1e",
+        "beard": "none",
+        "build": 0.98
+      },
+      "character": "Made of holes. Saves everything anyway."
+    },
+    {
+      "name": "Shawarminho",
+      "number": 3,
+      "position": "LB",
+      "strongFoot": "left",
+      "height": 1.75,
+      "ratings": {
+        "pace": 92,
+        "acceleration": 79,
+        "stamina": 84,
+        "passing": 61,
+        "shooting": 40,
+        "shotPower": 54,
+        "dribbling": 76,
+        "tackling": 54,
+        "heading": 46,
+        "strength": 58,
+        "goalkeeping": 13
+      },
+      "look": {
+        "skin": "fair",
+        "hair": "short",
+        "hairColour": "#6b4a2a",
+        "beard": "stubble",
+        "build": 1.01
+      },
+      "character": "Overlaps all game and turns like a skewer on the spit."
+    },
+    {
+      "name": "Mansafinho",
+      "number": 4,
+      "position": "CB",
+      "strongFoot": "right",
+      "height": 1.88,
+      "ratings": {
+        "pace": 50,
+        "acceleration": 60,
+        "stamina": 71,
+        "passing": 55,
+        "shooting": 29,
+        "shotPower": 57,
+        "dribbling": 49,
+        "tackling": 79,
+        "heading": 79,
+        "strength": 80,
+        "goalkeeping": 11
+      },
+      "look": {
+        "skin": "tan",
+        "hair": "short",
+        "hairColour": "#b08a52",
+        "beard": "stubble",
+        "build": 1.08
+      },
+      "character": "A very big dinner. Nobody gets past him."
+    },
+    {
+      "name": "Kebabinho",
+      "number": 5,
+      "position": "CB",
+      "strongFoot": "left",
+      "height": 1.85,
+      "ratings": {
+        "pace": 61,
+        "acceleration": 62,
+        "stamina": 71,
+        "passing": 65,
+        "shooting": 32,
+        "shotPower": 55,
+        "dribbling": 65,
+        "tackling": 67,
+        "heading": 66,
+        "strength": 73,
+        "goalkeeping": 9
+      },
+      "look": {
+        "skin": "tan",
+        "hair": "curlyTop",
+        "hairColour": "#2b1b12",
+        "beard": "none",
+        "build": 0.96
+      },
+      "character": "Long, grilled, and surprisingly good with the ball."
+    },
+    {
+      "name": "Tabboulinho",
+      "number": 2,
+      "position": "RB",
+      "strongFoot": "right",
+      "height": 1.79,
+      "ratings": {
+        "pace": 90,
+        "acceleration": 76,
+        "stamina": 81,
+        "passing": 59,
+        "shooting": 39,
+        "shotPower": 59,
+        "dribbling": 78,
+        "tackling": 53,
+        "heading": 48,
+        "strength": 57,
+        "goalkeeping": 12
+      },
+      "look": {
+        "skin": "olive",
+        "hair": "short",
+        "hairColour": "#5a3a20",
+        "beard": "goatee",
+        "build": 1
+      },
+      "character": "Chops everything fine and still runs all day."
+    },
+    {
+      "name": "Falafelinho",
+      "number": 11,
+      "position": "LM",
+      "strongFoot": "right",
+      "height": 1.71,
+      "ratings": {
+        "pace": 89,
+        "acceleration": 93,
+        "stamina": 75,
+        "passing": 59,
+        "shooting": 54,
+        "shotPower": 47,
+        "dribbling": 96,
+        "tackling": 37,
+        "heading": 28,
+        "strength": 34,
+        "goalkeeping": 8
+      },
+      "look": {
+        "skin": "olive",
+        "hair": "short",
+        "hairColour": "#5a3a20",
+        "beard": "stubble",
+        "build": 0.97
+      },
+      "character": "Small, round, crunchy. Cannot be caught, will not be stopped."
+    },
+    {
+      "name": "Hummusinho",
+      "number": 8,
+      "position": "CM",
+      "strongFoot": "left",
+      "height": 1.74,
+      "ratings": {
+        "pace": 67,
+        "acceleration": 67,
+        "stamina": 81,
+        "passing": 85,
+        "shooting": 65,
+        "shotPower": 62,
+        "dribbling": 79,
+        "tackling": 48,
+        "heading": 36,
+        "strength": 51,
+        "goalkeeping": 7
+      },
+      "look": {
+        "skin": "olive",
+        "hair": "short",
+        "hairColour": "#16100c",
+        "beard": "none",
+        "build": 1
+      },
+      "character": "Smooth. Spreads the ball to everyone."
+    },
+    {
+      "name": "Pitainho",
+      "number": 6,
+      "position": "CM",
+      "strongFoot": "right",
+      "height": 1.75,
+      "ratings": {
+        "pace": 70,
+        "acceleration": 70,
+        "stamina": 91,
+        "passing": 67,
+        "shooting": 51,
+        "shotPower": 65,
+        "dribbling": 64,
+        "tackling": 65,
+        "heading": 38,
+        "strength": 62,
+        "goalkeeping": 13
+      },
+      "look": {
+        "skin": "tan",
+        "hair": "short",
+        "hairColour": "#5a3a20",
+        "beard": "none",
+        "build": 1.03
+      },
+      "character": "Pockets everything that comes near."
+    },
+    {
+      "name": "Sambousekinho",
+      "number": 7,
+      "position": "RM",
+      "strongFoot": "left",
+      "height": 1.67,
+      "ratings": {
+        "pace": 92,
+        "acceleration": 93,
+        "stamina": 77,
+        "passing": 62,
+        "shooting": 54,
+        "shotPower": 53,
+        "dribbling": 99,
+        "tackling": 30,
+        "heading": 29,
+        "strength": 28,
+        "goalkeeping": 13
+      },
+      "look": {
+        "skin": "deep",
+        "hair": "buzz",
+        "hairColour": "#2b1b12",
+        "beard": "none",
+        "build": 0.93
+      },
+      "character": "Folds defenders in half and leaves them there."
+    },
+    {
+      "name": "Kunafinho",
+      "number": 9,
+      "position": "ST",
+      "strongFoot": "right",
+      "height": 1.75,
+      "ratings": {
+        "pace": 82,
+        "acceleration": 88,
+        "stamina": 53,
+        "passing": 42,
+        "shooting": 78,
+        "shotPower": 88,
+        "dribbling": 73,
+        "tackling": 19,
+        "heading": 59,
+        "strength": 54,
+        "goalkeeping": 8
+      },
+      "look": {
+        "skin": "brown",
+        "hair": "curlyTop",
+        "hairColour": "#4a3020",
+        "beard": "none",
+        "build": 1.02
+      },
+      "character": "A sweet finish. The celebration is the cheesy part."
+    },
+    {
+      "name": "Fattoushinho",
+      "number": 10,
+      "position": "ST",
+      "strongFoot": "left",
+      "height": 1.81,
+      "ratings": {
+        "pace": 86,
+        "acceleration": 87,
+        "stamina": 54,
+        "passing": 54,
+        "shooting": 70,
+        "shotPower": 86,
+        "dribbling": 81,
+        "tackling": 20,
+        "heading": 65,
+        "strength": 62,
+        "goalkeeping": 5
+      },
+      "look": {
+        "skin": "light",
+        "hair": "short",
+        "hairColour": "#2b1b12",
+        "beard": "none",
+        "build": 0.97
+      },
+      "character": "Crunchy, tricky, and brings freshness up front."
+    },
+    {
+      "name": "Spatulinho",
+      "number": 12,
+      "position": "GK",
+      "strongFoot": "right",
+      "height": 1.93,
+      "ratings": {
+        "pace": 54,
+        "acceleration": 58,
+        "stamina": 65,
+        "passing": 48,
+        "shooting": 27,
+        "shotPower": 60,
+        "dribbling": 30,
+        "tackling": 26,
+        "heading": 37,
+        "strength": 65,
+        "goalkeeping": 69
+      },
+      "look": {
+        "skin": "deep",
+        "hair": "curlyTop",
+        "hairColour": "#2b1b12",
+        "beard": "none",
+        "build": 1.04
+      },
+      "character": "Flips every shot back out of play."
+    },
+    {
+      "name": "Labninho",
+      "number": 13,
+      "position": "CB",
+      "strongFoot": "right",
+      "height": 1.88,
+      "ratings": {
+        "pace": 50,
+        "acceleration": 56,
+        "stamina": 70,
+        "passing": 58,
+        "shooting": 34,
+        "shotPower": 56,
+        "dribbling": 48,
+        "tackling": 74,
+        "heading": 81,
+        "strength": 83,
+        "goalkeeping": 11
+      },
+      "look": {
+        "skin": "deep",
+        "hair": "curlyTop",
+        "hairColour": "#1c1c1c",
+        "beard": "goatee",
+        "build": 1.07
+      },
+      "character": "Thick, creamy, and hard to get through."
+    },
+    {
+      "name": "Sahlabinho",
+      "number": 14,
+      "position": "RB",
+      "strongFoot": "left",
+      "height": 1.76,
+      "ratings": {
+        "pace": 88,
+        "acceleration": 83,
+        "stamina": 85,
+        "passing": 60,
+        "shooting": 39,
+        "shotPower": 52,
+        "dribbling": 74,
+        "tackling": 58,
+        "heading": 41,
+        "strength": 59,
+        "goalkeeping": 8
+      },
+      "look": {
+        "skin": "brown",
+        "hair": "curlyTop",
+        "hairColour": "#2b1b12",
+        "beard": "stubble",
+        "build": 1.03
+      },
+      "character": "Warm, sweet, and runs on cinnamon."
+    },
+    {
+      "name": "Masgoufinho",
+      "number": 15,
+      "position": "CM",
+      "strongFoot": "right",
+      "height": 1.74,
+      "ratings": {
+        "pace": 73,
+        "acceleration": 68,
+        "stamina": 76,
+        "passing": 85,
+        "shooting": 66,
+        "shotPower": 69,
+        "dribbling": 80,
+        "tackling": 54,
+        "heading": 36,
+        "strength": 56,
+        "goalkeeping": 13
+      },
+      "look": {
+        "skin": "light",
+        "hair": "short",
+        "hairColour": "#2b1b12",
+        "beard": "none",
+        "build": 0.99
+      },
+      "character": "Grilled on both sides. Reads the game twice."
+    },
+    {
+      "name": "Shorbinho",
+      "number": 16,
+      "position": "LM",
+      "strongFoot": "left",
+      "height": 1.66,
+      "ratings": {
+        "pace": 89,
+        "acceleration": 97,
+        "stamina": 72,
+        "passing": 63,
+        "shooting": 57,
+        "shotPower": 47,
+        "dribbling": 99,
+        "tackling": 33,
+        "heading": 28,
+        "strength": 34,
+        "goalkeeping": 7
+      },
+      "look": {
+        "skin": "tan",
+        "hair": "curlyTop",
+        "hairColour": "#b08a52",
+        "beard": "stubble",
+        "build": 0.94
+      },
+      "character": "Comes on when it is cold and warms the game up."
+    },
+    {
+      "name": "Zaatarinho",
+      "number": 17,
+      "position": "ST",
+      "strongFoot": "right",
+      "height": 1.78,
+      "ratings": {
+        "pace": 81,
+        "acceleration": 91,
+        "stamina": 59,
+        "passing": 39,
+        "shooting": 79,
+        "shotPower": 89,
+        "dribbling": 74,
+        "tackling": 20,
+        "heading": 59,
+        "strength": 55,
+        "goalkeeping": 6
+      },
+      "look": {
+        "skin": "fair",
+        "hair": "short",
+        "hairColour": "#16100c",
+        "beard": "goatee",
+        "build": 1.02
+      },
+      "character": "Sprinkled on for the last ten minutes."
+    },
+    {
+      "name": "Tahininho",
+      "number": 18,
+      "position": "CM",
+      "strongFoot": "right",
+      "height": 1.73,
+      "ratings": {
+        "pace": 70,
+        "acceleration": 71,
+        "stamina": 94,
+        "passing": 68,
+        "shooting": 52,
+        "shotPower": 65,
+        "dribbling": 71,
+        "tackling": 70,
+        "heading": 36,
+        "strength": 63,
+        "goalkeeping": 11
+      },
+      "look": {
+        "skin": "brown",
+        "hair": "bald",
+        "hairColour": "#3a2a1e",
+        "beard": "none",
+        "build": 0.99
+      },
+      "character": "Pours into every gap in the midfield."
+    }
+  ]
+}

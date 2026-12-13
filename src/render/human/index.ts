@@ -8,7 +8,7 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import { JOINT_COUNT, makeSkeleton, type Pose } from '../../motion';
 import type { Character, CharacterLook } from '../character';
 import { eyeMaterial, hairMaterial, kitMaterial, skinMaterial, studioLight, type HumanTextures, type NumberSpot } from './materials';
-import { BONE_COUNT, BONE_PARENT, HELPERS_A_SIDE, boneOffsets, helperTurns } from './rig';
+import { BONE_COUNT, BONE_PARENT, H, HELPERS_A_SIDE, boneOffsets, helper, helperTurns, shortsHang } from './rig';
 
 interface Extras {
   person: string;
@@ -85,6 +85,7 @@ export function buildHuman(asset: HumanAsset, look: HumanLook): Character {
   const skel = makeSkeleton(extras.height, extras.build);
   const bind = Float64Array.from(extras.bind);
   const extra = new Float64Array(HELPERS_A_SIDE * 8);
+  const hang = new Float64Array(6);
 
   const bones: THREE.Bone[] = [];
   const off = boneOffsets(skel);
@@ -97,8 +98,12 @@ export function buildHuman(asset: HumanAsset, look: HumanLook): Character {
     if (p >= 0) bones[p]!.add(b);
   }
   const pelvis = bones[0]!;
-  const turnBones = (local: Float64Array): void => {
+  const [legL, legR] = [helper(H.shortsLeg, true), helper(H.shortsLeg, false)];
+  const turnBones = (root: Float64Array, local: Float64Array): void => {
     helperTurns(local, bind, extra);
+    shortsHang(root, local, hang);
+    bones[legL]!.position.set(off[legL * 3]! + hang[0]!, off[legL * 3 + 1]! + hang[1]!, off[legL * 3 + 2]! + hang[2]!);
+    bones[legR]!.position.set(off[legR * 3]! + hang[3]!, off[legR * 3 + 1]! + hang[4]!, off[legR * 3 + 2]! + hang[5]!);
     for (let j = 1; j < JOINT_COUNT; j++) bones[j]!.quaternion.set(local[j * 4]!, local[j * 4 + 1]!, local[j * 4 + 2]!, local[j * 4 + 3]!);
     for (let j = JOINT_COUNT; j < BONE_COUNT; j++) {
       const o = (j - JOINT_COUNT) * 4;
@@ -106,12 +111,20 @@ export function buildHuman(asset: HumanAsset, look: HumanLook): Character {
     }
   };
 
-  const materials = [skinMaterial(textures, env), eyeMaterial(textures, env), hairMaterial(textures, env, extras.hair), hairMaterial(textures, env, extras.hair, true), kitMaterial(textures, env, look.kit, look.number, extras.numberSpots)];
-  const meshes = PARTS.map((part, i) => {
-    const m = new THREE.SkinnedMesh(geometry[part], materials[i]!);
+  const drawn: [(typeof PARTS)[number], THREE.MeshStandardMaterial][] = [
+    ['skin', skinMaterial(textures, env)],
+    ['eyes', eyeMaterial(textures, env)],
+    ['kit', kitMaterial(textures, env, look.kit, look.number, extras.numberSpots)],
+    ['hair', hairMaterial(textures, env, extras.hair, 'core')],
+    ['hair', hairMaterial(textures, env, extras.hair, 'soft')],
+    ['fine', hairMaterial(textures, env, extras.hair, 'fine')],
+  ];
+  const meshes = drawn.map(([part, material], i) => {
+    const m = new THREE.SkinnedMesh(geometry[part], material);
     m.name = part;
+    m.renderOrder = i; // the blended hair goes on after everything solid
     m.frustumCulled = false; // the root bone carries him round the pitch
-    m.castShadow = part !== 'eyes' && part !== 'fine';
+    m.castShadow = part !== 'eyes' && !material.transparent;
     m.receiveShadow = true;
     return m;
   });
@@ -121,7 +134,7 @@ export function buildHuman(asset: HumanAsset, look: HumanLook): Character {
   for (const m of meshes) root.add(m);
   main.add(pelvis);
   // the skin is bound in the pose he was modelled in (arms held out), then every pose is a turn away from that
-  turnBones(bind);
+  turnBones(Float64Array.of(0, 0, 0, 1), bind);
   root.updateMatrixWorld(true);
   const skeleton = new THREE.Skeleton(bones);
   for (const m of meshes) m.bind(skeleton, main.matrixWorld);
@@ -138,10 +151,10 @@ export function buildHuman(asset: HumanAsset, look: HumanLook): Character {
       const rr = pose.rootRot;
       pelvis.position.set(rp[0]!, rp[1]!, rp[2]!);
       pelvis.quaternion.set(rr[0]!, rr[1]!, rr[2]!, rr[3]!).normalize();
-      turnBones(pose.local);
+      turnBones(rr, pose.local);
     },
     dispose(): void {
-      for (const m of materials) m.dispose();
+      for (const [, m] of drawn) m.dispose();
       skeleton.dispose();
     },
   };

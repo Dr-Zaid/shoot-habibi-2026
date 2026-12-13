@@ -3,14 +3,14 @@
  */
 import qrcode from 'qrcode-generator';
 import { GameSound } from '../audio';
-import { AWAY_TEST, HOME_TEST } from '../data/teams';
+import { AWAY_TEST, HOME_TEST, teamById } from '../data/teams';
 import { KeyboardController } from '../input/keyboard';
 import { BTN, padUrl } from '../net/protocol';
 import type { PadState } from '../net/protocol';
 import { Room } from '../net/room';
 import type { ControllerInfo } from '../net/room';
 import { PeerHostTransport } from '../net/transport';
-import { PLAYER_LOOKS, matchLooks } from '../render/kits';
+import { PLAYER_LOOKS, matchLooks, resolveKits } from '../render/kits';
 import { GoalShow } from '../render/replay';
 import { Stage } from '../render/stage';
 import { DIFFICULTIES, type Difficulty } from '../sim/ai';
@@ -53,7 +53,13 @@ let halfMinutes: HalfMinutes = (HALF_MINUTES_OPTIONS as readonly number[]).inclu
 let difficulty: Difficulty = (DIFFICULTIES as readonly string[]).includes(params.get('difficulty') ?? '') ? (params.get('difficulty') as Difficulty) : 'normal';
 const urlSeed = intParam('seed');
 const urlKickoff = intParam('kickoff') === 0 ? 0 : intParam('kickoff') === 1 ? 1 : null;
-const TEAMS = [HOME_TEST, AWAY_TEST] as const;
+/** The two teams of the match: the test teams unless the address says `?home=brazil&away=prompt-united` (any of the eight, by id). */
+const HOME_TEAM = teamById(params.get('home') ?? '') ?? HOME_TEST;
+const AWAY_TEAM = teamById(params.get('away') ?? '') ?? AWAY_TEST;
+const TEAMS = [HOME_TEAM, AWAY_TEAM] as const;
+/** What each side wears today: the away team changes when its first kit clashes. */
+const worn = resolveKits(HOME_TEAM, AWAY_TEAM);
+const KITS = [worn.home, worn.away] as const;
 
 const keyboard = new KeyboardController();
 keyboard.attach();
@@ -229,7 +235,7 @@ function seatsNow(): { team: 0 | 1 }[] {
 function rebuildMatch(seedOverride?: number): void {
   goalShow?.cancel();
   const seed = seedOverride ?? urlSeed ?? 1 + Math.floor(Math.random() * 0x7ffffffe);
-  match = new Match(HOME_TEST, AWAY_TEST, {
+  match = new Match(HOME_TEAM, AWAY_TEAM, {
     seed,
     halfMinutes,
     difficulty,
@@ -272,10 +278,10 @@ function setMode(next: Mode): void {
   pauseMenu?.close();
   acc = 0;
   if (mode === 'match') {
-    stage?.setPlayers(matchLooks(HOME_TEST, AWAY_TEST));
+    stage?.setPlayers(matchLooks(HOME_TEAM, AWAY_TEAM));
     lobbyHidden = false;
     $('overlay').classList.add('hidden');
-    hud.setTeams(HOME_TEST, AWAY_TEST);
+    hud.setTeams(HOME_TEAM, AWAY_TEAM);
     hud.show(true);
     rebuildMatch();
   } else {
@@ -524,14 +530,14 @@ function drawFrame(frameDt: number): void {
   if (mode === 'match' && match) {
     const seats = match.control?.seats.length ?? 0;
     if (goalShow?.active && !manual && goalShow.frame(frameDt, acc / SIM.dt, paused)) {
-      if (!goalShow.holding) hud.update(match, performance.now(), [HOME_TEST, AWAY_TEST]);
+      if (!goalShow.holding) hud.update(match, performance.now(), [HOME_TEAM, AWAY_TEAM]);
       return;
     }
     stage?.draw(world, frameDt, {
       controlled: (match.control?.snapshot() ?? []) as readonly number[],
       passTargets: Array.from({ length: seats }, (_, h) => match!.passPreview(h)),
     });
-    hud.update(match, performance.now(), [HOME_TEST, AWAY_TEST]);
+    hud.update(match, performance.now(), [HOME_TEAM, AWAY_TEAM]);
   } else {
     stage?.draw(world, frameDt);
   }
@@ -652,10 +658,10 @@ function boot(): void {
     close: () => setPaused(false),
     footer: sound.row(),
   });
-  hud.setTeams(HOME_TEST, AWAY_TEST);
+  hud.setTeams(HOME_TEAM, AWAY_TEAM);
   try {
-    stage = new Stage($<HTMLCanvasElement>('scene'), mode === 'match' ? matchLooks(HOME_TEST, AWAY_TEST) : PLAYER_LOOKS);
-    goalShow = new GoalShow(stage, (m, i, team) => ({ number: i >= 0 ? shirtNumber(m, i) : undefined, team: TEAMS[team].shortName, colour: TEAMS[team].kits.home.main }));
+    stage = new Stage($<HTMLCanvasElement>('scene'), mode === 'match' ? matchLooks(HOME_TEAM, AWAY_TEAM) : PLAYER_LOOKS);
+    goalShow = new GoalShow(stage, (m, i, team) => ({ number: i >= 0 ? shirtNumber(m, i) : undefined, team: TEAMS[team].shortName, colour: KITS[team].main }));
   } catch (err) {
     stageError = err instanceof Error ? err.message : String(err);
     console.warn('3D scene could not start, the simulation and the link still run:', stageError);
@@ -800,7 +806,7 @@ function boot(): void {
         if (!started && n > 0) kickOff();
         const inputs = readHumanInputs(now);
         for (let i = 0; i < n && !match.finished; i++) stepMatchOnce(inputs, opts.feed !== false, now);
-        hud.update(match, now, [HOME_TEST, AWAY_TEST]);
+        hud.update(match, now, [HOME_TEAM, AWAY_TEAM]);
       } else {
         const inputs = readInputs(now);
         for (let i = 0; i < n; i++) {

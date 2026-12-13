@@ -12,7 +12,7 @@
       "page": "https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html",
       "url": "https://files.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip",
       "sha256": "b542127a8e25547c7c29c19f2d1d2adb9a664c80396ecd694095dbc8028a0107",
-      "used": ["clothes/male_casualsuit04", "clothes/shoes02", "eyebrows/eyebrow012", "eyelashes/eyelashes01", "skins/young_caucasian_male"],
+      "used": ["clothes/male_casualsuit04", "clothes/male_casualsuit06", "clothes/shoes02", "eyebrows/eyebrow012", "eyelashes/eyelashes01", "skins/young_caucasian_male"],
       "licence": "CC0 1.0, stated in the header of each file used"
     }
   }

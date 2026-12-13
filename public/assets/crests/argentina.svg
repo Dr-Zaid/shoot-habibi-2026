@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300" width="300" height="300" role="img" aria-label="argentina crest">
+<defs></defs>
+<path d="M150 8 L292 150 L150 292 L8 150 Z" fill="#6cb4ee" stroke="#6cb4ee" stroke-width="10" stroke-linejoin="round"/>
+<path d="M150 30 L270 150 L150 270 L30 150 Z" fill="#ffffff" stroke="#ffffff" stroke-width="8" stroke-linejoin="round"/>
+<path d="M150 44 L256 150 L150 256 L44 150 Z" fill="#6cb4ee" stroke="#6cb4ee" stroke-width="6" stroke-linejoin="round"/>
+<circle cx="150" cy="164" r="78" fill="#2d6ea6" opacity="0.35"/>
+<circle cx="150" cy="158" r="78" fill="#ffffff"/>
+<circle cx="150" cy="158" r="78" fill="none" stroke="#c9d9e6" stroke-width="4"/>
+<circle cx="150" cy="158" r="56" fill="#f4f8fc" stroke="#aebfce" stroke-width="3"/>
+<path d="M205 150 C230 140 242 164 222 178 C214 184 206 180 206 172" fill="none" stroke="#ffffff" stroke-width="11" stroke-linecap="round"/>
+<circle cx="150" cy="158" r="48" fill="#3d1e0f"/>
+<circle cx="150" cy="158" r="43" fill="#6a3a1c"/>
+<g transform="translate(150 158) scale(31)">
+<clipPath id="arg-ball"><circle r="1"/></clipPath>
+<circle r="1" fill="#f7e6c8"/>
+<g clip-path="url(#arg-ball)" fill="#6b3d1a" stroke="#6b3d1a" stroke-width="0.05" stroke-linejoin="round"><polygon points="0,-0.3 0.29,-0.09 0.18,0.24 -0.18,0.24 -0.29,-0.09"/><g transform="translate(0.59 -0.81) rotate(36)"><polygon points="0,-0.4 0.38,-0.12 0.24,0.32 -0.24,0.32 -0.38,-0.12"/></g><g transform="translate(0.95 0.31) rotate(108)"><polygon points="0,-0.4 0.38,-0.12 0.24,0.32 -0.24,0.32 -0.38,-0.12"/></g><g transform="translate(0 1) rotate(180)"><polygon points="0,-0.4 0.38,-0.12 0.24,0.32 -0.24,0.32 -0.38,-0.12"/></g><g transform="translate(-0.95 0.31) rotate(252)"><polygon points="0,-0.4 0.38,-0.12 0.24,0.32 -0.24,0.32 -0.38,-0.12"/></g><g transform="translate(-0.59 -0.81) rotate(324)"><polygon points="0,-0.4 0.38,-0.12 0.24,0.32 -0.24,0.32 -0.38,-0.12"/></g><g fill="none" stroke-linecap="round" stroke-width="0.06"><line x1="0" y1="-0.34" x2="0" y2="-0.64"/><line x1="0.32" y1="-0.11" x2="0.61" y2="-0.2"/><line x1="0.2" y1="0.28" x2="0.38" y2="0.52"/><line x1="-0.2" y1="0.28" x2="-0.38" y2="0.52"/><line x1="-0.32" y1="-0.11" x2="-0.61" y2="-0.2"/></g></g>
+<circle r="1" fill="none" stroke="#6b3d1a" stroke-width="0.08"/>
+</g>
+<g stroke="#ffffff" stroke-width="5" stroke-linecap="round" fill="none" stroke-opacity="0.9"><path d="M122 84 C112 70 134 66 124 52"/><path d="M150 82 C140 68 162 64 152 50"/><path d="M178 84 C168 70 190 66 180 52"/></g>
+</svg>

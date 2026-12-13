@@ -1,0 +1,547 @@
+{
+  "id": "hallucination-fc",
+  "name": "Hallucination FC",
+  "shortName": "HAL",
+  "type": "club",
+  "placeholder": false,
+  "draftNames": true,
+  "character": "Chaos. Brilliant, baffling, and never the same twice.",
+  "crest": "assets/crests/hallucination-fc.svg",
+  "kits": {
+    "home": {
+      "main": "#ff7a14",
+      "second": "#d4189a",
+      "numberColour": "#0a0420",
+      "pattern": "gradient",
+      "shorts": "#d4189a",
+      "socks": "#ff7a14"
+    },
+    "away": {
+      "main": "#16181d",
+      "second": "#b6f23a",
+      "numberColour": "#b6f23a",
+      "pattern": "pinstripes",
+      "shorts": "#16181d",
+      "socks": "#16181d"
+    }
+  },
+  "formation": "4-4-2",
+  "style": {
+    "pressing": 0.55,
+    "tempo": 0.9,
+    "width": 0.8,
+    "directness": 0.65,
+    "lineHeight": 0.65
+  },
+  "traits": [
+    "chaos",
+    "wild",
+    "unpredictable"
+  ],
+  "players": [
+    {
+      "name": "Dr Plausible",
+      "number": 1,
+      "position": "GK",
+      "strongFoot": "right",
+      "height": 1.94,
+      "ratings": {
+        "pace": 51,
+        "acceleration": 51,
+        "stamina": 62,
+        "passing": 41,
+        "shooting": 36,
+        "shotPower": 59,
+        "dribbling": 26,
+        "tackling": 26,
+        "heading": 43,
+        "strength": 74,
+        "goalkeeping": 73
+      },
+      "look": {
+        "skin": "brown",
+        "hair": "short",
+        "hairColour": "#4a3020",
+        "beard": "full",
+        "build": 1.07
+      },
+      "character": "Makes a very believable save. Sometimes the ball agrees."
+    },
+    {
+      "name": "Prof Certain",
+      "number": 3,
+      "position": "LB",
+      "strongFoot": "left",
+      "height": 1.75,
+      "ratings": {
+        "pace": 83,
+        "acceleration": 86,
+        "stamina": 76,
+        "passing": 40,
+        "shooting": 33,
+        "shotPower": 56,
+        "dribbling": 65,
+        "tackling": 76,
+        "heading": 50,
+        "strength": 60,
+        "goalkeeping": 17
+      },
+      "look": {
+        "skin": "brown",
+        "hair": "short",
+        "hairColour": "#4a3020",
+        "beard": "stubble",
+        "build": 1.08
+      },
+      "character": "Has never been wrong, according to himself."
+    },
+    {
+      "name": "Dr Convincing",
+      "number": 4,
+      "position": "CB",
+      "strongFoot": "right",
+      "height": 1.93,
+      "ratings": {
+        "pace": 48,
+        "acceleration": 50,
+        "stamina": 81,
+        "passing": 43,
+        "shooting": 38,
+        "shotPower": 50,
+        "dribbling": 38,
+        "tackling": 66,
+        "heading": 70,
+        "strength": 99,
+        "goalkeeping": 10
+      },
+      "look": {
+        "skin": "light",
+        "hair": "curlyTop",
+        "hairColour": "#4a3020",
+        "beard": "none",
+        "build": 1.03
+      },
+      "character": "Wins arguments in the air and on the ground."
+    },
+    {
+      "name": "Prof Verified",
+      "number": 5,
+      "position": "CB",
+      "strongFoot": "left",
+      "height": 1.92,
+      "ratings": {
+        "pace": 46,
+        "acceleration": 40,
+        "stamina": 61,
+        "passing": 48,
+        "shooting": 35,
+        "shotPower": 51,
+        "dribbling": 47,
+        "tackling": 69,
+        "heading": 95,
+        "strength": 93,
+        "goalkeeping": 1
+      },
+      "look": {
+        "skin": "brown",
+        "hair": "short",
+        "hairColour": "#4a3020",
+        "beard": "stubble",
+        "build": 1.08
+      },
+      "character": "Carries a blue tick he gave himself."
+    },
+    {
+      "name": "Dr Reputable",
+      "number": 2,
+      "position": "RB",
+      "strongFoot": "right",
+      "height": 1.78,
+      "ratings": {
+        "pace": 64,
+        "acceleration": 78,
+        "stamina": 80,
+        "passing": 43,
+        "shooting": 52,
+        "shotPower": 60,
+        "dribbling": 66,
+        "tackling": 69,
+        "heading": 42,
+        "strength": 60,
+        "goalkeeping": 22
+      },
+      "look": {
+        "skin": "tan",
+        "hair": "short",
+        "hairColour": "#6b4a2a",
+        "beard": "none",
+        "build": 1.05
+      },
+      "character": "Reputation first, tackle second."
+    },
+    {
+      "name": "Prof Citation",
+      "number": 11,
+      "position": "LM",
+      "strongFoot": "left",
+      "height": 1.67,
+      "ratings": {
+        "pace": 85,
+        "acceleration": 83,
+        "stamina": 69,
+        "passing": 59,
+        "shooting": 68,
+        "shotPower": 44,
+        "dribbling": 88,
+        "tackling": 29,
+        "heading": 40,
+        "strength": 37,
+        "goalkeeping": 10
+      },
+      "look": {
+        "skin": "fair",
+        "hair": "buzz",
+        "hairColour": "#3a2a1e",
+        "beard": "stubble",
+        "build": 0.95
+      },
+      "character": "Gets quoted a lot. Nobody can find the match."
+    },
+    {
+      "name": "Dr Unquestioned",
+      "number": 8,
+      "position": "CM",
+      "strongFoot": "right",
+      "height": 1.72,
+      "ratings": {
+        "pace": 59,
+        "acceleration": 68,
+        "stamina": 80,
+        "passing": 63,
+        "shooting": 73,
+        "shotPower": 62,
+        "dribbling": 85,
+        "tackling": 53,
+        "heading": 45,
+        "strength": 69,
+        "goalkeeping": 23
+      },
+      "look": {
+        "skin": "tan",
+        "hair": "curlyTop",
+        "hairColour": "#16100c",
+        "beard": "none",
+        "build": 1.02
+      },
+      "character": "Plays what he likes. Nobody asks why."
+    },
+    {
+      "name": "Prof Evident",
+      "number": 6,
+      "position": "CM",
+      "strongFoot": "right",
+      "height": 1.76,
+      "ratings": {
+        "pace": 74,
+        "acceleration": 75,
+        "stamina": 99,
+        "passing": 60,
+        "shooting": 44,
+        "shotPower": 75,
+        "dribbling": 64,
+        "tackling": 57,
+        "heading": 47,
+        "strength": 71,
+        "goalkeeping": 16
+      },
+      "look": {
+        "skin": "light",
+        "hair": "curlyTop",
+        "hairColour": "#8a6a3c",
+        "beard": "stubble",
+        "build": 1.06
+      },
+      "character": "Obviously everywhere at once."
+    },
+    {
+      "name": "Dr Surely",
+      "number": 7,
+      "position": "RM",
+      "strongFoot": "right",
+      "height": 1.66,
+      "ratings": {
+        "pace": 96,
+        "acceleration": 99,
+        "stamina": 80,
+        "passing": 42,
+        "shooting": 57,
+        "shotPower": 64,
+        "dribbling": 85,
+        "tackling": 34,
+        "heading": 30,
+        "strength": 44,
+        "goalkeeping": 3
+      },
+      "look": {
+        "skin": "tan",
+        "hair": "short",
+        "hairColour": "#4a3020",
+        "beard": "stubble",
+        "build": 0.92
+      },
+      "character": "Surely this one goes in. Sometimes it does."
+    },
+    {
+      "name": "Prof Authentic",
+      "number": 9,
+      "position": "ST",
+      "strongFoot": "left",
+      "height": 1.77,
+      "ratings": {
+        "pace": 86,
+        "acceleration": 86,
+        "stamina": 58,
+        "passing": 40,
+        "shooting": 83,
+        "shotPower": 79,
+        "dribbling": 87,
+        "tackling": 34,
+        "heading": 65,
+        "strength": 69,
+        "goalkeeping": 3
+      },
+      "look": {
+        "skin": "olive",
+        "hair": "bald",
+        "hairColour": "#3a2a1e",
+        "beard": "stubble",
+        "build": 0.97
+      },
+      "character": "Scores goals that definitely happened."
+    },
+    {
+      "name": "Dr Legit",
+      "number": 10,
+      "position": "ST",
+      "strongFoot": "right",
+      "height": 1.82,
+      "ratings": {
+        "pace": 72,
+        "acceleration": 67,
+        "stamina": 54,
+        "passing": 36,
+        "shooting": 62,
+        "shotPower": 99,
+        "dribbling": 69,
+        "tackling": 25,
+        "heading": 93,
+        "strength": 90,
+        "goalkeeping": 1
+      },
+      "look": {
+        "skin": "deep",
+        "hair": "short",
+        "hairColour": "#16100c",
+        "beard": "none",
+        "build": 1.05
+      },
+      "character": "Legit tall, legit strong, legit confused."
+    },
+    {
+      "name": "Dr Trustworthy",
+      "number": 12,
+      "position": "GK",
+      "strongFoot": "right",
+      "height": 1.89,
+      "ratings": {
+        "pace": 64,
+        "acceleration": 64,
+        "stamina": 49,
+        "passing": 66,
+        "shooting": 37,
+        "shotPower": 65,
+        "dribbling": 47,
+        "tackling": 18,
+        "heading": 55,
+        "strength": 55,
+        "goalkeeping": 69
+      },
+      "look": {
+        "skin": "brown",
+        "hair": "curlyTop",
+        "hairColour": "#16100c",
+        "beard": "stubble",
+        "build": 1.01
+      },
+      "character": "Trust me. Probably. Nearly always."
+    },
+    {
+      "name": "Prof Factual",
+      "number": 13,
+      "position": "CB",
+      "strongFoot": "right",
+      "height": 1.93,
+      "ratings": {
+        "pace": 52,
+        "acceleration": 61,
+        "stamina": 70,
+        "passing": 58,
+        "shooting": 43,
+        "shotPower": 60,
+        "dribbling": 31,
+        "tackling": 84,
+        "heading": 79,
+        "strength": 93,
+        "goalkeeping": 1
+      },
+      "look": {
+        "skin": "deep",
+        "hair": "bald",
+        "hairColour": "#3a2a1e",
+        "beard": "goatee",
+        "build": 1.08
+      },
+      "character": "Facts are what he clears."
+    },
+    {
+      "name": "Dr Credible",
+      "number": 14,
+      "position": "RB",
+      "strongFoot": "right",
+      "height": 1.72,
+      "ratings": {
+        "pace": 66,
+        "acceleration": 83,
+        "stamina": 67,
+        "passing": 50,
+        "shooting": 53,
+        "shotPower": 67,
+        "dribbling": 65,
+        "tackling": 71,
+        "heading": 53,
+        "strength": 77,
+        "goalkeeping": 23
+      },
+      "look": {
+        "skin": "deep",
+        "hair": "curlyTop",
+        "hairColour": "#4a3020",
+        "beard": "goatee",
+        "build": 1.08
+      },
+      "character": "Defends with great confidence."
+    },
+    {
+      "name": "Prof Reliable",
+      "number": 15,
+      "position": "CM",
+      "strongFoot": "left",
+      "height": 1.76,
+      "ratings": {
+        "pace": 63,
+        "acceleration": 61,
+        "stamina": 82,
+        "passing": 44,
+        "shooting": 62,
+        "shotPower": 70,
+        "dribbling": 75,
+        "tackling": 62,
+        "heading": 39,
+        "strength": 68,
+        "goalkeeping": 20
+      },
+      "look": {
+        "skin": "olive",
+        "hair": "short",
+        "hairColour": "#16100c",
+        "beard": "none",
+        "build": 0.98
+      },
+      "character": "Reliably shows up. Reliably somewhere odd."
+    },
+    {
+      "name": "Dr Genuine",
+      "number": 16,
+      "position": "LM",
+      "strongFoot": "right",
+      "height": 1.67,
+      "ratings": {
+        "pace": 86,
+        "acceleration": 89,
+        "stamina": 62,
+        "passing": 52,
+        "shooting": 61,
+        "shotPower": 47,
+        "dribbling": 90,
+        "tackling": 23,
+        "heading": 38,
+        "strength": 50,
+        "goalkeeping": 1
+      },
+      "look": {
+        "skin": "light",
+        "hair": "short",
+        "hairColour": "#2b1b12",
+        "beard": "none",
+        "build": 0.97
+      },
+      "character": "Looks real from far away."
+    },
+    {
+      "name": "Prof Undoubted",
+      "number": 17,
+      "position": "ST",
+      "strongFoot": "right",
+      "height": 1.81,
+      "ratings": {
+        "pace": 75,
+        "acceleration": 73,
+        "stamina": 53,
+        "passing": 40,
+        "shooting": 75,
+        "shotPower": 88,
+        "dribbling": 81,
+        "tackling": 22,
+        "heading": 68,
+        "strength": 63,
+        "goalkeeping": 10
+      },
+      "look": {
+        "skin": "fair",
+        "hair": "curlyTop",
+        "hairColour": "#16100c",
+        "beard": "goatee",
+        "build": 0.96
+      },
+      "character": "Never doubts a shot. Rarely should."
+    },
+    {
+      "name": "Dr Accurate",
+      "number": 18,
+      "position": "CM",
+      "strongFoot": "left",
+      "height": 1.75,
+      "ratings": {
+        "pace": 72,
+        "acceleration": 57,
+        "stamina": 73,
+        "passing": 67,
+        "shooting": 63,
+        "shotPower": 63,
+        "dribbling": 83,
+        "tackling": 38,
+        "heading": 53,
+        "strength": 59,
+        "goalkeeping": 1
+      },
+      "look": {
+        "skin": "brown",
+        "hair": "buzz",
+        "hairColour": "#16100c",
+        "beard": "none",
+        "build": 1
+      },
+      "character": "Passes are very precise, just not to where anybody is."
+    }
+  ]
+}

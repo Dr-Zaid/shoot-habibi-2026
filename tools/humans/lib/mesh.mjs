@@ -1,4 +1,5 @@
 /** Mesh work for the build: pieces, welding by uv, subdivision, a triangle tree (closest point and rays), smoothing. */
+import { MeshoptSimplifier } from 'meshoptimizer';
 import { at, cross, dot, len, mix, norm, sub } from './vec.mjs';
 
 /** Split faces into connected pieces (by shared vertex), biggest first. */
@@ -73,6 +74,7 @@ export function subdivide(mesh) {
   const { pos, uv, faces } = mesh;
   const nv = pos.length / 3;
   const P = [...pos];
+  const from = Array.from({ length: nv }, (_, i) => [i]); // which corners each new point came from
   const T = [...uv];
   const edge = new Map();
   const tEdge = new Map();
@@ -125,6 +127,7 @@ export function subdivide(mesh) {
   // new points on edges and in faces
   for (const e of edge.values()) {
     e.id = P.length / 3;
+    from.push([e.a, e.b]);
     const m = mix(at(pos, e.a), at(pos, e.b), 0.5);
     if (e.f.length === 2) {
       const g = mix(fc[e.f[0]], fc[e.f[1]], 0.5);
@@ -136,6 +139,7 @@ export function subdivide(mesh) {
     const n = f.v.length;
     const c = P.length / 3;
     P.push(...fc[i]);
+    from.push([...f.v]);
     const tc = T.length / 2;
     let u = 0;
     let w = 0;
@@ -159,7 +163,7 @@ export function subdivide(mesh) {
       out.push({ group: f.group, v: [f.v[k], e0, c, e1], t: [f.t[k], te[k], tc, te[(k + n - 1) % n]] });
     }
   });
-  return { pos: Float64Array.from(P), uv: Float64Array.from(T), faces: out };
+  return { pos: Float64Array.from(P), uv: Float64Array.from(T), faces: out, from };
 }
 
 /** Vertex neighbours along face edges. */
@@ -379,3 +383,32 @@ export function openness(tree, pos, nrm, { rays = 48, reach = 0.25, lift = 0.001
   return out;
 }
 export { len };
+
+/** Rows of numbers for a subdivided mesh: each new point takes the average of the corners it came from. */
+export const spread = (rows, from) => from.map((c) => rows[0].map((_, k) => c.reduce((q, v) => q + rows[v][k], 0) / c.length));
+
+/**
+ * Fewer triangles for the same shape: meshoptimizer's simplifier, which keeps outlines and picture seams. Takes and gives a
+ * { src, uv, idx } list as splitByUv makes it, with positions and normals by source vertex.
+ */
+export async function lighten(split, pos, nrm, target, { lock = () => false, uvWeight = 1, nrmWeight = 0.35, error = 0.03, edges = false } = {}) {
+  await MeshoptSimplifier.ready;
+  const n = split.src.length;
+  const p = new Float32Array(n * 3);
+  const a = new Float32Array(n * 5);
+  const locks = new Uint8Array(n);
+  split.src.forEach((v, i) => {
+    for (let k = 0; k < 3; k++) { p[i * 3 + k] = pos[v * 3 + k]; a[i * 5 + k] = nrm[v * 3 + k]; }
+    a[i * 5 + 3] = split.uv[i * 2];
+    a[i * 5 + 4] = split.uv[i * 2 + 1];
+    locks[i] = lock(v, i) ? 1 : 0;
+  });
+  const [idx] = MeshoptSimplifier.simplifyWithAttributes(Uint32Array.from(split.idx), p, 3, a, 5, [nrmWeight, nrmWeight, nrmWeight, uvWeight, uvWeight], locks, target * 3, error, edges ? ['LockBorder'] : []);
+  const map = new Map();
+  const out = { src: [], uv: [], idx: [] };
+  for (const i of idx) {
+    if (!map.has(i)) { map.set(i, out.src.length); out.src.push(split.src[i]); out.uv.push(split.uv[i * 2], split.uv[i * 2 + 1]); }
+    out.idx.push(map.get(i));
+  }
+  return out;
+}

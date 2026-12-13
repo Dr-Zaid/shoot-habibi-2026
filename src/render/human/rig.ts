@@ -1,21 +1,25 @@
 /**
- * The drawing skeleton of the realistic player: the 19 motion joints, plus 12 helper bones that only the skin uses.
+ * The drawing skeleton of the realistic player: the 19 motion joints, plus 14 helper bones that only the skin uses.
  * A helper turns half as far as its joint (shoulder, elbow, hip, knee), or turns without the twist (upper arm), or takes
- * half the twist (forearm), so flesh bends round a joint instead of folding flat. The movement code knows nothing of them.
+ * half the twist (forearm), so flesh bends round a joint instead of folding flat. One more a side carries the leg of the
+ * shorts: it goes with the thigh but hangs, so loose cloth lies on top of a raised leg and sags below it. The movement code
+ * knows nothing of them.
  * No three.js here: the build tool (tools/humans/) uses the same functions, so the mesh and the game always agree.
  */
 import { J, JOINT_COUNT, PARENT, quatMul, quatNormalize, quatSqrt, rotateVec, type Pose, type Skeleton } from '../../motion';
 
-/** Helper bones, numbered after the motion joints: six a side, left then right. */
-export const H = { shoulderHalf: 0, armSwing: 1, elbowHalf: 2, foreTwist: 3, hipHalf: 4, kneeHalf: 5 } as const;
-export const HELPERS_A_SIDE = 6;
+/** Helper bones, numbered after the motion joints: seven a side, left then right. */
+export const H = { shoulderHalf: 0, armSwing: 1, elbowHalf: 2, foreTwist: 3, hipHalf: 4, kneeHalf: 5, shortsLeg: 6 } as const;
+export const HELPERS_A_SIDE = 7;
+/** How far the cloth of a shorts leg can drop before it rests on the thigh, in metres. */
+export const SHORTS_SLACK = 0.016;
 export const BONE_COUNT = JOINT_COUNT + HELPERS_A_SIDE * 2;
 export const helper = (h: number, left: boolean): number => JOINT_COUNT + h + (left ? 0 : HELPERS_A_SIDE);
 
 /** Parent of every bone. */
 export const BONE_PARENT: readonly number[] = [
   ...PARENT,
-  ...[0, J.hipR - J.hipL].flatMap((s) => [J.chest, J.chest, J.shoulderL + s, J.elbowL + s, J.pelvis, J.hipL + s]),
+  ...[0, J.hipR - J.hipL].flatMap((s) => [J.chest, J.chest, J.shoulderL + s, J.elbowL + s, J.pelvis, J.hipL + s, J.hipL + s]),
 ];
 
 /** Rest offset of every bone from its parent, 3 numbers a bone. */
@@ -33,6 +37,7 @@ export function boneOffsets(skel: Skeleton): Float64Array {
     at(H.foreTwist, J.wristL, 0.6);
     at(H.hipHalf, J.hipL, 1);
     at(H.kneeHalf, J.kneeL, 1);
+    at(H.shortsLeg, J.kneeL, 0.4);
   }
   return out;
 }
@@ -80,12 +85,35 @@ export function helperTurns(local: Float64Array, bind: Float64Array, out: Float6
     quatSqrt(out, o + 12, inv, 0);
     quatSqrt(out, o + 16, local, (J.hipL + s) * 4);
     quatSqrt(out, o + 20, local, (J.kneeL + s) * 4);
+    out[o + 24] = out[o + 25] = out[o + 26] = 0;
+    out[o + 27] = 1;
+  }
+}
+
+/**
+ * How the two shorts-leg bones hang: for each side, 3 numbers to add to the bone's rest offset, in the thigh's frame (down
+ * the world's slope, square to the thigh). `rootRot` is the pelvis's turn. Allocates nothing.
+ */
+export function shortsHang(rootRot: Float64Array, local: Float64Array, out: Float64Array): void {
+  for (let side = 0; side < 2; side++) {
+    quatMul(turn, 0, rootRot, 0, local, (J.hipL + side * (J.hipR - J.hipL)) * 4);
+    quatNormalize(turn, 0);
+    turn[0] = -turn[0]!;
+    turn[1] = -turn[1]!;
+    turn[2] = -turn[2]!;
+    rotateVec(axis, 0, turn, 0, 0, 0, -1);
+    out[side * 3] = axis[0]! * SHORTS_SLACK;
+    out[side * 3 + 1] = axis[1]! * SHORTS_SLACK;
+    out[side * 3 + 2] = 0;
   }
 }
 
 /** World place (3 numbers) and turn (4 numbers) of every bone for a pose: for the build tool and the tests. */
 export function boneWorld(skel: Skeleton, pose: Pose, bind: Float64Array): { pos: Float64Array; rot: Float64Array } {
   const off = boneOffsets(skel);
+  const hang = new Float64Array(6);
+  shortsHang(pose.rootRot, pose.local, hang);
+  for (let side = 0; side < 2; side++) for (let a = 0; a < 3; a++) off[helper(H.shortsLeg, side === 0) * 3 + a]! += hang[side * 3 + a]!;
   const local = new Float64Array(BONE_COUNT * 4);
   local.set(pose.local);
   const extra = new Float64Array(HELPERS_A_SIDE * 8);

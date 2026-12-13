@@ -1,11 +1,12 @@
 /**
- * The kit as real clothing: a shirt and shorts cut from MakeHuman's CC0 garment meshes (shape and uv only, none of their
- * pictures), recut for football, made roomier and draped on this body; socks and studs made here; boots from a CC0 shoe
- * shape, slimmed. Everything is in the fitted body's bind pose.
+ * The kit as real clothing: a shirt cut from a MakeHuman CC0 garment (shape and uv only, none of its pictures), recut for
+ * football; shorts from a pattern of our own; both draped on this body as he stands with his arms down, which is how cloth
+ * is mostly seen, then carried back to the pose he was modelled in. Socks and studs are made here; the boots are a CC0 shoe
+ * shape, slimmed.
  */
 import { join } from 'node:path';
 import { add, at, clamp, cross, dot, len, mad, mix, mul, norm, normals, put, smooth, sub } from './vec.mjs';
-import { compact, neighbours, pieces, smoothRows, subdivide, triangles, TriTree } from './mesh.mjs';
+import { compact, neighbours, pieces, smoothRows, splitByUv, spread, subdivide, triangles, TriTree } from './mesh.mjs';
 import { fitPiece, toSim } from './source.mjs';
 import { drape, inflate } from './cloth.mjs';
 
@@ -47,13 +48,6 @@ function garment(ctx, dir, pick) {
   return { pos: placed, uv: Float64Array.from(uv), faces: c.faces, rows };
 }
 
-/** Rows of shares for a subdivided garment: from the body under it, smoothed so no two neighbours disagree. */
-function weighCloth(ctx, mesh, times, fix = (p, r) => r) {
-  let rows = sharesNear(ctx, ctx.bindTree, ctx.skinIdx, mesh.pos);
-  rows = smoothRows(rows, neighbours(mesh.faces, mesh.pos.length / 3), times);
-  return rows.map((r, i) => ctx.fit.weigh(at(mesh.pos, i), asShares(fix(at(mesh.pos, i), r))));
-}
-
 /** The body with the shorts on, as one surface to fall on. */
 function withShorts(ctx, shorts) {
   const idx = triangles(shorts.faces);
@@ -87,16 +81,21 @@ function withShorts(ctx, shorts) {
 function settle(ctx, m, o, kind) {
   const rough = { ...m, pos: drape(m, ctx.body, { steps: 170, iterations: 24, gravity: 2.4, ...o }) };
   const fine = subdivide(rough);
-  fine.pos = drape(fine, ctx.body, { steps: 46, iterations: 14, gravity: 1.2, ...o, ease: 1 + (o.ease - 1) * 0.5 });
+  const level = subdivide(m).pos;
+  // the garment as it was cut, before it fell: hems and cuffs are measured there, where they are clean circles
+  fine.cut = Float64Array.from(level);
+  fine.pos = drape(fine, ctx.body, { iterations: 14, gravity: 1.2, ...o, level, steps: 60, ease: 1 + (o.ease - 1) * 0.8 });
   // the drawn cloth: the fine cloth's own points at the coarse cloth's corners
-  return { kind, pos: fine.pos.slice(0, m.pos.length), uv: m.uv, faces: m.faces, fine };
+  return { kind, pos: fine.pos.slice(0, m.pos.length), uv: m.uv, faces: m.faces, shares: m.shares, cut: m.pos, fine };
 }
 
 export function buildShirt(ctx0, shorts) {
   // the shirt hangs over the shorts, so it falls on them as well as on the body
   const ctx = { ...ctx0, body: withShorts(ctx0, shorts) };
-  const { fit, J } = ctx;
+  const { J, D } = ctx;
   const g = garment(ctx, join(ctx.packs, 'sys/x/clothes/male_casualsuit04'), (ps, pos) => ps.find((p) => p.some((f) => f.v.some((v) => pos[v * 3 + 2] > 0.5))));
+  // into the standing pose, with the arms down
+  g.pos = ctx.toDrape(g.pos, g.rows.map((r, i) => ctx.fit.weigh(at(g.pos, i), asShares(r))));
   // longer: the hem falls to the top of the thigh; longer sleeves, to just above the elbow
   const lowZ = Math.min(...Array.from({ length: g.pos.length / 3 }, (_, i) => g.pos[i * 3 + 2]));
   const from = 1.2;
@@ -108,19 +107,15 @@ export function buildShirt(ctx0, shorts) {
     // taken in below the chest: cloth hangs straight down from it, it does not flare like a bell
     if (arm < 0.5) {
       const t = smooth(1.3, 1.0, p[2]);
-      p[0] = 0.02 + (p[0] - 0.02) * (1 - (p[0] > 0.02 ? 0.27 : 0.06) * t);
-      p[1] *= 1 - 0.05 * t;
+      p[0] = 0.02 + (p[0] - 0.02) * (1 - (p[0] > 0.02 ? 0.22 : 0.02) * t);
     }
     for (const [k, side] of [[0, 'l'], [1, 'r']]) {
-      const l = fit.limbs[side];
-      const S = fit.bindAt(J.shoulderL + l.o);
-      const d = dot(sub(p, S), l.up);
+      const A = D[side];
+      const d = dot(sub(p, A.S), A.up);
       if (g.rows[i][k] > 0.3 && d > 0.03) {
-        const q = mad(p, l.up, (d - 0.03) * ctx.opts.sleeveLonger);
-        // wider towards the cuff: modern sleeves stand off the arm
-        const axis = mad(S, l.up, dot(sub(q, S), l.up));
-        const r = sub(q, axis);
-        p.splice(0, 3, ...mad(q, r, 0.1 * smooth(0.03, 0.2, d)));
+        const q = mad(p, A.up, (d - 0.03) * ctx.opts.sleeveLonger);
+        const axis = mad(A.S, A.up, dot(sub(q, A.S), A.up));
+        p.splice(0, 3, ...mad(q, sub(q, axis), 0.12 * smooth(0.03, 0.2, d)));
       }
     }
     put(g.pos, i, p);
@@ -131,59 +126,238 @@ export function buildShirt(ctx0, shorts) {
     const c = [-0.012, 0];
     const r = Math.hypot(p[0] - c[0], p[1] - c[1]);
     const k = 1 - 0.2 * smooth(0.17, 0.09, r) * smooth(ctx.neckZ - 0.12, ctx.neckZ - 0.04, p[2]);
-    put(g.pos, i, [c[0] + (p[0] - c[0]) * k, c[1] + (p[1] - c[1]) * k, p[2] + 0.012 * (1 - k) * 5]);
+    put(g.pos, i, [c[0] + (p[0] - c[0]) * k, c[1] + (p[1] - c[1]) * k, p[2] + 0.06 * (1 - k)]);
   }
-  let m = subdivide(g);
+  const m = subdivide(g);
+  // which limb each point of cloth follows was read while his arms were held out, where an arm and a flank cannot be confused
+  m.shares = spread(g.rows, m.from);
   const near = neighbours(m.faces, m.pos.length / 3);
   const neckZ = ctx.neckZ;
-  const centre = (p) => Math.hypot(p[0], p[1]);
+  const centre = (p) => Math.hypot(p[0] + 0.012, p[1]);
   m.pos = inflate(m, ctx.body, near, (p) => {
     const collar = smooth(0.13, 0.085, centre(p)) * smooth(neckZ - 0.07, neckZ - 0.03, p[2]);
-    const shoulder = smooth(1.36, 1.44, p[2]);
+    const shoulder = smooth(1.34, 1.43, p[2]);
     const low = smooth(1.3, 1.0, p[2]);
-    return 0.0035 + (1 - collar) * (0.008 * (1 - shoulder) + 0.004 * low);
-  }, 10);
+    return 0.003 + (1 - collar) * (0.007 * (1 - shoulder) + 0.004 * low);
+  }, 8);
   const collarHold = (p) => smooth(0.125, 0.09, centre(p)) * smooth(neckZ - 0.075, neckZ - 0.03, p[2]);
-  return settle(ctx, m, { hold: collarHold, gap: 0.005, ease: 1.02, bend: 0.1 }, 'shirt');
+  const out = settle(ctx, m, { hold: collarHold, gap: 0.0035, ease: 1.035, bend: 0.07, squeeze: 0.3, sag: 0.046 }, 'shirt');
+  // where the shirt lies over the shorts it goes wherever they go, so the one can never come through the other
+  const under = new TriTree(shorts.standing, triangles(shorts.faces));
+  const idx = triangles(shorts.faces);
+  const ride = (w, p) => {
+    const k = smooth(1.03, 0.95, p[2]);
+    if (!k) return;
+    const hit = under.nearest(p);
+    const on = [0, 1, 2].map((c) => shorts.rows[idx[hit.t * 3 + c]]);
+    for (let j = 0; j < w.length; j++) w[j] = w[j] * (1 - k) + k * (on[0][j] * hit.b[0] + on[1][j] * hit.b[1] + on[2][j] * hit.b[2]);
+  };
+  return dress(ctx, out, 4, ride);
 }
 
-export function buildShorts(ctx) {
-  const { fit, J } = ctx;
-  const g = garment(ctx, join(ctx.packs, 'sys/x/clothes/male_casualsuit04'), (ps, pos) => ps.find((p) => p.every((f) => f.v.every((v) => pos[v * 3 + 2] < 0.3))));
-  // cut the legs off above the knee: whole rings go, and the last ring is set on a clean line
-  const hemZ = ctx.opts.shortsHem;
-  const along = (p) => {
-    const l = fit.limbs[p[1] >= 0 ? 'l' : 'r'];
-    return dot(sub(p, fit.bindAt(J.hipL + l.o)), l.thigh);
+/** Give a draped garment its weights and take it back to the modelled pose. */
+function dress(ctx, g, times, cloth) {
+  g.shares = smoothRows(g.shares, neighbours(g.faces, g.pos.length / 3), times);
+  g.standing = g.pos;
+  const weigh = (m, rows) => rows.map((r, i) => {
+    const w = ctx.fit.weigh(at(m.posed, i), asShares(r));
+    if (cloth) cloth(w, at(m.pos, i));
+    return w;
+  });
+  // weights are read off the modelled pose, which needs the weights: twice round is enough to agree
+  const settleRows = (m, rows) => {
+    m.posed = m.pos;
+    let w;
+    for (let k = 0; k < 3; k++) {
+      w = weigh(m, rows);
+      m.posed = ctx.fromDrape(m.pos, w);
+    }
+    return w;
   };
-  const cut = fit.bindAt(J.hipL)[2] - hemZ;
-  const d = Array.from({ length: g.pos.length / 3 }, (_, i) => along(at(g.pos, i)));
-  const kept = g.faces.filter((f) => f.v.some((v) => d[v] < cut));
-  for (const f of kept) for (const v of f.v) if (d[v] > cut) {
-    const p = at(g.pos, v);
-    const l = fit.limbs[p[1] >= 0 ? 'l' : 'r'];
-    put(g.pos, v, mad(p, l.thigh, cut - d[v]));
-    d[v] = cut;
+  g.rows = settleRows(g, g.shares);
+  g.fine.rows = settleRows(g.fine, spread(g.shares, g.fine.from));
+  g.fine.standing = g.fine.pos;
+  g.pos = g.posed;
+  g.fine.pos = g.fine.posed;
+  return g;
+}
+
+/**
+ * Shorts, from our own pattern: one ring of cloth round the hips that parts into two legs at the crotch, each leg a half of
+ * the ring closed by a short seam between the thighs. Every row runs level, so the hems are clean.
+ */
+export function buildShorts(ctx) {
+  const { D } = ctx;
+  const half = 18; // points from the middle of the front to the middle of the back
+  const seam = 5; // points of the seam under the crotch
+  const waistZ = ctx.opts.waist;
+  const forkZ = ctx.opts.fork;
+  const hemZ = ctx.opts.shortsHem;
+  const rowsUp = 7;
+  const rowsDown = 10;
+  const pos = [];
+  const add3 = (p) => pos.push(...p) / 3 - 1;
+  const hips = ctx.legsTree;
+  const reach = (c, dir, far) => {
+    const hit = hips.ray(mad(c, dir, far), mul(dir, -1), far);
+    return hit === Infinity ? 0.05 : far - hit;
+  };
+  // from a bone outwards to its own skin: the other thigh is never in the way
+  const own = (c, dir) => Math.min(0.12, hips.ray(c, dir, 0.16));
+  const ring = []; // ring[row][i], i round the whole hips, 0 front, half back on his left, 2 half = front again
+  for (let r = 0; r <= rowsUp; r++) {
+    const z = waistZ + ((forkZ - waistZ) * r) / rowsUp;
+    const c = [0.012, 0, z];
+    const rad = [];
+    for (let i = 0; i < half * 2; i++) {
+      const a = (i / half) * Math.PI;
+      rad.push(reach(c, [Math.cos(a), Math.sin(a), 0], 0.3));
+    }
+    for (let k = 0; k < 10; k++) for (let i = 0; i < rad.length; i++) rad[i] = Math.max(rad[i], 0.5 * (rad[(i + 1) % rad.length] + rad[(i + rad.length - 1) % rad.length]) * 0.996);
+    const room = 0.005 + 0.012 * smooth(0, rowsUp, r);
+    ring.push(rad.map((q, i) => {
+      const a = (i / half) * Math.PI;
+      return add3(mad(c, [Math.cos(a), Math.sin(a), 0], q + room));
+    }));
   }
-  const c = compact(kept);
-  const pos = new Float64Array(c.from.length * 3);
-  c.from.forEach((v, i) => put(pos, i, at(g.pos, v)));
-  let m = subdivide({ pos, uv: g.uv, faces: c.faces });
+  const fork = ring[rowsUp];
+  const F = at(pos, fork[0]);
+  const B = at(pos, fork[half]);
+  // under the crotch, front to back, hanging a little below the skin
+  let low = 9;
+  for (let i = 0; i < ctx.drapePos.length / 3; i++) { const p = at(ctx.drapePos, i); if (ctx.isBody[i] && Math.abs(p[1]) < 0.012 && p[2] > 0.7) low = Math.min(low, p[2]); }
+  const under = [];
+  for (let k = 1; k <= seam; k++) {
+    const t = k / (seam + 1);
+    under.push(add3([F[0] + (B[0] - F[0]) * t, 0, Math.min(F[2], low - 0.032)]));
+  }
+  const faces = [];
+  const uv = [];
+  const round = half + 1 + seam;
+  const halves = [];
+  const total = waistZ - hemZ;
+  for (const side of [0, 1]) {
+    const pick = (row, i) => ring[row][side === 0 ? i : (half * 2 - i) % (half * 2)];
+    const A = D[side === 0 ? 'l' : 'r'];
+    const grid = [];
+    for (let r = 0; r <= rowsUp; r++) grid.push(Array.from({ length: half + 1 }, (_, i) => pick(r, i)));
+    // the leg's loop: round the outside from front to back, then home along the seam under the crotch
+    const loop = [...grid[rowsUp], ...[...under].reverse()];
+    const legs = [loop];
+    for (let r = 1; r <= rowsDown; r++) {
+      const t = r / rowsDown;
+      const row = [];
+      const z = forkZ + (hemZ - forkZ) * t;
+      const c = mad(A.H, A.thigh, (A.H[2] - z) / -A.thigh[2]);
+      for (let i = 0; i < round; i++) {
+        const p0 = at(pos, loop[i]);
+        const start = norm([p0[0] - c[0], p0[1] - c[1], 0]);
+        const a0 = Math.atan2(start[1], start[0]);
+        const dir = [Math.cos(a0), Math.sin(a0), 0];
+        const skin = own(c, dir);
+        const tube = Math.max(skin + 0.008 + 0.009 * t, 0.08 + 0.01 * t);
+        const from0 = len([p0[0] - c[0], p0[1] - c[1], 0]);
+        const q = from0 + (tube - from0) * smooth(0, 0.55, t);
+        const p = [c[0] + dir[0] * q, c[1] + dir[1] * q, z];
+        const keepOut = 0.004 + 0.006 * t;
+        if ((side === 0 ? p[1] : -p[1]) < keepOut) p[1] = side === 0 ? keepOut : -keepOut;
+        const zLine = p0[2] + (hemZ - p0[2]) * t;
+        row.push(add3([p[0], p[1], zLine]));
+      }
+      legs.push(row);
+    }
+    halves.push({ grid, legs });
+    const u0 = side * 0.5;
+    const cell = (a, b, c, d, i, r0, r1, flip) => {
+      const U = (k) => u0 + 0.01 + 0.48 * (k / round);
+      const V = (z) => (z - hemZ) / total;
+      const t = [];
+      for (const [k, v] of [[i, r0], [i, r1], [i + 1, r1], [i + 1, r0]]) { t.push(uv.length / 2); uv.push(U(k), V(v)); }
+      const v = [a, b, c, d];
+      faces.push(flip ? { group: 'shorts', v: [v[0], v[3], v[2], v[1]], t: [t[0], t[3], t[2], t[1]] } : { group: 'shorts', v, t });
+    };
+    const zUp = (r) => waistZ + ((forkZ - waistZ) * r) / rowsUp;
+    const zDown = (r) => forkZ + ((hemZ - forkZ) * r) / rowsDown;
+    for (let r = 0; r < rowsUp; r++) for (let i = 0; i < half; i++) cell(grid[r][i], grid[r + 1][i], grid[r + 1][i + 1], grid[r][i + 1], i, zUp(r), zUp(r + 1), side === 1);
+    for (let r = 0; r < rowsDown; r++) for (let i = 0; i < round; i++) { const j = (i + 1) % round; cell(legs[r][i], legs[r + 1][i], legs[r + 1][j], legs[r][j], i, zDown(r), zDown(r + 1), side === 1); }
+  }
+  // join the uv corners that are the same point of the pattern
+  const seen = new Map();
+  const uv2 = [];
+  for (const f of faces) f.t = f.t.map((t) => {
+    const k = `${uv[t * 2].toFixed(5)},${uv[t * 2 + 1].toFixed(5)}`;
+    if (!seen.has(k)) { seen.set(k, uv2.length / 2); uv2.push(uv[t * 2], uv[t * 2 + 1]); }
+    return seen.get(k);
+  });
+  // which leg each point belongs to: by the half of the pattern it is in (points on the middle line belong to both)
+  const belongs = Array.from({ length: pos.length / 3 }, () => [0, 0]);
+  faces.forEach((f) => { const side = uv2[f.t[0] * 2] + uv2[f.t[2] * 2] > 1 ? 1 : 0; for (const v of f.v) belongs[v][side] = 1; });
+  const legShare = (p) => smooth(forkZ + 0.12, forkZ - 0.035, p[2]);
+  const rows0 = belongs.map(([l, r], i) => { const q = legShare(at(pos, i)) / (l + r); return [0, 0, l * q, r * q, 0, 0]; });
+  let m = subdivide({ pos: Float64Array.from(pos), uv: Float64Array.from(uv2), faces });
+  m.shares = spread(rows0, m.from);
   const near = neighbours(m.faces, m.pos.length / 3);
-  const hip = fit.bindAt(J.hipL)[2];
-  // flared towards the hem, then pushed clear of the thigh
-  for (let i = 0; i < m.pos.length / 3; i++) {
-    const p = at(m.pos, i);
-    const l = fit.limbs[p[1] >= 0 ? 'l' : 'r'];
-    const H = fit.bindAt(J.hipL + l.o);
-    const t = along(p);
-    const axis = mad(H, l.thigh, t);
-    const r = sub(p, axis);
-    put(m.pos, i, mad(p, r, 0.16 * smooth(0.02, cut, t)));
+  const ctx2 = { ...ctx, body: ctx.legsBody };
+  m.pos = inflate(m, ctx2.body, near, (p) => 0.004 + 0.012 * smooth(forkZ, hemZ, p[2]), 5);
+  const out = settle(ctx2, m, { hold: (p) => smooth(waistZ - 0.04, waistZ - 0.01, p[2]), gap: 0.004, ease: 1.012, bend: 0.14, squeeze: 0.45, steps: 120, sag: 0.03 }, 'shorts');
+  const H = ctx.helper;
+  const cloth = (w, p) => {
+    for (const left of [true, false]) {
+      const j = left ? ctx.J.hipL : ctx.J.hipR;
+      const f = smooth(forkZ + 0.01, hemZ + 0.1, p[2]);
+      w[H(6, left)] += w[j] * f;
+      w[j] *= 1 - f;
+    }
+  };
+  const done = dress(ctx, out, 1, cloth);
+  done.hemZ = hemZ;
+  return done;
+}
+
+/** A dark lining a little way up each leg of the shorts, from the cloth to the thigh, so nobody sees into an empty tube. */
+export function buildLining(ctx, shorts) {
+  const { D } = ctx;
+  const N = 20;
+  const tree = new TriTree(shorts.standing, triangles(shorts.faces));
+  const pos = [];
+  const rows = [];
+  const faces = [];
+  for (const side of ['l', 'r']) {
+    const A = D[side];
+    const z = shorts.hemZ + 0.035;
+    const c = mad(A.H, A.thigh, (A.H[2] - z) / -A.thigh[2]);
+    const b = pos.length / 3;
+    // the hem sits higher between the legs: go up until there is cloth all round
+    const lift = Array.from({ length: N }, (_, i) => {
+      const a = (i / N) * Math.PI * 2;
+      for (let up = 0; up < 0.1; up += 0.005) {
+        const d = tree.ray([c[0], c[1], z + up - 0.018], [Math.cos(a), Math.sin(a), 0], 0.17);
+        if (d !== Infinity) return up;
+      }
+      return 0.1;
+    });
+    for (let r = 0; r < 4; r++) for (let i = 0; i < N; i++) lift[i] = Math.max(lift[i], (lift[(i + 1) % N] + lift[(i + N - 1) % N]) / 2);
+    for (let k = 0; k < 2; k++)
+      for (let i = 0; i < N; i++) {
+        const a = (i / N) * Math.PI * 2;
+        const dir = [Math.cos(a), Math.sin(a), 0];
+        let q;
+        if (k === 0) {
+          const at0 = [c[0], c[1], z + lift[i]];
+          const d = tree.ray(at0, dir, 0.17);
+          q = mad(at0, dir, Math.max(0.03, (d === Infinity ? 0.075 : d) - 0.013));
+        } else {
+          q = mad([c[0], c[1], z + lift[i] + 0.02], dir, Math.min(0.1, ctx.legsTree.ray(c, dir, 0.16)) - 0.004);
+        }
+        pos.push(...q);
+        const w = new Float64Array(ctx.boneCount);
+        const j = side === 'l' ? ctx.J.hipL : ctx.J.hipR;
+        w[k === 0 ? ctx.helper(6, side === 'l') : j] = 1;
+        rows.push(w);
+      }
+    for (let i = 0; i < N; i++) { const j = (i + 1) % N; faces.push({ group: 'lining', v: [b + i, b + N + i, b + N + j, b + j], t: [0, 0, 0, 0] }); }
   }
-  const waist = Math.max(...Array.from({ length: m.pos.length / 3 }, (_, i) => m.pos[i * 3 + 2]));
-  m.pos = inflate(m, ctx.body, near, (p) => 0.006 + 0.02 * smooth(hip, hemZ, p[2]) + 0.006 * smooth(waist, waist - 0.06, p[2]), 8);
-  return settle(ctx, m, { hold: (p) => smooth(waist - 0.05, waist - 0.02, p[2]), gap: 0.0045, ease: 1.03, bend: 0.16 }, 'shorts');
+  return { kind: 'lining', pos: ctx.fromDrape(Float64Array.from(pos), rows), faces, rows, uv: new Float64Array([0.5, 0.5]) };
 }
 
 /** Socks: rings round the shin, standing off the calf, with the shin pad's flat bulk in front and a turned cuff. */
@@ -197,11 +371,11 @@ export function buildSocks(ctx) {
     const L = len(sub(A, K));
     const front = norm(mad([1, 0, 0], l.shin, -l.shin[0]));
     const left = cross(mul(l.shin, -1), front);
-    const N = 28;
+    const N = 22;
     const rows = [];
     // [share of the shin from the knee, extra thickness]
     const spec = [[0.185, -0.001], [0.178, 0.0035], [0.183, 0.0062], [0.2, 0.0066], [0.235, 0.0064], [0.243, 0.0044]];
-    for (let i = 1; i <= 15; i++) spec.push([0.243 + (i / 15) * 0.79, 0.0042]);
+    for (let i = 1; i <= 11; i++) spec.push([0.243 + (i / 11) * 0.79, 0.0042]);
     for (const [u, off] of spec) {
       const c = mad(K, l.shin, u * L);
       const ring = [];
@@ -209,7 +383,7 @@ export function buildSocks(ctx) {
         const a = (j / N) * Math.PI * 2;
         const dir = add(mul(front, Math.cos(a)), mul(left, Math.sin(a)));
         // from outside in: the first skin met is the outside of this leg
-        const hit = ctx.body.ray(mad(c, dir, 0.11), mul(dir, -1), 0.11);
+        const hit = ctx.bindTree.ray(mad(c, dir, 0.11), mul(dir, -1), 0.11);
         ring.push(hit === Infinity ? 0.04 : 0.11 - hit);
       }
       // a sock spans the hollows: each radius is at least the average of its neighbours
@@ -309,4 +483,48 @@ export function buildBoots(ctx) {
   return out;
 }
 
-export { weighCloth, mix, normals };
+
+/**
+ * Sculpted folds to borrow: MakeHuman's CC0 shirt and trousers (male_casualsuit06) carry a hand-made relief of creases. The
+ * garment is put on the same body in the same standing pose; `ask(p, part)` gives the lean of the relief nearest a point, as
+ * a vector, to add to our own cloth's. `pictures` is that relief's pixels, sharp for the shirt and softened for the shorts
+ * (the trousers are jeans: their folds are wanted, their seams and pockets are not): { data, width, height }, three bytes each.
+ */
+export function borrowedFolds(ctx, pictures) {
+  const dir = join(ctx.packs, 'sys/x/clothes/male_casualsuit06');
+  const part = (top) => {
+    const g = garment(ctx, dir, (ps, pos) => ps.find((p) => p.some((f) => f.v.some((v) => pos[v * 3 + 2] > 0.5)) === top));
+    const pos = ctx.toDrape(g.pos, g.rows.map((r, i) => ctx.fit.weigh(at(g.pos, i), asShares(r))));
+    const sp = splitByUv(g.uv, g.faces);
+    const P = new Float64Array(sp.src.length * 3);
+    sp.src.forEach((v, i) => put(P, i, at(pos, v)));
+    const low = Math.min(...Array.from({ length: P.length / 3 }, (_, i) => P[i * 3 + 2]));
+    return { sp, P, tree: new TriTree(P, sp.idx), low };
+  };
+  const parts = { shirt: part(true), shorts: part(false) };
+  const { width, height } = pictures.shirt;
+  const px = (picture, x, y, c) => picture.data[(clamp(y, 0, picture.height - 1) * picture.width + clamp(x, 0, picture.width - 1)) * 3 + c] / 127.5 - 1;
+  return {
+    low: parts.shirt.low,
+    ask(p, kind) {
+      const g = parts[kind];
+      const hit = g.tree.nearest(p, 0.08);
+      if (!hit) return [0, 0, 0];
+      const [a, b, c] = [0, 1, 2].map((k) => g.sp.idx[hit.t * 3 + k]);
+      const uv = [0, 1].map((k) => g.sp.uv[a * 2 + k] * hit.b[0] + g.sp.uv[b * 2 + k] * hit.b[1] + g.sp.uv[c * 2 + k] * hit.b[2]);
+      const [x, y] = [uv[0] * width - 0.5, (1 - uv[1]) * height - 0.5];
+      const [x0, y0] = [Math.floor(x), Math.floor(y)];
+      const [fx, fy] = [x - x0, y - y0];
+      const pic = pictures[kind];
+      const get = (ch) => (px(pic, x0, y0, ch) * (1 - fx) + px(pic, x0 + 1, y0, ch) * fx) * (1 - fy) + (px(pic, x0, y0 + 1, ch) * (1 - fx) + px(pic, x0 + 1, y0 + 1, ch) * fx) * fy;
+      const e1 = sub(at(g.P, b), at(g.P, a));
+      const e2 = sub(at(g.P, c), at(g.P, a));
+      const [u1, v1, u2, v2] = [g.sp.uv[b * 2] - g.sp.uv[a * 2], g.sp.uv[b * 2 + 1] - g.sp.uv[a * 2 + 1], g.sp.uv[c * 2] - g.sp.uv[a * 2], g.sp.uv[c * 2 + 1] - g.sp.uv[a * 2 + 1]];
+      const det = u1 * v2 - u2 * v1 || 1e-12;
+      const T = norm(mul(mad(mul(e1, v2), e2, -v1), 1 / det));
+      const B = norm(mul(mad(mul(e2, u1), e1, -u2), 1 / det));
+      const z = Math.max(0.35, get(2));
+      return add(mul(T, get(0) / z), mul(B, get(1) / z));
+    },
+  };
+}

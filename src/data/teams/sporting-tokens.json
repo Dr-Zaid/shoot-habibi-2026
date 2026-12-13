@@ -1,0 +1,547 @@
+{
+  "id": "sporting-tokens",
+  "name": "Sporting Tokens",
+  "shortName": "SPT",
+  "type": "club",
+  "placeholder": false,
+  "draftNames": true,
+  "character": "Long balls, big men. Pays for every pass and wastes none of them.",
+  "crest": "assets/crests/sporting-tokens.svg",
+  "kits": {
+    "home": {
+      "main": "#f2b705",
+      "second": "#1c1f26",
+      "numberColour": "#2a62d6",
+      "pattern": "halves",
+      "shorts": "#1c1f26",
+      "socks": "#f2b705"
+    },
+    "away": {
+      "main": "#0f9d9a",
+      "second": "#f4efe1",
+      "numberColour": "#07302f",
+      "pattern": "chevrons",
+      "shorts": "#0f9d9a",
+      "socks": "#f4efe1"
+    }
+  },
+  "formation": "4-4-2",
+  "style": {
+    "pressing": 0.4,
+    "tempo": 0.55,
+    "width": 0.45,
+    "directness": 0.92,
+    "lineHeight": 0.5
+  },
+  "traits": [
+    "long-ball",
+    "physical",
+    "direct"
+  ],
+  "players": [
+    {
+      "name": "Rate Limit",
+      "number": 1,
+      "position": "GK",
+      "strongFoot": "right",
+      "height": 1.94,
+      "ratings": {
+        "pace": 53,
+        "acceleration": 61,
+        "stamina": 62,
+        "passing": 50,
+        "shooting": 27,
+        "shotPower": 57,
+        "dribbling": 29,
+        "tackling": 21,
+        "heading": 43,
+        "strength": 63,
+        "goalkeeping": 74
+      },
+      "look": {
+        "skin": "fair",
+        "hair": "buzz",
+        "hairColour": "#4a3020",
+        "beard": "stubble",
+        "build": 1.07
+      },
+      "character": "Allows only a few shots per minute."
+    },
+    {
+      "name": "Free Tier",
+      "number": 3,
+      "position": "LB",
+      "strongFoot": "left",
+      "height": 1.75,
+      "ratings": {
+        "pace": 72,
+        "acceleration": 78,
+        "stamina": 80,
+        "passing": 47,
+        "shooting": 36,
+        "shotPower": 60,
+        "dribbling": 48,
+        "tackling": 72,
+        "heading": 64,
+        "strength": 74,
+        "goalkeeping": 13
+      },
+      "look": {
+        "skin": "brown",
+        "hair": "short",
+        "hairColour": "#2b1b12",
+        "beard": "none",
+        "build": 1.05
+      },
+      "character": "Does the job for nothing and never complains."
+    },
+    {
+      "name": "Max Tokens",
+      "number": 4,
+      "position": "CB",
+      "strongFoot": "right",
+      "height": 1.9,
+      "ratings": {
+        "pace": 46,
+        "acceleration": 46,
+        "stamina": 67,
+        "passing": 42,
+        "shooting": 32,
+        "shotPower": 60,
+        "dribbling": 32,
+        "tackling": 83,
+        "heading": 89,
+        "strength": 96,
+        "goalkeeping": 6
+      },
+      "look": {
+        "skin": "olive",
+        "hair": "short",
+        "hairColour": "#2b1b12",
+        "beard": "none",
+        "build": 1.06
+      },
+      "character": "Stops everything at his limit, mid-sentence."
+    },
+    {
+      "name": "Hard Cap",
+      "number": 5,
+      "position": "CB",
+      "strongFoot": "left",
+      "height": 1.86,
+      "ratings": {
+        "pace": 45,
+        "acceleration": 53,
+        "stamina": 67,
+        "passing": 42,
+        "shooting": 28,
+        "shotPower": 63,
+        "dribbling": 28,
+        "tackling": 87,
+        "heading": 93,
+        "strength": 92,
+        "goalkeeping": 9
+      },
+      "look": {
+        "skin": "olive",
+        "hair": "curlyTop",
+        "hairColour": "#6b4a2a",
+        "beard": "goatee",
+        "build": 1.08
+      },
+      "character": "Nothing gets through. That is the whole plan."
+    },
+    {
+      "name": "Pay Per Use",
+      "number": 2,
+      "position": "RB",
+      "strongFoot": "right",
+      "height": 1.71,
+      "ratings": {
+        "pace": 81,
+        "acceleration": 74,
+        "stamina": 86,
+        "passing": 54,
+        "shooting": 38,
+        "shotPower": 64,
+        "dribbling": 57,
+        "tackling": 61,
+        "heading": 59,
+        "strength": 70,
+        "goalkeeping": 7
+      },
+      "look": {
+        "skin": "brown",
+        "hair": "buzz",
+        "hairColour": "#2b1b12",
+        "beard": "none",
+        "build": 1
+      },
+      "character": "Charges forward and sends the bill after."
+    },
+    {
+      "name": "Context Window",
+      "number": 11,
+      "position": "LM",
+      "strongFoot": "left",
+      "height": 1.69,
+      "ratings": {
+        "pace": 85,
+        "acceleration": 86,
+        "stamina": 71,
+        "passing": 51,
+        "shooting": 53,
+        "shotPower": 54,
+        "dribbling": 78,
+        "tackling": 45,
+        "heading": 36,
+        "strength": 39,
+        "goalkeeping": 9
+      },
+      "look": {
+        "skin": "olive",
+        "hair": "curlyTop",
+        "hairColour": "#2b1b12",
+        "beard": "full",
+        "build": 0.93
+      },
+      "character": "Sees everything in range, forgets the rest."
+    },
+    {
+      "name": "Cache Hit",
+      "number": 8,
+      "position": "CM",
+      "strongFoot": "right",
+      "height": 1.79,
+      "ratings": {
+        "pace": 64,
+        "acceleration": 61,
+        "stamina": 94,
+        "passing": 56,
+        "shooting": 51,
+        "shotPower": 72,
+        "dribbling": 48,
+        "tackling": 77,
+        "heading": 48,
+        "strength": 74,
+        "goalkeeping": 12
+      },
+      "look": {
+        "skin": "fair",
+        "hair": "short",
+        "hairColour": "#2b1b12",
+        "beard": "none",
+        "build": 0.97
+      },
+      "character": "Seen it before. Does it faster this time."
+    },
+    {
+      "name": "Billing Cycle",
+      "number": 6,
+      "position": "CM",
+      "strongFoot": "right",
+      "height": 1.79,
+      "ratings": {
+        "pace": 64,
+        "acceleration": 60,
+        "stamina": 82,
+        "passing": 72,
+        "shooting": 62,
+        "shotPower": 73,
+        "dribbling": 61,
+        "tackling": 59,
+        "heading": 52,
+        "strength": 66,
+        "goalkeeping": 9
+      },
+      "look": {
+        "skin": "light",
+        "hair": "buzz",
+        "hairColour": "#8a6a3c",
+        "beard": "stubble",
+        "build": 0.97
+      },
+      "character": "Passes the ball around once a month."
+    },
+    {
+      "name": "Token Burner",
+      "number": 7,
+      "position": "RM",
+      "strongFoot": "right",
+      "height": 1.76,
+      "ratings": {
+        "pace": 85,
+        "acceleration": 81,
+        "stamina": 80,
+        "passing": 49,
+        "shooting": 48,
+        "shotPower": 59,
+        "dribbling": 69,
+        "tackling": 49,
+        "heading": 47,
+        "strength": 54,
+        "goalkeeping": 11
+      },
+      "look": {
+        "skin": "brown",
+        "hair": "bald",
+        "hairColour": "#3a2a1e",
+        "beard": "full",
+        "build": 1.03
+      },
+      "character": "Runs all game, spends everything."
+    },
+    {
+      "name": "Out Of Credit",
+      "number": 9,
+      "position": "ST",
+      "strongFoot": "left",
+      "height": 1.82,
+      "ratings": {
+        "pace": 80,
+        "acceleration": 82,
+        "stamina": 60,
+        "passing": 29,
+        "shooting": 76,
+        "shotPower": 92,
+        "dribbling": 63,
+        "tackling": 33,
+        "heading": 73,
+        "strength": 65,
+        "goalkeeping": 10
+      },
+      "look": {
+        "skin": "brown",
+        "hair": "short",
+        "hairColour": "#1c1c1c",
+        "beard": "none",
+        "build": 0.94
+      },
+      "character": "Shoots with the last of his energy."
+    },
+    {
+      "name": "Per Million",
+      "number": 10,
+      "position": "ST",
+      "strongFoot": "right",
+      "height": 1.88,
+      "ratings": {
+        "pace": 69,
+        "acceleration": 72,
+        "stamina": 58,
+        "passing": 37,
+        "shooting": 68,
+        "shotPower": 96,
+        "dribbling": 50,
+        "tackling": 35,
+        "heading": 94,
+        "strength": 90,
+        "goalkeeping": 7
+      },
+      "look": {
+        "skin": "deep",
+        "hair": "buzz",
+        "hairColour": "#2b1b12",
+        "beard": "goatee",
+        "build": 1.08
+      },
+      "character": "Sold by the million. Scores about one in a million."
+    },
+    {
+      "name": "Timeout",
+      "number": 12,
+      "position": "GK",
+      "strongFoot": "right",
+      "height": 1.82,
+      "ratings": {
+        "pace": 56,
+        "acceleration": 59,
+        "stamina": 60,
+        "passing": 57,
+        "shooting": 25,
+        "shotPower": 55,
+        "dribbling": 34,
+        "tackling": 22,
+        "heading": 40,
+        "strength": 60,
+        "goalkeeping": 70
+      },
+      "look": {
+        "skin": "olive",
+        "hair": "buzz",
+        "hairColour": "#c8a064",
+        "beard": "stubble",
+        "build": 1.02
+      },
+      "character": "Takes his time. Takes everyone else's too."
+    },
+    {
+      "name": "Overage",
+      "number": 13,
+      "position": "CB",
+      "strongFoot": "right",
+      "height": 1.9,
+      "ratings": {
+        "pace": 45,
+        "acceleration": 50,
+        "stamina": 71,
+        "passing": 44,
+        "shooting": 30,
+        "shotPower": 61,
+        "dribbling": 31,
+        "tackling": 89,
+        "heading": 89,
+        "strength": 92,
+        "goalkeeping": 10
+      },
+      "look": {
+        "skin": "fair",
+        "hair": "buzz",
+        "hairColour": "#6b4a2a",
+        "beard": "stubble",
+        "build": 1.08
+      },
+      "character": "Costs extra, and is worth it."
+    },
+    {
+      "name": "Free Trial",
+      "number": 14,
+      "position": "RB",
+      "strongFoot": "right",
+      "height": 1.76,
+      "ratings": {
+        "pace": 76,
+        "acceleration": 73,
+        "stamina": 84,
+        "passing": 60,
+        "shooting": 39,
+        "shotPower": 62,
+        "dribbling": 57,
+        "tackling": 61,
+        "heading": 58,
+        "strength": 72,
+        "goalkeeping": 8
+      },
+      "look": {
+        "skin": "fair",
+        "hair": "curlyTop",
+        "hairColour": "#8a6a3c",
+        "beard": "goatee",
+        "build": 1.01
+      },
+      "character": "Plays beautifully for fourteen days."
+    },
+    {
+      "name": "Cached",
+      "number": 15,
+      "position": "CM",
+      "strongFoot": "left",
+      "height": 1.79,
+      "ratings": {
+        "pace": 63,
+        "acceleration": 66,
+        "stamina": 82,
+        "passing": 72,
+        "shooting": 59,
+        "shotPower": 68,
+        "dribbling": 58,
+        "tackling": 58,
+        "heading": 49,
+        "strength": 68,
+        "goalkeeping": 11
+      },
+      "look": {
+        "skin": "light",
+        "hair": "curlyTop",
+        "hairColour": "#2b1b12",
+        "beard": "none",
+        "build": 0.93
+      },
+      "character": "Remembers every pass he has ever made."
+    },
+    {
+      "name": "Streaming",
+      "number": 16,
+      "position": "LM",
+      "strongFoot": "right",
+      "height": 1.66,
+      "ratings": {
+        "pace": 85,
+        "acceleration": 91,
+        "stamina": 74,
+        "passing": 48,
+        "shooting": 47,
+        "shotPower": 59,
+        "dribbling": 84,
+        "tackling": 40,
+        "heading": 41,
+        "strength": 47,
+        "goalkeeping": 7
+      },
+      "look": {
+        "skin": "light",
+        "hair": "short",
+        "hairColour": "#b08a52",
+        "beard": "none",
+        "build": 0.96
+      },
+      "character": "Arrives one piece at a time, from the touchline."
+    },
+    {
+      "name": "Premium Tier",
+      "number": 17,
+      "position": "ST",
+      "strongFoot": "right",
+      "height": 1.75,
+      "ratings": {
+        "pace": 75,
+        "acceleration": 83,
+        "stamina": 52,
+        "passing": 27,
+        "shooting": 74,
+        "shotPower": 91,
+        "dribbling": 62,
+        "tackling": 32,
+        "heading": 77,
+        "strength": 64,
+        "goalkeeping": 11
+      },
+      "look": {
+        "skin": "brown",
+        "hair": "short",
+        "hairColour": "#16100c",
+        "beard": "none",
+        "build": 1.03
+      },
+      "character": "Comes on late and costs a lot."
+    },
+    {
+      "name": "Quota",
+      "number": 18,
+      "position": "CM",
+      "strongFoot": "right",
+      "height": 1.75,
+      "ratings": {
+        "pace": 67,
+        "acceleration": 62,
+        "stamina": 94,
+        "passing": 56,
+        "shooting": 51,
+        "shotPower": 70,
+        "dribbling": 53,
+        "tackling": 74,
+        "heading": 53,
+        "strength": 72,
+        "goalkeeping": 8
+      },
+      "look": {
+        "skin": "tan",
+        "hair": "curlyTop",
+        "hairColour": "#4a3020",
+        "beard": "none",
+        "build": 0.97
+      },
+      "character": "Does exactly what is allowed. Then a bit more."
+    }
+  ]
+}

@@ -1,0 +1,547 @@
+{
+  "id": "spain",
+  "name": "Spain",
+  "shortName": "ESP",
+  "type": "national",
+  "placeholder": false,
+  "draftNames": true,
+  "character": "Twelve passes before a shot. Eleven if somebody is in a hurry.",
+  "crest": "assets/crests/spain.svg",
+  "kits": {
+    "home": {
+      "main": "#d9262c",
+      "second": "#f6c400",
+      "numberColour": "#0a0420",
+      "pattern": "hoops",
+      "shorts": "#f6c400",
+      "socks": "#d9262c"
+    },
+    "away": {
+      "main": "#1b2a6b",
+      "second": "#f6c400",
+      "numberColour": "#ffffff",
+      "pattern": "plain",
+      "shorts": "#1b2a6b",
+      "socks": "#d9262c"
+    }
+  },
+  "formation": "4-4-2",
+  "style": {
+    "pressing": 0.7,
+    "tempo": 0.6,
+    "width": 0.6,
+    "directness": 0.1,
+    "lineHeight": 0.75
+  },
+  "traits": [
+    "possession",
+    "short-passing",
+    "patient"
+  ],
+  "players": [
+    {
+      "name": "Maqloubez",
+      "number": 1,
+      "position": "GK",
+      "strongFoot": "right",
+      "height": 1.87,
+      "ratings": {
+        "pace": 59,
+        "acceleration": 60,
+        "stamina": 60,
+        "passing": 59,
+        "shooting": 23,
+        "shotPower": 59,
+        "dribbling": 35,
+        "tackling": 24,
+        "heading": 38,
+        "strength": 64,
+        "goalkeeping": 74
+      },
+      "look": {
+        "skin": "light",
+        "hair": "buzz",
+        "hairColour": "#6b4a2a",
+        "beard": "stubble",
+        "build": 0.95
+      },
+      "character": "Plays upside down: every attack starts in his own box."
+    },
+    {
+      "name": "Turshiez",
+      "number": 3,
+      "position": "LB",
+      "strongFoot": "left",
+      "height": 1.72,
+      "ratings": {
+        "pace": 80,
+        "acceleration": 80,
+        "stamina": 89,
+        "passing": 80,
+        "shooting": 34,
+        "shotPower": 53,
+        "dribbling": 68,
+        "tackling": 59,
+        "heading": 46,
+        "strength": 58,
+        "goalkeeping": 8
+      },
+      "look": {
+        "skin": "brown",
+        "hair": "short",
+        "hairColour": "#4a3020",
+        "beard": "none",
+        "build": 0.99
+      },
+      "character": "Pickled in possession. Impossible to take the ball from."
+    },
+    {
+      "name": "Tashreebez",
+      "number": 4,
+      "position": "CB",
+      "strongFoot": "right",
+      "height": 1.89,
+      "ratings": {
+        "pace": 58,
+        "acceleration": 59,
+        "stamina": 79,
+        "passing": 76,
+        "shooting": 27,
+        "shotPower": 48,
+        "dribbling": 54,
+        "tackling": 75,
+        "heading": 67,
+        "strength": 74,
+        "goalkeeping": 11
+      },
+      "look": {
+        "skin": "fair",
+        "hair": "short",
+        "hairColour": "#b08a52",
+        "beard": "stubble",
+        "build": 0.95
+      },
+      "character": "Soaks up everything, then passes it softly."
+    },
+    {
+      "name": "Bamiaez",
+      "number": 5,
+      "position": "CB",
+      "strongFoot": "right",
+      "height": 1.84,
+      "ratings": {
+        "pace": 56,
+        "acceleration": 54,
+        "stamina": 79,
+        "passing": 76,
+        "shooting": 30,
+        "shotPower": 54,
+        "dribbling": 56,
+        "tackling": 75,
+        "heading": 66,
+        "strength": 68,
+        "goalkeeping": 12
+      },
+      "look": {
+        "skin": "brown",
+        "hair": "curlyTop",
+        "hairColour": "#4a3020",
+        "beard": "stubble",
+        "build": 0.97
+      },
+      "character": "Slippery. Nobody has ever held on to him."
+    },
+    {
+      "name": "Chaiez",
+      "number": 2,
+      "position": "RB",
+      "strongFoot": "right",
+      "height": 1.75,
+      "ratings": {
+        "pace": 74,
+        "acceleration": 79,
+        "stamina": 91,
+        "passing": 84,
+        "shooting": 42,
+        "shotPower": 49,
+        "dribbling": 71,
+        "tackling": 65,
+        "heading": 46,
+        "strength": 62,
+        "goalkeeping": 12
+      },
+      "look": {
+        "skin": "tan",
+        "hair": "curlyTop",
+        "hairColour": "#4a3020",
+        "beard": "stubble",
+        "build": 0.96
+      },
+      "character": "Sweet and steady. A glass always full of passes."
+    },
+    {
+      "name": "Samoonez",
+      "number": 11,
+      "position": "LM",
+      "strongFoot": "left",
+      "height": 1.72,
+      "ratings": {
+        "pace": 84,
+        "acceleration": 85,
+        "stamina": 76,
+        "passing": 88,
+        "shooting": 56,
+        "shotPower": 59,
+        "dribbling": 91,
+        "tackling": 30,
+        "heading": 32,
+        "strength": 40,
+        "goalkeeping": 11
+      },
+      "look": {
+        "skin": "fair",
+        "hair": "bald",
+        "hairColour": "#3a2a1e",
+        "beard": "none",
+        "build": 0.96
+      },
+      "character": "Round, soft, and always in the middle of things."
+    },
+    {
+      "name": "Fulez",
+      "number": 8,
+      "position": "CM",
+      "strongFoot": "right",
+      "height": 1.73,
+      "ratings": {
+        "pace": 68,
+        "acceleration": 61,
+        "stamina": 97,
+        "passing": 75,
+        "shooting": 52,
+        "shotPower": 64,
+        "dribbling": 65,
+        "tackling": 75,
+        "heading": 41,
+        "strength": 67,
+        "goalkeeping": 11
+      },
+      "look": {
+        "skin": "olive",
+        "hair": "buzz",
+        "hairColour": "#c8a064",
+        "beard": "none",
+        "build": 0.97
+      },
+      "character": "Slow-cooked. Is there from morning to full time."
+    },
+    {
+      "name": "Jarjeerez",
+      "number": 6,
+      "position": "CM",
+      "strongFoot": "right",
+      "height": 1.72,
+      "ratings": {
+        "pace": 65,
+        "acceleration": 63,
+        "stamina": 85,
+        "passing": 96,
+        "shooting": 58,
+        "shotPower": 66,
+        "dribbling": 76,
+        "tackling": 57,
+        "heading": 40,
+        "strength": 52,
+        "goalkeeping": 9
+      },
+      "look": {
+        "skin": "tan",
+        "hair": "buzz",
+        "hairColour": "#2b1b12",
+        "beard": "none",
+        "build": 1.01
+      },
+      "character": "Peppery. Sharp passes, quick feet."
+    },
+    {
+      "name": "Halawez",
+      "number": 7,
+      "position": "RM",
+      "strongFoot": "right",
+      "height": 1.7,
+      "ratings": {
+        "pace": 88,
+        "acceleration": 96,
+        "stamina": 82,
+        "passing": 70,
+        "shooting": 56,
+        "shotPower": 47,
+        "dribbling": 97,
+        "tackling": 39,
+        "heading": 22,
+        "strength": 27,
+        "goalkeeping": 9
+      },
+      "look": {
+        "skin": "olive",
+        "hair": "curlyTop",
+        "hairColour": "#16100c",
+        "beard": "none",
+        "build": 0.92
+      },
+      "character": "Sweet and sticky. The ball sticks to him."
+    },
+    {
+      "name": "Dibsez",
+      "number": 9,
+      "position": "ST",
+      "strongFoot": "left",
+      "height": 1.79,
+      "ratings": {
+        "pace": 72,
+        "acceleration": 88,
+        "stamina": 63,
+        "passing": 50,
+        "shooting": 79,
+        "shotPower": 88,
+        "dribbling": 71,
+        "tackling": 29,
+        "heading": 60,
+        "strength": 52,
+        "goalkeeping": 6
+      },
+      "look": {
+        "skin": "tan",
+        "hair": "short",
+        "hairColour": "#4a3020",
+        "beard": "stubble",
+        "build": 1.01
+      },
+      "character": "A syrupy finisher. Takes his time, scores slowly."
+    },
+    {
+      "name": "Khubzez",
+      "number": 10,
+      "position": "ST",
+      "strongFoot": "right",
+      "height": 1.8,
+      "ratings": {
+        "pace": 76,
+        "acceleration": 82,
+        "stamina": 61,
+        "passing": 64,
+        "shooting": 67,
+        "shotPower": 87,
+        "dribbling": 69,
+        "tackling": 27,
+        "heading": 63,
+        "strength": 64,
+        "goalkeeping": 8
+      },
+      "look": {
+        "skin": "olive",
+        "hair": "curlyTop",
+        "hairColour": "#b08a52",
+        "beard": "stubble",
+        "build": 1.01
+      },
+      "character": "Daily bread. Taps in what everyone else made."
+    },
+    {
+      "name": "Sinniez",
+      "number": 12,
+      "position": "GK",
+      "strongFoot": "right",
+      "height": 1.84,
+      "ratings": {
+        "pace": 57,
+        "acceleration": 61,
+        "stamina": 65,
+        "passing": 56,
+        "shooting": 26,
+        "shotPower": 52,
+        "dribbling": 37,
+        "tackling": 24,
+        "heading": 44,
+        "strength": 63,
+        "goalkeeping": 70
+      },
+      "look": {
+        "skin": "fair",
+        "hair": "buzz",
+        "hairColour": "#4a3020",
+        "beard": "none",
+        "build": 1
+      },
+      "character": "Carries the tray. Distributes it just as carefully."
+    },
+    {
+      "name": "Luqaimez",
+      "number": 13,
+      "position": "CB",
+      "strongFoot": "left",
+      "height": 1.84,
+      "ratings": {
+        "pace": 54,
+        "acceleration": 56,
+        "stamina": 79,
+        "passing": 82,
+        "shooting": 32,
+        "shotPower": 49,
+        "dribbling": 58,
+        "tackling": 74,
+        "heading": 65,
+        "strength": 72,
+        "goalkeeping": 11
+      },
+      "look": {
+        "skin": "fair",
+        "hair": "buzz",
+        "hairColour": "#2b1b12",
+        "beard": "full",
+        "build": 1.04
+      },
+      "character": "Small, golden, and round. So are his passes."
+    },
+    {
+      "name": "Mishmishez",
+      "number": 14,
+      "position": "RB",
+      "strongFoot": "right",
+      "height": 1.79,
+      "ratings": {
+        "pace": 76,
+        "acceleration": 73,
+        "stamina": 88,
+        "passing": 85,
+        "shooting": 37,
+        "shotPower": 52,
+        "dribbling": 70,
+        "tackling": 65,
+        "heading": 44,
+        "strength": 58,
+        "goalkeeping": 8
+      },
+      "look": {
+        "skin": "tan",
+        "hair": "short",
+        "hairColour": "#b08a52",
+        "beard": "full",
+        "build": 1.05
+      },
+      "character": "Sweet-and-sour on the right. Gets the ball and keeps it."
+    },
+    {
+      "name": "Rummanez",
+      "number": 15,
+      "position": "CM",
+      "strongFoot": "right",
+      "height": 1.74,
+      "ratings": {
+        "pace": 66,
+        "acceleration": 68,
+        "stamina": 82,
+        "passing": 91,
+        "shooting": 59,
+        "shotPower": 65,
+        "dribbling": 77,
+        "tackling": 60,
+        "heading": 40,
+        "strength": 58,
+        "goalkeeping": 11
+      },
+      "look": {
+        "skin": "fair",
+        "hair": "short",
+        "hairColour": "#4a3020",
+        "beard": "none",
+        "build": 0.95
+      },
+      "character": "Full of seeds. Plants a pass every time."
+    },
+    {
+      "name": "Simsimez",
+      "number": 16,
+      "position": "LM",
+      "strongFoot": "left",
+      "height": 1.67,
+      "ratings": {
+        "pace": 90,
+        "acceleration": 93,
+        "stamina": 80,
+        "passing": 67,
+        "shooting": 50,
+        "shotPower": 50,
+        "dribbling": 91,
+        "tackling": 43,
+        "heading": 27,
+        "strength": 33,
+        "goalkeeping": 8
+      },
+      "look": {
+        "skin": "deep",
+        "hair": "short",
+        "hairColour": "#16100c",
+        "beard": "none",
+        "build": 0.97
+      },
+      "character": "Tiny, nutty, and everywhere."
+    },
+    {
+      "name": "Khalasez",
+      "number": 17,
+      "position": "ST",
+      "strongFoot": "right",
+      "height": 1.81,
+      "ratings": {
+        "pace": 75,
+        "acceleration": 85,
+        "stamina": 59,
+        "passing": 55,
+        "shooting": 82,
+        "shotPower": 84,
+        "dribbling": 70,
+        "tackling": 30,
+        "heading": 60,
+        "strength": 58,
+        "goalkeeping": 8
+      },
+      "look": {
+        "skin": "light",
+        "hair": "buzz",
+        "hairColour": "#b08a52",
+        "beard": "none",
+        "build": 0.93
+      },
+      "character": "Khalas means enough. He says it after the third goal."
+    },
+    {
+      "name": "Zalabiaez",
+      "number": 18,
+      "position": "CM",
+      "strongFoot": "right",
+      "height": 1.74,
+      "ratings": {
+        "pace": 67,
+        "acceleration": 65,
+        "stamina": 98,
+        "passing": 73,
+        "shooting": 50,
+        "shotPower": 65,
+        "dribbling": 65,
+        "tackling": 71,
+        "heading": 35,
+        "strength": 64,
+        "goalkeeping": 11
+      },
+      "look": {
+        "skin": "light",
+        "hair": "curlyTop",
+        "hairColour": "#3a2a1e",
+        "beard": "none",
+        "build": 1.02
+      },
+      "character": "Fried in the middle of the pitch. Never stops turning."
+    }
+  ]
+}

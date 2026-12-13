@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Crests</title>
+<style>
+  body { margin: 0; background: #20242c; color: #dde3ea; font: 12px/1.3 -apple-system, Helvetica, Arial, sans-serif; }
+  #sheet { width: 2480px; padding: 16px; box-sizing: border-box; }
+  .row { display: flex; gap: 20px; margin-bottom: 14px; align-items: flex-end; }
+  .cell { text-align: center; width: 290px; }
+  .cell img.big { width: 288px; height: 288px; display: block; }
+  .small { display: flex; gap: 14px; align-items: center; justify-content: center; padding: 10px; border-radius: 8px; }
+  .dark { background: #12151a; } .light { background: #e8ebef; } .grass { background: #2f7a3a; }
+  .small img.s32 { width: 32px; height: 32px; } .small img.s64 { width: 64px; height: 64px; }
+  .name { margin-top: 4px; font-size: 13px; }
+</style>
+</head>
+<body>
+<div id="sheet">
+  <div class="row" id="big"></div>
+  <div class="row" id="small"></div>
+</div>
+<script type="module">
+  const IDS = ['brazil', 'italy', 'spain', 'argentina', 'prompt-united', 'hallucination-fc', 'deep-learning-rovers', 'sporting-tokens'];
+  const base = import.meta.env?.BASE_URL ?? '/';
+  const big = document.getElementById('big');
+  const small = document.getElementById('small');
+  for (const id of IDS) {
+    big.insertAdjacentHTML('beforeend', `<div class="cell"><img class="big" src="${base}assets/crests/${id}.svg" /><div class="name">${id}</div></div>`);
+    const bg = ['dark', 'light', 'grass'];
+    small.insertAdjacentHTML('beforeend', `<div class="cell">${bg.map((b) => `<div class="small ${b}"><img class="s32" src="${base}assets/crests/${id}.svg" /><img class="s64" src="${base}assets/crests/${id}.svg" /></div>`).join('')}</div>`);
+  }
+  const imgs = [...document.images];
+  await Promise.all(imgs.map((i) => (i.complete ? 0 : new Promise((r) => { i.onload = i.onerror = r; }))));
+  window.__ready = true;
+</script>
+</body>
+</html>

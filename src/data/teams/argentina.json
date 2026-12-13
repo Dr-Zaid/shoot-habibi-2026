@@ -1,0 +1,547 @@
+{
+  "id": "argentina",
+  "name": "Argentina",
+  "shortName": "ARG",
+  "type": "national",
+  "placeholder": false,
+  "draftNames": true,
+  "character": "Every ball is personal. Every tackle is a conversation.",
+  "crest": "assets/crests/argentina.svg",
+  "kits": {
+    "home": {
+      "main": "#6cb4ee",
+      "second": "#ffffff",
+      "numberColour": "#12335a",
+      "pattern": "hoops",
+      "shorts": "#ffffff",
+      "socks": "#6cb4ee"
+    },
+    "away": {
+      "main": "#14233f",
+      "second": "#6cb4ee",
+      "numberColour": "#ffffff",
+      "pattern": "sash",
+      "shorts": "#14233f",
+      "socks": "#6cb4ee"
+    }
+  },
+  "formation": "4-4-2",
+  "style": {
+    "pressing": 0.8,
+    "tempo": 0.65,
+    "width": 0.5,
+    "directness": 0.5,
+    "lineHeight": 0.55
+  },
+  "traits": [
+    "fighter",
+    "tough",
+    "never-quit"
+  ],
+  "players": [
+    {
+      "name": "Finjanito",
+      "number": 1,
+      "position": "GK",
+      "strongFoot": "right",
+      "height": 1.88,
+      "ratings": {
+        "pace": 49,
+        "acceleration": 58,
+        "stamina": 62,
+        "passing": 48,
+        "shooting": 26,
+        "shotPower": 60,
+        "dribbling": 28,
+        "tackling": 26,
+        "heading": 38,
+        "strength": 66,
+        "goalkeeping": 74
+      },
+      "look": {
+        "skin": "brown",
+        "hair": "curlyTop",
+        "hairColour": "#2b1b12",
+        "beard": "none",
+        "build": 1.01
+      },
+      "character": "Small cup, big temper. Argues with the post."
+    },
+    {
+      "name": "Kahito",
+      "number": 3,
+      "position": "LB",
+      "strongFoot": "left",
+      "height": 1.77,
+      "ratings": {
+        "pace": 79,
+        "acceleration": 75,
+        "stamina": 86,
+        "passing": 47,
+        "shooting": 29,
+        "shotPower": 56,
+        "dribbling": 56,
+        "tackling": 80,
+        "heading": 54,
+        "strength": 67,
+        "goalkeeping": 9
+      },
+      "look": {
+        "skin": "tan",
+        "hair": "curlyTop",
+        "hairColour": "#c8a064",
+        "beard": "none",
+        "build": 1.03
+      },
+      "character": "A strong little coffee. Keeps everyone awake."
+    },
+    {
+      "name": "Baklawito",
+      "number": 4,
+      "position": "CB",
+      "strongFoot": "right",
+      "height": 1.92,
+      "ratings": {
+        "pace": 50,
+        "acceleration": 51,
+        "stamina": 80,
+        "passing": 47,
+        "shooting": 26,
+        "shotPower": 50,
+        "dribbling": 37,
+        "tackling": 89,
+        "heading": 87,
+        "strength": 89,
+        "goalkeeping": 7
+      },
+      "look": {
+        "skin": "light",
+        "hair": "curlyTop",
+        "hairColour": "#5a3a20",
+        "beard": "goatee",
+        "build": 1.08
+      },
+      "character": "Many layers, no gaps, will not be moved."
+    },
+    {
+      "name": "Quzito",
+      "number": 5,
+      "position": "CB",
+      "strongFoot": "right",
+      "height": 1.92,
+      "ratings": {
+        "pace": 45,
+        "acceleration": 51,
+        "stamina": 75,
+        "passing": 42,
+        "shooting": 29,
+        "shotPower": 52,
+        "dribbling": 43,
+        "tackling": 88,
+        "heading": 79,
+        "strength": 90,
+        "goalkeeping": 8
+      },
+      "look": {
+        "skin": "fair",
+        "hair": "short",
+        "hairColour": "#16100c",
+        "beard": "full",
+        "build": 1.07
+      },
+      "character": "Heavy, hearty, and not going to apologise."
+    },
+    {
+      "name": "Qidrito",
+      "number": 2,
+      "position": "RB",
+      "strongFoot": "right",
+      "height": 1.72,
+      "ratings": {
+        "pace": 71,
+        "acceleration": 77,
+        "stamina": 86,
+        "passing": 45,
+        "shooting": 34,
+        "shotPower": 50,
+        "dribbling": 54,
+        "tackling": 76,
+        "heading": 47,
+        "strength": 73,
+        "goalkeeping": 10
+      },
+      "look": {
+        "skin": "light",
+        "hair": "buzz",
+        "hairColour": "#4a3020",
+        "beard": "goatee",
+        "build": 1.02
+      },
+      "character": "Always on the boil. Pours trouble on anybody who comes near."
+    },
+    {
+      "name": "Warakito",
+      "number": 11,
+      "position": "LM",
+      "strongFoot": "left",
+      "height": 1.74,
+      "ratings": {
+        "pace": 87,
+        "acceleration": 78,
+        "stamina": 90,
+        "passing": 45,
+        "shooting": 48,
+        "shotPower": 60,
+        "dribbling": 80,
+        "tackling": 53,
+        "heading": 38,
+        "strength": 57,
+        "goalkeeping": 11
+      },
+      "look": {
+        "skin": "brown",
+        "hair": "curlyTop",
+        "hairColour": "#1c1c1c",
+        "beard": "none",
+        "build": 1.04
+      },
+      "character": "Stuffed with stamina and rolled tight. Runs forever."
+    },
+    {
+      "name": "Mulukhito",
+      "number": 8,
+      "position": "CM",
+      "strongFoot": "right",
+      "height": 1.73,
+      "ratings": {
+        "pace": 63,
+        "acceleration": 64,
+        "stamina": 97,
+        "passing": 54,
+        "shooting": 47,
+        "shotPower": 63,
+        "dribbling": 59,
+        "tackling": 77,
+        "heading": 48,
+        "strength": 69,
+        "goalkeeping": 14
+      },
+      "look": {
+        "skin": "light",
+        "hair": "short",
+        "hairColour": "#1c1c1c",
+        "beard": "none",
+        "build": 0.97
+      },
+      "character": "Green, sticky, and impossible to shake off."
+    },
+    {
+      "name": "Fustuqito",
+      "number": 6,
+      "position": "CM",
+      "strongFoot": "left",
+      "height": 1.72,
+      "ratings": {
+        "pace": 63,
+        "acceleration": 60,
+        "stamina": 89,
+        "passing": 74,
+        "shooting": 56,
+        "shotPower": 61,
+        "dribbling": 68,
+        "tackling": 64,
+        "heading": 43,
+        "strength": 60,
+        "goalkeeping": 12
+      },
+      "look": {
+        "skin": "brown",
+        "hair": "bald",
+        "hairColour": "#3a2a1e",
+        "beard": "stubble",
+        "build": 0.97
+      },
+      "character": "Small and nutty. Starts the arguments and the attacks."
+    },
+    {
+      "name": "Burgerito",
+      "number": 7,
+      "position": "RM",
+      "strongFoot": "right",
+      "height": 1.69,
+      "ratings": {
+        "pace": 87,
+        "acceleration": 80,
+        "stamina": 92,
+        "passing": 49,
+        "shooting": 48,
+        "shotPower": 56,
+        "dribbling": 82,
+        "tackling": 56,
+        "heading": 37,
+        "strength": 53,
+        "goalkeeping": 13
+      },
+      "look": {
+        "skin": "tan",
+        "hair": "bald",
+        "hairColour": "#3a2a1e",
+        "beard": "none",
+        "build": 1.04
+      },
+      "character": "Fast food. Arrives quickly and leaves a mark."
+    },
+    {
+      "name": "Dijajito",
+      "number": 9,
+      "position": "ST",
+      "strongFoot": "right",
+      "height": 1.86,
+      "ratings": {
+        "pace": 69,
+        "acceleration": 67,
+        "stamina": 64,
+        "passing": 43,
+        "shooting": 63,
+        "shotPower": 87,
+        "dribbling": 60,
+        "tackling": 32,
+        "heading": 81,
+        "strength": 85,
+        "goalkeeping": 7
+      },
+      "look": {
+        "skin": "light",
+        "hair": "bald",
+        "hairColour": "#3a2a1e",
+        "beard": "full",
+        "build": 1.03
+      },
+      "character": "Roosters first. Ruffles every defence."
+    },
+    {
+      "name": "Manakito",
+      "number": 10,
+      "position": "ST",
+      "strongFoot": "left",
+      "height": 1.8,
+      "ratings": {
+        "pace": 76,
+        "acceleration": 81,
+        "stamina": 66,
+        "passing": 28,
+        "shooting": 78,
+        "shotPower": 84,
+        "dribbling": 72,
+        "tackling": 33,
+        "heading": 63,
+        "strength": 62,
+        "goalkeeping": 9
+      },
+      "look": {
+        "skin": "brown",
+        "hair": "buzz",
+        "hairColour": "#1c1c1c",
+        "beard": "stubble",
+        "build": 1.02
+      },
+      "character": "Hot from the oven and first to every ball."
+    },
+    {
+      "name": "Ibriqito",
+      "number": 12,
+      "position": "GK",
+      "strongFoot": "right",
+      "height": 1.87,
+      "ratings": {
+        "pace": 48,
+        "acceleration": 55,
+        "stamina": 63,
+        "passing": 44,
+        "shooting": 27,
+        "shotPower": 57,
+        "dribbling": 26,
+        "tackling": 21,
+        "heading": 39,
+        "strength": 65,
+        "goalkeeping": 70
+      },
+      "look": {
+        "skin": "light",
+        "hair": "buzz",
+        "hairColour": "#5a3a20",
+        "beard": "full",
+        "build": 1
+      },
+      "character": "Whistles when he is angry, which is always."
+    },
+    {
+      "name": "Bagillito",
+      "number": 13,
+      "position": "CB",
+      "strongFoot": "right",
+      "height": 1.89,
+      "ratings": {
+        "pace": 49,
+        "acceleration": 53,
+        "stamina": 74,
+        "passing": 42,
+        "shooting": 27,
+        "shotPower": 51,
+        "dribbling": 37,
+        "tackling": 91,
+        "heading": 80,
+        "strength": 92,
+        "goalkeeping": 11
+      },
+      "look": {
+        "skin": "tan",
+        "hair": "short",
+        "hairColour": "#c8a064",
+        "beard": "none",
+        "build": 1.07
+      },
+      "character": "Breakfast of champions. Hits hard before noon."
+    },
+    {
+      "name": "Qeemito",
+      "number": 14,
+      "position": "RB",
+      "strongFoot": "right",
+      "height": 1.72,
+      "ratings": {
+        "pace": 71,
+        "acceleration": 76,
+        "stamina": 83,
+        "passing": 49,
+        "shooting": 33,
+        "shotPower": 55,
+        "dribbling": 51,
+        "tackling": 80,
+        "heading": 47,
+        "strength": 75,
+        "goalkeeping": 6
+      },
+      "look": {
+        "skin": "tan",
+        "hair": "short",
+        "hairColour": "#6b4a2a",
+        "beard": "stubble",
+        "build": 1.06
+      },
+      "character": "Minced, mixed, and makes a mess of every attack."
+    },
+    {
+      "name": "Nomito",
+      "number": 15,
+      "position": "CM",
+      "strongFoot": "left",
+      "height": 1.73,
+      "ratings": {
+        "pace": 67,
+        "acceleration": 66,
+        "stamina": 96,
+        "passing": 58,
+        "shooting": 51,
+        "shotPower": 61,
+        "dribbling": 59,
+        "tackling": 81,
+        "heading": 45,
+        "strength": 67,
+        "goalkeeping": 7
+      },
+      "look": {
+        "skin": "tan",
+        "hair": "short",
+        "hairColour": "#5a3a20",
+        "beard": "stubble",
+        "build": 0.97
+      },
+      "character": "Dried lime. Sour, hard, sticks around."
+    },
+    {
+      "name": "Jajikito",
+      "number": 16,
+      "position": "LM",
+      "strongFoot": "right",
+      "height": 1.7,
+      "ratings": {
+        "pace": 85,
+        "acceleration": 85,
+        "stamina": 81,
+        "passing": 51,
+        "shooting": 47,
+        "shotPower": 49,
+        "dribbling": 93,
+        "tackling": 47,
+        "heading": 32,
+        "strength": 44,
+        "goalkeeping": 4
+      },
+      "look": {
+        "skin": "fair",
+        "hair": "buzz",
+        "hairColour": "#5a3a20",
+        "beard": "stubble",
+        "build": 0.93
+      },
+      "character": "Cool as yoghurt. Laughs at every tackle."
+    },
+    {
+      "name": "Hareesito",
+      "number": 17,
+      "position": "ST",
+      "strongFoot": "right",
+      "height": 1.83,
+      "ratings": {
+        "pace": 68,
+        "acceleration": 73,
+        "stamina": 65,
+        "passing": 39,
+        "shooting": 66,
+        "shotPower": 91,
+        "dribbling": 57,
+        "tackling": 32,
+        "heading": 84,
+        "strength": 87,
+        "goalkeeping": 8
+      },
+      "look": {
+        "skin": "fair",
+        "hair": "short",
+        "hairColour": "#6b4a2a",
+        "beard": "goatee",
+        "build": 1.08
+      },
+      "character": "Pounded for hours. Not easy to push over."
+    },
+    {
+      "name": "Tepsito",
+      "number": 18,
+      "position": "CM",
+      "strongFoot": "left",
+      "height": 1.75,
+      "ratings": {
+        "pace": 61,
+        "acceleration": 63,
+        "stamina": 88,
+        "passing": 69,
+        "shooting": 56,
+        "shotPower": 62,
+        "dribbling": 70,
+        "tackling": 59,
+        "heading": 46,
+        "strength": 58,
+        "goalkeeping": 7
+      },
+      "look": {
+        "skin": "light",
+        "hair": "curlyTop",
+        "hairColour": "#4a3020",
+        "beard": "goatee",
+        "build": 0.96
+      },
+      "character": "Carries the whole tray, and everyone eats from it."
+    }
+  ]
+}

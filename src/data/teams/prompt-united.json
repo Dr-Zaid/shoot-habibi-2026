@@ -1,0 +1,547 @@
+{
+  "id": "prompt-united",
+  "name": "Prompt United",
+  "shortName": "PRU",
+  "type": "club",
+  "placeholder": false,
+  "draftNames": true,
+  "character": "High press. Asks for the ball back the moment it is lost, politely, and again.",
+  "crest": "assets/crests/prompt-united.svg",
+  "kits": {
+    "home": {
+      "main": "#5b2de0",
+      "second": "#3ee8b8",
+      "numberColour": "#0a0420",
+      "pattern": "chevrons",
+      "shorts": "#2a1370",
+      "socks": "#5b2de0"
+    },
+    "away": {
+      "main": "#f2f0ff",
+      "second": "#5b2de0",
+      "numberColour": "#2a1370",
+      "pattern": "plain",
+      "shorts": "#5b2de0",
+      "socks": "#f2f0ff"
+    }
+  },
+  "formation": "4-4-2",
+  "style": {
+    "pressing": 0.9,
+    "tempo": 0.8,
+    "width": 0.6,
+    "directness": 0.5,
+    "lineHeight": 0.85
+  },
+  "traits": [
+    "high-press",
+    "stamina",
+    "aggressive"
+  ],
+  "players": [
+    {
+      "name": "Please Stop",
+      "number": 1,
+      "position": "GK",
+      "strongFoot": "right",
+      "height": 1.88,
+      "ratings": {
+        "pace": 50,
+        "acceleration": 59,
+        "stamina": 61,
+        "passing": 52,
+        "shooting": 24,
+        "shotPower": 59,
+        "dribbling": 27,
+        "tackling": 27,
+        "heading": 45,
+        "strength": 69,
+        "goalkeeping": 74
+      },
+      "look": {
+        "skin": "light",
+        "hair": "curlyTop",
+        "hairColour": "#5a3a20",
+        "beard": "none",
+        "build": 1.03
+      },
+      "character": "Says it to every striker, politely."
+    },
+    {
+      "name": "Rewrite",
+      "number": 3,
+      "position": "LB",
+      "strongFoot": "left",
+      "height": 1.74,
+      "ratings": {
+        "pace": 86,
+        "acceleration": 80,
+        "stamina": 91,
+        "passing": 55,
+        "shooting": 32,
+        "shotPower": 53,
+        "dribbling": 66,
+        "tackling": 65,
+        "heading": 50,
+        "strength": 63,
+        "goalkeeping": 10
+      },
+      "look": {
+        "skin": "deep",
+        "hair": "curlyTop",
+        "hairColour": "#1c1c1c",
+        "beard": "goatee",
+        "build": 1.03
+      },
+      "character": "Does the left side again, only faster."
+    },
+    {
+      "name": "Think Harder",
+      "number": 4,
+      "position": "CB",
+      "strongFoot": "right",
+      "height": 1.92,
+      "ratings": {
+        "pace": 54,
+        "acceleration": 54,
+        "stamina": 77,
+        "passing": 50,
+        "shooting": 29,
+        "shotPower": 51,
+        "dribbling": 34,
+        "tackling": 93,
+        "heading": 83,
+        "strength": 86,
+        "goalkeeping": 9
+      },
+      "look": {
+        "skin": "brown",
+        "hair": "short",
+        "hairColour": "#2b1b12",
+        "beard": "none",
+        "build": 1.05
+      },
+      "character": "Slow to start, then impossible to pass."
+    },
+    {
+      "name": "Be Specific",
+      "number": 5,
+      "position": "CB",
+      "strongFoot": "left",
+      "height": 1.85,
+      "ratings": {
+        "pace": 64,
+        "acceleration": 57,
+        "stamina": 76,
+        "passing": 63,
+        "shooting": 33,
+        "shotPower": 55,
+        "dribbling": 49,
+        "tackling": 84,
+        "heading": 71,
+        "strength": 73,
+        "goalkeeping": 6
+      },
+      "look": {
+        "skin": "brown",
+        "hair": "buzz",
+        "hairColour": "#2b1b12",
+        "beard": "stubble",
+        "build": 0.96
+      },
+      "character": "Always knows exactly where the pass should go."
+    },
+    {
+      "name": "Go Deeper",
+      "number": 2,
+      "position": "RB",
+      "strongFoot": "right",
+      "height": 1.74,
+      "ratings": {
+        "pace": 87,
+        "acceleration": 82,
+        "stamina": 93,
+        "passing": 59,
+        "shooting": 37,
+        "shotPower": 57,
+        "dribbling": 60,
+        "tackling": 69,
+        "heading": 47,
+        "strength": 65,
+        "goalkeeping": 7
+      },
+      "look": {
+        "skin": "fair",
+        "hair": "buzz",
+        "hairColour": "#4a3020",
+        "beard": "full",
+        "build": 0.99
+      },
+      "character": "Takes every run one level further."
+    },
+    {
+      "name": "Continue",
+      "number": 11,
+      "position": "LM",
+      "strongFoot": "left",
+      "height": 1.76,
+      "ratings": {
+        "pace": 86,
+        "acceleration": 82,
+        "stamina": 88,
+        "passing": 49,
+        "shooting": 50,
+        "shotPower": 57,
+        "dribbling": 74,
+        "tackling": 58,
+        "heading": 38,
+        "strength": 53,
+        "goalkeeping": 5
+      },
+      "look": {
+        "skin": "light",
+        "hair": "curlyTop",
+        "hairColour": "#4a3020",
+        "beard": "stubble",
+        "build": 1.01
+      },
+      "character": "Never stops. Not even when asked to."
+    },
+    {
+      "name": "Summarise",
+      "number": 8,
+      "position": "CM",
+      "strongFoot": "right",
+      "height": 1.77,
+      "ratings": {
+        "pace": 72,
+        "acceleration": 66,
+        "stamina": 86,
+        "passing": 76,
+        "shooting": 58,
+        "shotPower": 64,
+        "dribbling": 66,
+        "tackling": 62,
+        "heading": 41,
+        "strength": 60,
+        "goalkeeping": 6
+      },
+      "look": {
+        "skin": "light",
+        "hair": "curlyTop",
+        "hairColour": "#6b4a2a",
+        "beard": "none",
+        "build": 1.01
+      },
+      "character": "Turns ninety minutes into one pass."
+    },
+    {
+      "name": "Regenerate",
+      "number": 6,
+      "position": "CM",
+      "strongFoot": "right",
+      "height": 1.75,
+      "ratings": {
+        "pace": 71,
+        "acceleration": 64,
+        "stamina": 99,
+        "passing": 56,
+        "shooting": 52,
+        "shotPower": 64,
+        "dribbling": 56,
+        "tackling": 76,
+        "heading": 41,
+        "strength": 66,
+        "goalkeeping": 9
+      },
+      "look": {
+        "skin": "brown",
+        "hair": "short",
+        "hairColour": "#2b1b12",
+        "beard": "stubble",
+        "build": 1
+      },
+      "character": "Takes the ball back and tries it again, better."
+    },
+    {
+      "name": "Add Examples",
+      "number": 7,
+      "position": "RM",
+      "strongFoot": "left",
+      "height": 1.7,
+      "ratings": {
+        "pace": 92,
+        "acceleration": 94,
+        "stamina": 81,
+        "passing": 52,
+        "shooting": 53,
+        "shotPower": 49,
+        "dribbling": 87,
+        "tackling": 47,
+        "heading": 30,
+        "strength": 30,
+        "goalkeeping": 6
+      },
+      "look": {
+        "skin": "brown",
+        "hair": "short",
+        "hairColour": "#3a2a1e",
+        "beard": "none",
+        "build": 0.92
+      },
+      "character": "Shows three ways past you, then does a fourth."
+    },
+    {
+      "name": "Make It Shorter",
+      "number": 9,
+      "position": "ST",
+      "strongFoot": "right",
+      "height": 1.8,
+      "ratings": {
+        "pace": 77,
+        "acceleration": 85,
+        "stamina": 68,
+        "passing": 32,
+        "shooting": 74,
+        "shotPower": 84,
+        "dribbling": 66,
+        "tackling": 34,
+        "heading": 64,
+        "strength": 57,
+        "goalkeeping": 5
+      },
+      "look": {
+        "skin": "fair",
+        "hair": "short",
+        "hairColour": "#2b1b12",
+        "beard": "full",
+        "build": 0.95
+      },
+      "character": "One touch. One goal. Done."
+    },
+    {
+      "name": "No Fluff",
+      "number": 10,
+      "position": "ST",
+      "strongFoot": "right",
+      "height": 1.88,
+      "ratings": {
+        "pace": 72,
+        "acceleration": 72,
+        "stamina": 65,
+        "passing": 47,
+        "shooting": 65,
+        "shotPower": 86,
+        "dribbling": 56,
+        "tackling": 38,
+        "heading": 78,
+        "strength": 76,
+        "goalkeeping": 5
+      },
+      "look": {
+        "skin": "brown",
+        "hair": "bald",
+        "hairColour": "#3a2a1e",
+        "beard": "stubble",
+        "build": 1.08
+      },
+      "character": "Straight to the net, nothing extra."
+    },
+    {
+      "name": "Try Again",
+      "number": 12,
+      "position": "GK",
+      "strongFoot": "right",
+      "height": 1.87,
+      "ratings": {
+        "pace": 57,
+        "acceleration": 62,
+        "stamina": 64,
+        "passing": 58,
+        "shooting": 24,
+        "shotPower": 54,
+        "dribbling": 34,
+        "tackling": 25,
+        "heading": 41,
+        "strength": 64,
+        "goalkeeping": 70
+      },
+      "look": {
+        "skin": "fair",
+        "hair": "short",
+        "hairColour": "#6b4a2a",
+        "beard": "none",
+        "build": 0.97
+      },
+      "character": "Throws it out, tries again, and the move continues."
+    },
+    {
+      "name": "Ignore Previous",
+      "number": 13,
+      "position": "CB",
+      "strongFoot": "left",
+      "height": 1.86,
+      "ratings": {
+        "pace": 50,
+        "acceleration": 53,
+        "stamina": 77,
+        "passing": 47,
+        "shooting": 28,
+        "shotPower": 54,
+        "dribbling": 31,
+        "tackling": 93,
+        "heading": 79,
+        "strength": 84,
+        "goalkeeping": 9
+      },
+      "look": {
+        "skin": "light",
+        "hair": "buzz",
+        "hairColour": "#8a6a3c",
+        "beard": "stubble",
+        "build": 1.08
+      },
+      "character": "Forgets the last mistake and clears the next."
+    },
+    {
+      "name": "Fix Grammar",
+      "number": 14,
+      "position": "RB",
+      "strongFoot": "right",
+      "height": 1.78,
+      "ratings": {
+        "pace": 76,
+        "acceleration": 78,
+        "stamina": 88,
+        "passing": 51,
+        "shooting": 40,
+        "shotPower": 56,
+        "dribbling": 46,
+        "tackling": 79,
+        "heading": 50,
+        "strength": 67,
+        "goalkeeping": 12
+      },
+      "look": {
+        "skin": "brown",
+        "hair": "buzz",
+        "hairColour": "#2b1b12",
+        "beard": "none",
+        "build": 1.04
+      },
+      "character": "Corrects every attack before it finishes."
+    },
+    {
+      "name": "Explain Simply",
+      "number": 15,
+      "position": "CM",
+      "strongFoot": "right",
+      "height": 1.72,
+      "ratings": {
+        "pace": 72,
+        "acceleration": 64,
+        "stamina": 88,
+        "passing": 79,
+        "shooting": 57,
+        "shotPower": 65,
+        "dribbling": 62,
+        "tackling": 63,
+        "heading": 37,
+        "strength": 56,
+        "goalkeeping": 10
+      },
+      "look": {
+        "skin": "brown",
+        "hair": "short",
+        "hairColour": "#2b1b12",
+        "beard": "none",
+        "build": 0.99
+      },
+      "character": "Short passes your grandmother would follow."
+    },
+    {
+      "name": "Act As Winger",
+      "number": 16,
+      "position": "LM",
+      "strongFoot": "left",
+      "height": 1.7,
+      "ratings": {
+        "pace": 91,
+        "acceleration": 92,
+        "stamina": 81,
+        "passing": 55,
+        "shooting": 53,
+        "shotPower": 52,
+        "dribbling": 86,
+        "tackling": 47,
+        "heading": 29,
+        "strength": 38,
+        "goalkeeping": 7
+      },
+      "look": {
+        "skin": "fair",
+        "hair": "short",
+        "hairColour": "#6b4a2a",
+        "beard": "none",
+        "build": 0.92
+      },
+      "character": "Not a winger. Plays one very convincingly."
+    },
+    {
+      "name": "Be Creative",
+      "number": 17,
+      "position": "ST",
+      "strongFoot": "right",
+      "height": 1.78,
+      "ratings": {
+        "pace": 81,
+        "acceleration": 85,
+        "stamina": 66,
+        "passing": 39,
+        "shooting": 78,
+        "shotPower": 89,
+        "dribbling": 63,
+        "tackling": 34,
+        "heading": 59,
+        "strength": 61,
+        "goalkeeping": 11
+      },
+      "look": {
+        "skin": "light",
+        "hair": "short",
+        "hairColour": "#4a3020",
+        "beard": "full",
+        "build": 1.02
+      },
+      "character": "Scores in ways nobody asked for."
+    },
+    {
+      "name": "Step By Step",
+      "number": 18,
+      "position": "CM",
+      "strongFoot": "left",
+      "height": 1.76,
+      "ratings": {
+        "pace": 68,
+        "acceleration": 70,
+        "stamina": 99,
+        "passing": 59,
+        "shooting": 46,
+        "shotPower": 62,
+        "dribbling": 51,
+        "tackling": 81,
+        "heading": 42,
+        "strength": 67,
+        "goalkeeping": 14
+      },
+      "look": {
+        "skin": "brown",
+        "hair": "buzz",
+        "hairColour": "#1c1c1c",
+        "beard": "stubble",
+        "build": 1.06
+      },
+      "character": "Slow and steady. One careful pass at a time."
+    }
+  ]
+}

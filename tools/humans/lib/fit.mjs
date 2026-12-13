@@ -22,8 +22,10 @@ const ARM = /^(shoulder01|upperarm0\d|lowerarm0\d|wrist|metacarpal\d|finger\d-\d
 const LEG = /^(upperleg0\d|lowerleg0\d|foot|toe\d-\d)\.(L|R)$/;
 const HAND = /^(wrist|metacarpal\d|finger\d-\d)\.(L|R)$/;
 
-/** Curl of each finger's three joints, in degrees, for a hand at rest; the thumb comes in a little. */
-const CURL = { 1: [4, 6, 10], 2: [8, 14, 8], 3: [12, 18, 10], 4: [15, 20, 11], 5: [17, 20, 12] };
+/** Curl of each finger's three joints, in degrees, for the loosely closed hand a man runs with. */
+const CURL = { 1: [10, 26, 30], 2: [28, 42, 24], 3: [36, 46, 24], 4: [40, 48, 26], 5: [42, 46, 28] };
+/** How much of the spread between the fingers is taken out. */
+const GATHER = 0.85;
 
 /** Bend the fingers of both hands into a relaxed half curl, in the sculpted pose, with MakeHuman's own finger weights. */
 export function curlFingers(pos, jc, weights) {
@@ -36,6 +38,14 @@ export function curlFingers(pos, jc, weights) {
     for (let f = 1; f <= 5; f++) {
       const joints = [1, 2, 3, 4].map((k) => J(`finger-${f}-${k}`));
       const turns = [];
+      // first beside its neighbours: turned about the palm's own axis until it points the way the hand does
+      const lie = norm(sub(joints[3], joints[0]));
+      const flat = norm(mad(lie, palm, -dot(lie, palm)));
+      const aim = f === 1 ? norm(add(mul(along, 0.86), mul(across, 0.24))) : norm(mad(along, across, (3 - f) * 0.045));
+      const aimFlat = norm(mad(aim, palm, -dot(aim, palm)));
+      const spread = Math.atan2(dot(cross(flat, aimFlat), palm), dot(flat, aimFlat)) * (f === 1 ? 0.7 : GATHER);
+      const gather = (p) => add(joints[0], spin(sub(p, joints[0]), palm, spread));
+      for (let k = 1; k < 4; k++) joints[k] = gather(joints[k]);
       for (let k = 0; k < 3; k++) {
         const dir = norm(sub(joints[k + 1], joints[k]));
         // the axis that takes the finger towards the palm
@@ -43,7 +53,8 @@ export function curlFingers(pos, jc, weights) {
         turns.push({ c: joints[k], ax, a: (CURL[f][k] * Math.PI) / 180 });
       }
       // carry a point through joints 0..k, the outermost first
-      const through = (p, k) => {
+      const through = (p0, k) => {
+        let p = gather(p0);
         for (let i = k; i >= 0; i--) p = add(turns[i].c, spin(sub(p, turns[i].c), turns[i].ax, turns[i].a));
         return p;
       };
@@ -118,7 +129,7 @@ export function makeFit(M, R, skel, srcPos, jcMh, mhWeights, opts) {
     setLocal(J.hipL + o, I, world.hip);
     setLocal(J.kneeL + o, world.hip, world.knee);
     setLocal(J.ankleL + o, world.knee, I); // the feet stay flat and point forward
-    limbs[side] = { up, fore, thigh, shin, x2, o };
+    limbs[side] = { up, fore, thigh, shin, x2, o, out: mul(y1, side === 'l' ? 1 : -1) };
   }
   const bw = R.boneWorld(skel, bind, bind.local);
   const bindAt = (j) => at(bw.pos, j);
@@ -196,7 +207,11 @@ export function makeFit(M, R, skel, srcPos, jcMh, mhWeights, opts) {
     const a = alongBone(p, S, E, up, bindAt(J.shoulderL + o), bindAt(J.elbowL + o), (side3, past, u) => {
       const near = smooth(0.62, 0.02, u);
       const h = dot(side3, top);
-      return [mad(mul(side3, 1 - 0.06 * near), top, -(h > 0 ? 0.42 : 0) * h * near), past < 0 ? past * 0.75 : past];
+      const out = limbs[side].out;
+      const w = dot(side3, out);
+      // the joint itself stays exactly on our skeleton's; only the flesh outside it is thinner
+      const slim = mad(mul(side3, 1 - 0.08 * near), top, -(h > 0 ? 0.5 : 0) * h * near);
+      return [mad(slim, out, -(w > 0 ? 0.36 : 0) * w * near), past < 0 ? past * 0.62 : past];
     });
     const toE = dot(sub(p, E), norm(add(up, fore)));
     const t = smooth(-0.03, 0.03, toE);
@@ -258,7 +273,9 @@ export function makeFit(M, R, skel, srcPos, jcMh, mhWeights, opts) {
     if (ar) out = mad(out, armPoint(p, 'r'), ar);
     if (sh.ll) out = mad(out, legPoint(p, 'l'), sh.ll);
     if (sh.lr) out = mad(out, legPoint(p, 'r'), sh.lr);
-    return mul(out, 1 / t);
+    out = mul(out, 1 / t);
+    const big = 1 + (opts.headScale - 1) * smooth(chinSrc - 0.035, chinSrc + 0.01, p[2]);
+    return big === 1 ? out : add(headOurs, mul(sub(out, headOurs), big));
   };
 
   // ---- bone weights of a fitted point
@@ -366,4 +383,67 @@ export function skinPoints(M, R, skel, bind, pose, pos, si, sw) {
       for (let a = 0; a < 3; a++) out[i * 3 + a] += w * (v[a] + B.pos[j * 3 + a]);
     }
   return out;
+}
+
+/** The other way: points placed by eye in some pose, taken back to the modelled pose with the bones they will hang on. */
+export function unskinPoints(M, R, skel, bind, pose, pos, si, sw) {
+  const A = R.boneWorld(skel, bind, bind.local);
+  const B = R.boneWorld(skel, pose, bind.local);
+  // each bone's move as a 3 by 4 table
+  const T = [];
+  const v = new Float64Array(3);
+  const inv = new Float64Array(4);
+  for (let j = 0; j < R.BONE_COUNT; j++) {
+    const m = new Float64Array(12);
+    for (let a = 0; a < 3; a++) inv[a] = -A.rot[j * 4 + a];
+    inv[3] = A.rot[j * 4 + 3];
+    for (let c = 0; c < 4; c++) {
+      const e = [c === 0 ? 1 : 0, c === 1 ? 1 : 0, c === 2 ? 1 : 0];
+      const o = c === 3 ? [-A.pos[j * 3], -A.pos[j * 3 + 1], -A.pos[j * 3 + 2]] : e;
+      M.rotateVec(v, 0, inv, 0, o[0], o[1], o[2]);
+      M.rotateVec(v, 0, B.rot, j * 4, v[0], v[1], v[2]);
+      for (let r = 0; r < 3; r++) m[r * 4 + c] = v[r] + (c === 3 ? B.pos[j * 3 + r] : 0);
+    }
+    T.push(m);
+  }
+  const out = new Float64Array(pos.length);
+  for (let i = 0; i < pos.length / 3; i++) {
+    const m = new Float64Array(12);
+    for (let q = 0; q < 4; q++) for (let k = 0; k < 12; k++) m[k] += sw[i * 4 + q] * T[si[i * 4 + q]][k];
+    const p = [pos[i * 3] - m[3], pos[i * 3 + 1] - m[7], pos[i * 3 + 2] - m[11]];
+    const [a, b, c, d, e, f, g, h, k] = [m[0], m[1], m[2], m[4], m[5], m[6], m[8], m[9], m[10]];
+    const det = a * (e * k - f * h) - b * (d * k - f * g) + c * (d * h - e * g);
+    out[i * 3] = ((e * k - f * h) * p[0] + (c * h - b * k) * p[1] + (b * f - c * e) * p[2]) / det;
+    out[i * 3 + 1] = ((f * g - d * k) * p[0] + (a * k - c * g) * p[1] + (c * d - a * f) * p[2]) / det;
+    out[i * 3 + 2] = ((d * h - e * g) * p[0] + (b * g - a * h) * p[1] + (a * e - b * d) * p[2]) / det;
+  }
+  return out;
+}
+
+/**
+ * The neck, worked by hand: the two muscles from behind the ears to the collar bone, the hollow between them, the voice box,
+ * and the back and sides widening into the shoulders. `c` is the head's centre; points and answer are in the fitted body.
+ */
+export function shapeNeck(p, c) {
+  const q = sub(p, c);
+  if (q[2] > -0.04 || q[2] < -0.26 || Math.hypot(q[0], q[1]) > 0.2) return p;
+  const axis = [-0.018, 0, 0];
+  const away = norm([q[0] - axis[0], q[1], 0]);
+  let push = 0;
+  const side = Math.sign(q[1]) || 1;
+  const top = [-0.022, 0.07 * side, -0.045];
+  const low = [0.052, 0.014 * side, -0.195];
+  const d = sub(low, top);
+  const t = clamp(dot(sub(q, top), d) / dot(d, d), 0, 1);
+  const away2 = len(sub(q, mad(top, d, t)));
+  const onNeck = smooth(-0.07, -0.1, q[2]);
+  push += 0.0065 * Math.exp(-((away2 / 0.015) ** 2)) * onNeck;
+  // the hollow in front of it
+  push -= 0.0035 * smooth(0.03, 0.0, Math.abs(Math.abs(q[1]) - 0.026)) * smooth(0.02, 0.05, q[0]) * smooth(-0.13, -0.16, q[2]);
+  // the voice box
+  push += 0.0055 * Math.exp(-((q[1] / 0.011) ** 2) - (((q[2] + 0.152) / 0.016) ** 2)) * (q[0] > 0.02 ? 1 : 0);
+  // the base spreads: least in front, most at the sides and back
+  const back = smooth(0.04, -0.03, q[0]);
+  push += 0.02 * smooth(-0.125, -0.195, q[2]) * (0.2 + 0.8 * back);
+  return mad(p, away, push);
 }

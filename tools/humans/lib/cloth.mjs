@@ -9,6 +9,7 @@ export function drape(mesh, body, o) {
   const n = mesh.pos.length / 3;
   const P = Float64Array.from(mesh.pos);
   const V = new Float64Array(P.length);
+  const cut = o.level ?? mesh.pos;
   const edges = [];
   const seen = new Set();
   const addEdge = (a, b, stiff, k) => {
@@ -69,7 +70,7 @@ export function drape(mesh, body, o) {
         const dz = P[b * 3 + 2] - P[a * 3 + 2];
         const l = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-9;
         let c = ((l - L) / l) * k;
-        if (l < L) c *= 0.6; // cloth resists stretching more than squeezing: that is what makes folds
+        if (l < L) c *= o.squeeze ?? 0.6; // cloth resists stretching more than squeezing: that is what makes folds
         const wa = 1 - h[a];
         const wb = 1 - h[b];
         const w = wa + wb;
@@ -79,6 +80,8 @@ export function drape(mesh, body, o) {
         P[a * 3] += dx * ka; P[a * 3 + 1] += dy * ka; P[a * 3 + 2] += dz * ka;
         P[b * 3] -= dx * kb; P[b * 3 + 1] -= dy * kb; P[b * 3 + 2] -= dz * kb;
       }
+      // real cloth hardly stretches under its own weight; this quick method would let it, so no point may sink far below its cut
+      if (o.sag !== undefined) for (let i = 0; i < n; i++) P[i * 3 + 2] = Math.max(P[i * 3 + 2], cut[i * 3 + 2] - o.sag);
       for (let i = 0; i < n; i++) {
         const q = plane[i];
         if (!q) continue;

@@ -5,6 +5,7 @@
  * here touches the simulation. The near side of the pitch (the lower part of the screen) is never covered.
  */
 import type { Team } from '../data/team';
+import { resolveKits } from '../render/kits';
 import type { Match } from '../sim/match';
 
 const el = <T extends HTMLElement>(id: string): T => {
@@ -34,8 +35,9 @@ export class MatchHud {
   setTeams(home: Team, away: Team): void {
     el('hudHome').textContent = home.shortName;
     el('hudAway').textContent = away.shortName;
-    el('hudHomeChip').style.background = home.kits.home.main;
-    el('hudAwayChip').style.background = away.kits.home.main;
+    const worn = resolveKits(home, away);
+    el('hudHomeChip').style.background = worn.home.main;
+    el('hudAwayChip').style.background = worn.away.main;
   }
 
   show(on: boolean): void {

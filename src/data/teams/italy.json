@@ -1,0 +1,547 @@
+{
+  "id": "italy",
+  "name": "Italy",
+  "shortName": "ITA",
+  "type": "national",
+  "placeholder": false,
+  "draftNames": true,
+  "character": "The locked door. Nobody scores here, and nobody leaves un-tired.",
+  "crest": "assets/crests/italy.svg",
+  "kits": {
+    "home": {
+      "main": "#f5f5f0",
+      "second": "#13904a",
+      "numberColour": "#0d5a2e",
+      "pattern": "pinstripes",
+      "shorts": "#c8202f",
+      "socks": "#f5f5f0"
+    },
+    "away": {
+      "main": "#c8202f",
+      "second": "#13904a",
+      "numberColour": "#ffffff",
+      "pattern": "stripes",
+      "shorts": "#13904a",
+      "socks": "#c8202f"
+    }
+  },
+  "formation": "4-4-2",
+  "style": {
+    "pressing": 0.25,
+    "tempo": 0.4,
+    "width": 0.4,
+    "directness": 0.5,
+    "lineHeight": 0.2
+  },
+  "traits": [
+    "catenaccio",
+    "strong",
+    "patient"
+  ],
+  "players": [
+    {
+      "name": "Tanourelli",
+      "number": 1,
+      "position": "GK",
+      "strongFoot": "right",
+      "height": 1.88,
+      "ratings": {
+        "pace": 51,
+        "acceleration": 57,
+        "stamina": 63,
+        "passing": 49,
+        "shooting": 24,
+        "shotPower": 57,
+        "dribbling": 26,
+        "tackling": 23,
+        "heading": 38,
+        "strength": 66,
+        "goalkeeping": 75
+      },
+      "look": {
+        "skin": "tan",
+        "hair": "buzz",
+        "hairColour": "#2b1b12",
+        "beard": "none",
+        "build": 1
+      },
+      "character": "A hot oven of a keeper. The door stays shut."
+    },
+    {
+      "name": "Dolmini",
+      "number": 3,
+      "position": "LB",
+      "strongFoot": "left",
+      "height": 1.76,
+      "ratings": {
+        "pace": 76,
+        "acceleration": 76,
+        "stamina": 80,
+        "passing": 53,
+        "shooting": 31,
+        "shotPower": 54,
+        "dribbling": 46,
+        "tackling": 82,
+        "heading": 56,
+        "strength": 80,
+        "goalkeeping": 6
+      },
+      "look": {
+        "skin": "tan",
+        "hair": "curlyTop",
+        "hairColour": "#1c1c1c",
+        "beard": "none",
+        "build": 1.02
+      },
+      "character": "Wrapped tight. Stays in his lane and leaves no gaps."
+    },
+    {
+      "name": "Kubbini",
+      "number": 4,
+      "position": "CB",
+      "strongFoot": "right",
+      "height": 1.9,
+      "ratings": {
+        "pace": 45,
+        "acceleration": 44,
+        "stamina": 72,
+        "passing": 49,
+        "shooting": 28,
+        "shotPower": 54,
+        "dribbling": 29,
+        "tackling": 93,
+        "heading": 85,
+        "strength": 99,
+        "goalkeeping": 7
+      },
+      "look": {
+        "skin": "light",
+        "hair": "short",
+        "hairColour": "#4a3020",
+        "beard": "stubble",
+        "build": 1.07
+      },
+      "character": "A hard shell and a surprise inside."
+    },
+    {
+      "name": "Timmanelli",
+      "number": 5,
+      "position": "CB",
+      "strongFoot": "left",
+      "height": 1.87,
+      "ratings": {
+        "pace": 46,
+        "acceleration": 45,
+        "stamina": 72,
+        "passing": 49,
+        "shooting": 21,
+        "shotPower": 53,
+        "dribbling": 27,
+        "tackling": 96,
+        "heading": 91,
+        "strength": 97,
+        "goalkeeping": 6
+      },
+      "look": {
+        "skin": "fair",
+        "hair": "short",
+        "hairColour": "#4a3020",
+        "beard": "full",
+        "build": 1.06
+      },
+      "character": "Sticky rice. Once he has you, he keeps you."
+    },
+    {
+      "name": "Pachini",
+      "number": 2,
+      "position": "RB",
+      "strongFoot": "right",
+      "height": 1.77,
+      "ratings": {
+        "pace": 69,
+        "acceleration": 68,
+        "stamina": 77,
+        "passing": 53,
+        "shooting": 31,
+        "shotPower": 50,
+        "dribbling": 46,
+        "tackling": 79,
+        "heading": 58,
+        "strength": 75,
+        "goalkeeping": 8
+      },
+      "look": {
+        "skin": "light",
+        "hair": "curlyTop",
+        "hairColour": "#2b1b12",
+        "beard": "goatee",
+        "build": 1.04
+      },
+      "character": "Not for everyone, and nobody wants to face him."
+    },
+    {
+      "name": "Biryanelli",
+      "number": 11,
+      "position": "LM",
+      "strongFoot": "left",
+      "height": 1.71,
+      "ratings": {
+        "pace": 84,
+        "acceleration": 81,
+        "stamina": 82,
+        "passing": 50,
+        "shooting": 44,
+        "shotPower": 56,
+        "dribbling": 71,
+        "tackling": 61,
+        "heading": 46,
+        "strength": 61,
+        "goalkeeping": 6
+      },
+      "look": {
+        "skin": "tan",
+        "hair": "short",
+        "hairColour": "#3a2a1e",
+        "beard": "none",
+        "build": 1.03
+      },
+      "character": "Layers of work down the left. Never goes cold."
+    },
+    {
+      "name": "Cardamini",
+      "number": 8,
+      "position": "CM",
+      "strongFoot": "right",
+      "height": 1.77,
+      "ratings": {
+        "pace": 62,
+        "acceleration": 64,
+        "stamina": 95,
+        "passing": 60,
+        "shooting": 46,
+        "shotPower": 66,
+        "dribbling": 50,
+        "tackling": 87,
+        "heading": 49,
+        "strength": 77,
+        "goalkeeping": 7
+      },
+      "look": {
+        "skin": "brown",
+        "hair": "curlyTop",
+        "hairColour": "#1c1c1c",
+        "beard": "none",
+        "build": 1.06
+      },
+      "character": "Small, strong, flavours the whole midfield."
+    },
+    {
+      "name": "Sumacelli",
+      "number": 6,
+      "position": "CM",
+      "strongFoot": "right",
+      "height": 1.78,
+      "ratings": {
+        "pace": 60,
+        "acceleration": 63,
+        "stamina": 79,
+        "passing": 83,
+        "shooting": 55,
+        "shotPower": 62,
+        "dribbling": 62,
+        "tackling": 64,
+        "heading": 47,
+        "strength": 69,
+        "goalkeeping": 13
+      },
+      "look": {
+        "skin": "fair",
+        "hair": "curlyTop",
+        "hairColour": "#3a2a1e",
+        "beard": "stubble",
+        "build": 0.93
+      },
+      "character": "Tangy. Sharp passes with a twist at the end."
+    },
+    {
+      "name": "Tikkini",
+      "number": 7,
+      "position": "RM",
+      "strongFoot": "right",
+      "height": 1.71,
+      "ratings": {
+        "pace": 84,
+        "acceleration": 79,
+        "stamina": 86,
+        "passing": 57,
+        "shooting": 48,
+        "shotPower": 57,
+        "dribbling": 72,
+        "tackling": 55,
+        "heading": 47,
+        "strength": 58,
+        "goalkeeping": 7
+      },
+      "look": {
+        "skin": "light",
+        "hair": "bald",
+        "hairColour": "#3a2a1e",
+        "beard": "none",
+        "build": 1.01
+      },
+      "character": "Burns hot and runs the whole right side."
+    },
+    {
+      "name": "Lahmacini",
+      "number": 9,
+      "position": "ST",
+      "strongFoot": "right",
+      "height": 1.88,
+      "ratings": {
+        "pace": 67,
+        "acceleration": 69,
+        "stamina": 58,
+        "passing": 48,
+        "shooting": 64,
+        "shotPower": 91,
+        "dribbling": 55,
+        "tackling": 39,
+        "heading": 93,
+        "strength": 91,
+        "goalkeeping": 5
+      },
+      "look": {
+        "skin": "brown",
+        "hair": "buzz",
+        "hairColour": "#4a3020",
+        "beard": "none",
+        "build": 1.03
+      },
+      "character": "Thin crust, thick head. Wins every header."
+    },
+    {
+      "name": "Kleichelli",
+      "number": 10,
+      "position": "ST",
+      "strongFoot": "left",
+      "height": 1.81,
+      "ratings": {
+        "pace": 72,
+        "acceleration": 85,
+        "stamina": 58,
+        "passing": 37,
+        "shooting": 77,
+        "shotPower": 87,
+        "dribbling": 58,
+        "tackling": 42,
+        "heading": 68,
+        "strength": 73,
+        "goalkeeping": 5
+      },
+      "look": {
+        "skin": "olive",
+        "hair": "short",
+        "hairColour": "#2b1b12",
+        "beard": "full",
+        "build": 0.93
+      },
+      "character": "Date-filled and patient. Scores once and sits back."
+    },
+    {
+      "name": "Istikanelli",
+      "number": 12,
+      "position": "GK",
+      "strongFoot": "right",
+      "height": 1.91,
+      "ratings": {
+        "pace": 54,
+        "acceleration": 57,
+        "stamina": 58,
+        "passing": 50,
+        "shooting": 23,
+        "shotPower": 56,
+        "dribbling": 27,
+        "tackling": 27,
+        "heading": 39,
+        "strength": 65,
+        "goalkeeping": 71
+      },
+      "look": {
+        "skin": "olive",
+        "hair": "short",
+        "hairColour": "#4a3020",
+        "beard": "goatee",
+        "build": 1.06
+      },
+      "character": "Small glass, big hands."
+    },
+    {
+      "name": "Faloodini",
+      "number": 13,
+      "position": "CB",
+      "strongFoot": "right",
+      "height": 1.87,
+      "ratings": {
+        "pace": 46,
+        "acceleration": 51,
+        "stamina": 68,
+        "passing": 51,
+        "shooting": 23,
+        "shotPower": 52,
+        "dribbling": 30,
+        "tackling": 92,
+        "heading": 90,
+        "strength": 93,
+        "goalkeeping": 12
+      },
+      "look": {
+        "skin": "brown",
+        "hair": "short",
+        "hairColour": "#2b1b12",
+        "beard": "none",
+        "build": 1.08
+      },
+      "character": "Cold and will not break."
+    },
+    {
+      "name": "Mutabbelli",
+      "number": 14,
+      "position": "RB",
+      "strongFoot": "left",
+      "height": 1.75,
+      "ratings": {
+        "pace": 70,
+        "acceleration": 75,
+        "stamina": 85,
+        "passing": 54,
+        "shooting": 30,
+        "shotPower": 57,
+        "dribbling": 50,
+        "tackling": 87,
+        "heading": 55,
+        "strength": 80,
+        "goalkeeping": 13
+      },
+      "look": {
+        "skin": "light",
+        "hair": "curlyTop",
+        "hairColour": "#b08a52",
+        "beard": "stubble",
+        "build": 1.06
+      },
+      "character": "Smoky and hard to read."
+    },
+    {
+      "name": "Basturmini",
+      "number": 15,
+      "position": "CM",
+      "strongFoot": "right",
+      "height": 1.73,
+      "ratings": {
+        "pace": 59,
+        "acceleration": 63,
+        "stamina": 95,
+        "passing": 60,
+        "shooting": 46,
+        "shotPower": 62,
+        "dribbling": 52,
+        "tackling": 83,
+        "heading": 48,
+        "strength": 75,
+        "goalkeeping": 8
+      },
+      "look": {
+        "skin": "fair",
+        "hair": "curlyTop",
+        "hairColour": "#b08a52",
+        "beard": "none",
+        "build": 1.03
+      },
+      "character": "Cured by years of waiting for the counter."
+    },
+    {
+      "name": "Muhallabini",
+      "number": 16,
+      "position": "LM",
+      "strongFoot": "left",
+      "height": 1.71,
+      "ratings": {
+        "pace": 81,
+        "acceleration": 85,
+        "stamina": 72,
+        "passing": 55,
+        "shooting": 46,
+        "shotPower": 44,
+        "dribbling": 83,
+        "tackling": 48,
+        "heading": 38,
+        "strength": 44,
+        "goalkeeping": 9
+      },
+      "look": {
+        "skin": "tan",
+        "hair": "short",
+        "hairColour": "#b08a52",
+        "beard": "none",
+        "build": 0.97
+      },
+      "character": "Milky and gentle. Pulls the strings late in the game."
+    },
+    {
+      "name": "Qatayefini",
+      "number": 17,
+      "position": "ST",
+      "strongFoot": "right",
+      "height": 1.8,
+      "ratings": {
+        "pace": 77,
+        "acceleration": 85,
+        "stamina": 57,
+        "passing": 41,
+        "shooting": 75,
+        "shotPower": 88,
+        "dribbling": 63,
+        "tackling": 42,
+        "heading": 68,
+        "strength": 67,
+        "goalkeeping": 3
+      },
+      "look": {
+        "skin": "brown",
+        "hair": "curlyTop",
+        "hairColour": "#16100c",
+        "beard": "stubble",
+        "build": 0.96
+      },
+      "character": "Folded, stuffed, scores from nothing."
+    },
+    {
+      "name": "Ayranelli",
+      "number": 18,
+      "position": "CM",
+      "strongFoot": "right",
+      "height": 1.72,
+      "ratings": {
+        "pace": 61,
+        "acceleration": 57,
+        "stamina": 86,
+        "passing": 78,
+        "shooting": 55,
+        "shotPower": 61,
+        "dribbling": 65,
+        "tackling": 68,
+        "heading": 53,
+        "strength": 68,
+        "goalkeeping": 13
+      },
+      "look": {
+        "skin": "fair",
+        "hair": "short",
+        "hairColour": "#5a3a20",
+        "beard": "stubble",
+        "build": 0.92
+      },
+      "character": "Salty and cool-headed. Calms the whole match."
+    }
+  ]
+}

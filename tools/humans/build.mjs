@@ -10,9 +10,10 @@ import { mkdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import sharp from 'sharp';
 import { fitPiece, jointCentres, readObj, readWeights, shapePerson, toSim } from './lib/source.mjs';
-import { curlFingers, makeFit, topFour } from './lib/fit.mjs';
-import { openness, splitByUv, triangles, TriTree } from './lib/mesh.mjs';
-import { buildBoots, buildShirt, buildShorts, buildSocks, weighCloth } from './lib/kit.mjs';
+import * as F from './lib/fit.mjs';
+import { lighten, openness, splitByUv, triangles, TriTree } from './lib/mesh.mjs';
+import { borrowedFolds, buildBoots, buildLining, buildShirt, buildShorts, buildSocks } from './lib/kit.mjs';
+import { standing } from './lib/stand.mjs';
 import { drawStrands, growHair, insideHairline, topness } from './lib/hair.mjs';
 import { clothTile, eyePicture, heightToNormal, mixAt, noise, poreTile, raster } from './lib/paint.mjs';
 import { add, at, clamp, cross, dot, len, mad, mul, norm, normals, put, smooth, sub } from './lib/vec.mjs';
@@ -34,6 +35,7 @@ const say = (...a) => console.log(`${((performance.now() - started) / 1000).toFi
 const M = await loadTs('src/motion/index.ts');
 const R = await loadTs('src/render/human/rig.ts');
 const { J } = M;
+const { curlFingers, makeFit, shapeNeck, topFour } = F;
 const skel = M.makeSkeleton(person.height, person.build);
 
 // ------------------------------------------------------------------------------------------------ the shaped body
@@ -60,34 +62,37 @@ for (let i = 0; i < isBody.length; i++) {
   const p = at(src, i);
   if (isBody[i] && Math.abs(p[1]) < 0.01 && p[0] > 0.1 && p[2] > top - 0.31) chin = Math.min(chin, p[2]);
 }
-const fit = makeFit(M, R, skel, mh, centres, mhWeights, { top, ground, chin, headCentre: (top + chin) / 2, soleHeight: 0.02, footLength: 1 });
+const fit = makeFit(M, R, skel, mh, centres, mhWeights, { top, ground, chin, headCentre: (top + chin) / 2, soleHeight: 0.02, footLength: 1, headScale: person.head?.scale ?? 1 });
 
 const skinIdx = triangles(bodyFaces);
 const bodyPos = new Float64Array(src.length);
 const bodyRows = [];
+const headCentre = fit.restAt(J.head);
 for (let i = 0; i < src.length / 3; i++) {
   const sh = fit.sharesOf([i, i, i], [1, 0, 0]);
-  const p = fit.place(at(src, i), sh);
+  const p = shapeNeck(fit.place(at(src, i), sh), headCentre);
   put(bodyPos, i, p);
   bodyRows.push(isBody[i] ? fit.weigh(p, sh) : null);
 }
 const bodyNrm = normals(bodyPos, skinIdx);
 const body = new TriTree(bodyPos, skinIdx);
 body.smoothNormal = (h) => norm([0, 1, 2].map((a) => [0, 1, 2].reduce((q, k) => q + h.b[k] * bodyNrm[skinIdx[h.t * 3 + k] * 3 + a], 0)));
-const headCentre = fit.restAt(J.head);
 say(`body shaped: ${isBody.reduce((a, b) => a + b, 0)} vertices, scale ${fit.scale.toFixed(4)}`);
 
 // ------------------------------------------------------------------------------------------------ the kit
-const ctx = { fit, J, skel, mh, packs, skinIdx, srcTree: new TriTree(src, skinIdx), bindTree: body, body, neckZ: fit.restAt(J.neck)[2], opts: { shirtHem: 0.875, sleeveLonger: 0.32, shortsHem: 0.66, studs: 0.013 } };
+const bodySkin = topFour(bodyRows.map((r) => r ?? Float64Array.from({ length: R.BONE_COUNT }, (_, j) => (j === 0 ? 1 : 0))));
+const ctx = standing({ M, R, F, fit, skel, mh, packs, srcPos: src, bodyPos, bodySkin, bodyFaces, isBody, shares: (i) => fit.sharesOf([i, i, i], [1, 0, 0]) });
 const shorts = buildShorts(ctx);
+const lining = buildLining(ctx, shorts);
 const shirt = buildShirt(ctx, shorts);
+const reliefFile = join(packs, 'sys/x/clothes/male_casualsuit06/male_casualsuit06_normal.png');
+const readRelief = async (picture) => { const r = await picture.removeAlpha().raw().toBuffer({ resolveWithObject: true }); return { data: r.data, width: r.info.width, height: r.info.height }; };
+const folds = borrowedFolds(ctx, { shirt: await readRelief(sharp(reliefFile)), shorts: await readRelief(sharp(reliefFile).blur(11)) });
 const socks = buildSocks(ctx);
 const boots = buildBoots(ctx);
 say(`kit draped: shirt ${shirt.faces.length * 2}, shorts ${shorts.faces.length * 2} triangles`);
 const only = (side) => ({ al: 0, ar: 0, ll: side === 'l' ? 1 : 0, lr: side === 'r' ? 1 : 0, cl: 0, cr: 0 });
 const weighAll = (m, shares, o) => Array.from({ length: m.pos.length / 3 }, (_, i) => fit.weigh(at(m.pos, i), shares, o));
-shirt.rows = weighCloth(ctx, shirt, 8);
-shorts.rows = weighCloth(ctx, shorts, 8);
 for (const s of socks) s.rows = weighAll(s, only(s.side));
 for (const b of boots) b.rows = weighAll(b, only(b.side), { boot: true });
 
@@ -108,7 +113,7 @@ const place = (uv, box) => {
   return o;
 };
 const SHIRT = [0.005, 0.995, 0.6, 0.995];
-const SHORTS = [0.005, 0.8, 0.31, 0.59];
+const SHORTS = [0.005, 0.86, 0.31, 0.59];
 const BOOT = [0.005, 0.295, 0.01, 0.3];
 const SOCK = { l: [0.31, 0.64, 0.01, 0.3], r: [0.65, 0.98, 0.01, 0.3] };
 shirt.uv2 = place(shirt.uv, SHIRT);
@@ -116,7 +121,8 @@ shirt.fine.uv2 = place(shirt.fine.uv, SHIRT);
 shorts.uv2 = place(shorts.uv, SHORTS);
 shorts.fine.uv2 = place(shorts.fine.uv, SHORTS);
 for (const s of socks) s.uv2 = place(s.uv, SOCK[s.side]);
-for (const b of boots) b.uv2 = b.kind === 'boot' ? place(b.uv, BOOT) : new Float64Array([0.9, 0.45]);
+for (const b of boots) b.uv2 = b.kind === 'boot' ? place(b.uv, BOOT) : new Float64Array([0.95, 0.4]);
+lining.uv2 = new Float64Array([0.95, 0.5]);
 
 /** The edges where a garment ends, as loops of points. */
 function borders(mesh) {
@@ -166,7 +172,7 @@ const legHems = shortLoops.filter((l) => l !== waist);
 say(`shirt edges: collar ${collar.points.length}, hem ${hem.points.length}, cuffs ${cuffs.map((c) => c.points.length)}`);
 
 // how open every kit point is: the light that reaches it
-const kitParts = [shirt, shorts, ...socks, ...boots];
+const kitParts = [shirt, shorts, lining, ...socks, ...boots];
 const merged = { pos: [], idx: [] };
 const addSolid = (pos, idx) => {
   const b = merged.pos.length / 3;
@@ -176,11 +182,36 @@ const addSolid = (pos, idx) => {
 addSolid(bodyPos, skinIdx);
 for (const p of kitParts) addSolid(p.pos, triangles(p.faces));
 const scene = new TriTree(Float64Array.from(merged.pos), merged.idx);
+const hemNow = Math.min(...Array.from({ length: shirt.standing.length / 3 }, (_, i) => shirt.standing[i * 3 + 2]));
 for (const p of kitParts) {
   p.idx = triangles(p.faces);
   p.nrm = normals(p.pos, p.idx);
   p.open = openness(scene, p.pos, p.nrm, { rays: 40, reach: 0.2, lift: 0.003 });
+  p.split = splitByUv(p.uv2, p.kind === 'shorts' ? p.faces.filter((f) => f.v.some((v) => p.standing[v * 3 + 2] < hemNow + 0.03)) : p.faces);
 }
+// the cloth is drawn with fewer triangles than it fell with; its folds are in the picture
+const before = [shirt, shorts].map((g) => g.split.idx.length / 3);
+for (const [g, n] of [[shirt, 3500], [shorts, 1900]]) {
+  g.standNrm = normals(g.standing, g.idx);
+  // the edges of the cloth stay as they are: an uneven hem is the first thing an eye finds
+  const count = new Map();
+  for (const f of g.faces) for (let k = 0; k < f.v.length; k++) { const [a, b] = [f.v[k], f.v[(k + 1) % f.v.length]]; const e = a < b ? `${a},${b}` : `${b},${a}`; count.set(e, (count.get(e) ?? 0) + 1); }
+  const rim = new Set([...count].filter(([, c]) => c === 1).flatMap(([e]) => e.split(',').map(Number)));
+  // nor does the coloured band beside a cuff or the collar
+  const band = new Set();
+  if (g === shirt) {
+    const rings = borders({ pos: g.cut, faces: g.faces }).filter((l) => l.points.length > 10).sort((a, b) => mean(a)[2] - mean(b)[2]).slice(1);
+    for (let v = 0; v < g.cut.length / 3; v++) if (rings.some((l) => loopDist(at(g.cut, v), l) < 0.026)) band.add(v);
+  }
+  g.split = await lighten(g.split, g.standing, g.standNrm, n, { uvWeight: 0.6, nrmWeight: 0.25, lock: (v) => rim.has(v) || band.has(v) });
+}
+for (const b of boots) if (b.kind === 'boot') b.split = await lighten(b.split, b.pos, b.nrm, 900, { uvWeight: 0.5 });
+// under the shirt the shorts draw in a little, so two layers of cloth are never in the same place
+for (let v = 0; v < shorts.pos.length / 3; v++) {
+  const k = smooth(hemNow - 0.002, hemNow + 0.016, shorts.standing[v * 3 + 2]);
+  if (k) put(shorts.pos, v, mad(at(shorts.pos, v), at(shorts.nrm, v), -0.022 * k));
+}
+say(`cloth lightened: ${before} to ${[shirt, shorts].map((g) => g.split.idx.length / 3)} triangles`);
 
 const KIT = person.textures?.kit ?? 2048;
 {
@@ -193,22 +224,24 @@ const KIT = person.textures?.kit ?? 2048;
   const slopeX = new Float32Array(KIT * KIT);
   const slopeY = new Float32Array(KIT * KIT);
   const buf = [];
+  const edge = (d) => clamp(0.5 + d / 0.012, 0, 1); // an edge is kept as a slope 12 mm wide and cut sharp when drawn
+  const pick = (arr, list, n = 3) => { const o = new Float64Array(list.length * n); list.forEach((v, i) => { for (let k = 0; k < n; k++) o[i * n + k] = arr[v * n + k]; }); return o; };
+  const ring = (g) => borders({ pos: g.cut, faces: g.faces }).filter((l) => l.points.length > 10);
+  const shirtRings = ring(shirt);
+  const [sCollar, sHem] = [shirtRings.reduce((a, b) => (mean(a)[2] > mean(b)[2] ? a : b)), shirtRings.reduce((a, b) => (mean(a)[2] < mean(b)[2] ? a : b))];
+  const sCuffs = shirtRings.filter((l) => l !== sCollar && l !== sHem);
   for (const [g, id] of [[shirt, 1], [shorts, 2]]) {
-    const idx = [];
-    const uv = [];
-    const vert = [];
-    const split = splitByUv(g.uv2, g.faces);
-    const fineSplit = splitByUv(g.fine.uv2, g.fine.faces);
-    const pick = (a, s, n = 3) => { const o = new Float64Array(s.length * n); s.forEach((v, i) => { for (let k = 0; k < n; k++) o[i * n + k] = a[v * n + k]; }); return o; };
-    const fineN = normals(g.fine.pos, triangles(g.fine.faces));
-    const fn = pick(fineN, fineSplit.src);
-    const fp = pick(g.fine.pos, fineSplit.src);
-    const cn = pick(g.nrm, split.src);
-    const cp = pick(g.pos, split.src);
+    // everything here is measured on him standing, the pose the cloth fell in
+    const fine = splitByUv(g.fine.uv2, g.fine.faces);
+    const fineN = normals(g.fine.standing, triangles(g.fine.faces));
+    const fn = pick(fineN, fine.src);
+    const fp = pick(g.fine.standing, fine.src);
+    const fc = pick(g.fine.cut, fine.src);
+    const split = g.split;
+    const cn = pick(g.standNrm, split.src);
+    const cp = pick(g.standing, split.src);
     const co = pick(g.open, split.src, 1);
-    void idx; void uv; void vert;
-    // each coarse triangle's own frame on the picture
-    const frames = [];
+    const frames = []; // each drawn triangle's own right and up on the picture
     for (let t = 0; t < split.idx.length; t += 3) {
       const [a, b, c] = [split.idx[t], split.idx[t + 1], split.idx[t + 2]];
       const e1 = sub(at(cp, b), at(cp, a));
@@ -219,48 +252,75 @@ const KIT = person.textures?.kit ?? 2048;
     }
     const fineN2 = new Float32Array(KIT * KIT * 3);
     const fineP2 = new Float32Array(KIT * KIT * 3);
-    raster(fineSplit.uv, fineSplit.idx, KIT, KIT, (i, t, b) => { mixAt(fn, 3, fineSplit.idx, t, b, buf); fineN2.set(buf, i * 3); mixAt(fp, 3, fineSplit.idx, t, b, buf); fineP2.set(buf, i * 3); });
+    const fineC2 = new Float32Array(KIT * KIT * 3);
+    raster(fine.uv, fine.idx, KIT, KIT, (i, t, b) => { mixAt(fn, 3, fine.idx, t, b, buf); fineN2.set(buf, i * 3); mixAt(fp, 3, fine.idx, t, b, buf); fineP2.set(buf, i * 3); mixAt(fc, 3, fine.idx, t, b, buf); fineC2.set(buf, i * 3); });
     raster(split.uv, split.idx, KIT, KIT, (i, t, b) => {
       owner[i] = id;
       const n = norm(mixAt(cn, 3, split.idx, t, b, []));
-      const f = norm([fineN2[i * 3], fineN2[i * 3 + 1], fineN2[i * 3 + 2]]);
+      const p = [fineP2[i * 3], fineP2[i * 3 + 1], fineP2[i * 3 + 2]];
+      const q = [fineC2[i * 3], fineC2[i * 3 + 1], fineC2[i * 3 + 2]];
+      // our cloth's own lean, and the borrowed creases on top (the source shirt is shorter: its lower half is stretched to fit)
+      const ask = id === 1 && p[2] < 1.2 ? [p[0], p[1], 1.2 - ((1.2 - p[2]) * (1.2 - folds.low)) / (1.2 - ctx.opts.shirtHem)] : p;
+      const lean = folds.ask(ask, id === 1 ? 'shirt' : 'shorts');
+      const f = norm(mad(norm([fineN2[i * 3], fineN2[i * 3 + 1], fineN2[i * 3 + 2]]), lean, id === 1 ? person.kit.creases : person.kit.shortsCreases));
       const T = norm(mad(frames[t][0], n, -dot(frames[t][0], n)));
       const B = norm(mad(frames[t][1], n, -dot(frames[t][1], n)));
-      const z = Math.max(0.3, dot(f, n));
-      slopeX[i] = dot(f, T) / z;
-      slopeY[i] = dot(f, B) / z;
-      const p = [fineP2[i * 3], fineP2[i * 3 + 1], fineP2[i * 3 + 2]];
+      const z = Math.max(0.35, dot(f, n));
+      slopeX[i] = clamp(dot(f, T) / z, -1.6, 1.6);
+      slopeY[i] = clamp(dot(f, B) / z, -1.6, 1.6);
       let sh = 0.35 + 0.65 * mixAt(co, 1, split.idx, t, b, [])[0];
       let trim = 0;
       let tone = 0;
       if (id === 1) {
-        const dc = loopDist(p, collar);
-        const du = Math.min(...cuffs.map((l) => loopDist(p, l)));
-        const dh = loopDist(p, hem);
-        trim = Math.max(smooth(0.0185, 0.0175, dc), smooth(0.0165, 0.0155, du));
+        const dc = loopDist(q, sCollar);
+        const du = Math.min(...sCuffs.map((l) => loopDist(q, l)));
+        const dh = loopDist(q, sHem);
+        trim = Math.max(edge(0.018 - dc), edge(0.016 - du));
         // sewn edges: a ridge, then the stitch line
         for (const [d, e] of [[dc, 0.018], [du, 0.016], [dh, 0.017]]) {
           height[i] += 0.5 * smooth(e + 0.0012, e - 0.0012, d);
           sh *= 1 - 0.28 * smooth(0.0014, 0.0, Math.abs(d - e));
         }
-        // a quiet pattern of its own: slanting bands a shade darker, fading out downwards
+        // a quiet pattern of its own: slanting lines a shade lighter, fading out downwards
         const s = (p[2] * 0.86 + Math.abs(p[1]) * 0.5) / 0.062;
         const w = Math.abs(s - Math.floor(s) - 0.5);
         tone = smooth(0.055, 0.03, w) * smooth(0.95, 1.3, p[2]);
       } else {
-        const dl = Math.min(...legHems.map((l) => loopDist(p, l)));
-        height[i] += 0.5 * smooth(0.019, 0.017, dl);
+        const dl = q[2] - ctx.opts.shortsHem;
+        height[i] += 0.5 * smooth(0.0192, 0.0172, dl);
         sh *= 1 - 0.25 * smooth(0.0014, 0, Math.abs(dl - 0.018));
-        const l = fit.limbs[p[1] >= 0 ? 'l' : 'r'];
-        const H = fit.bindAt(J.hipL + l.o);
-        const r = sub(p, mad(H, l.thigh, dot(sub(p, H), l.thigh)));
-        const out = Math.atan2(r[0] + 0.005, Math.abs(p[1]) >= Math.abs(H[1]) - 0.01 ? Math.abs(r[1]) : -Math.abs(r[1]));
-        trim = smooth(0.021, 0.0195, Math.abs(out) * 0.085) * (Math.abs(out) < 1 ? 1 : 0);
+        // the side stripe runs straight down the outside of the pattern
+        const u = (i % KIT) / KIT;
+        const mid = [0, 1].map((h) => SHORTS[0] + (h * 0.5 + 0.48 * (9 / 24)) * ((SHORTS[1] - SHORTS[0]) / 0.98));
+        const across = Math.min(...mid.map((m) => Math.abs(u - m))) / ((SHORTS[1] - SHORTS[0]) / 0.98) / 0.48 * 24 * 0.03;
+        trim = edge(0.011 - across);
       }
       shade[i] = sh;
       zones[i * 3] = Math.round(trim * 255);
       zones[i * 3 + 1] = Math.round(tone * 255);
     });
+  }
+  // dips are darker and ridges lighter: light that the slopes alone do not show, so folds still read from far away
+  {
+    const S = KIT / 4;
+    const h = new Float32Array(S * S);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const i = y * 4 * KIT + x * 4;
+      if (!owner[i] || owner[i] > 2) continue;
+      // how the slope spreads round this point: opening out over a ridge, closing in over a dip
+      const o = 10;
+      const s = (dx, dy) => { const k = clamp(y * 4 + dy, 0, KIT - 1) * KIT + clamp(x * 4 + dx, 0, KIT - 1); return owner[k] === owner[i] ? [slopeX[k], slopeY[k]] : [slopeX[i], slopeY[i]]; };
+      h[y * S + x] = s(o, 0)[0] - s(-o, 0)[0] + s(0, -o)[1] - s(0, o)[1];
+    }
+    for (let i = 0; i < KIT * KIT; i++) {
+      if (!owner[i] || owner[i] > 2) continue;
+      const x = Math.min(S - 2, ((i % KIT) - 1.5) / 4);
+      const y = Math.min(S - 2, (Math.floor(i / KIT) - 1.5) / 4);
+      const [x0, y0] = [Math.max(0, Math.floor(x)), Math.max(0, Math.floor(y))];
+      const [fx, fy] = [clamp(x - x0, 0, 1), clamp(y - y0, 0, 1)];
+      const v = (h[y0 * S + x0] * (1 - fx) + h[y0 * S + x0 + 1] * fx) * (1 - fy) + (h[(y0 + 1) * S + x0] * (1 - fx) + h[(y0 + 1) * S + x0 + 1] * fx) * fy;
+      shade[i] *= clamp(0.92 + v * person.kit.cavity * (owner[i] === 1 ? 1 : 0.35), 0.55, 1.06);
+    }
   }
   // socks: ribs, two hoops at the cuff
   for (const s of socks) {
@@ -274,7 +334,7 @@ const KIT = person.textures?.kit ?? 2048;
       height[i] = 0.16 * Math.sin(a * Math.PI * 2 * 46);
       const o = sp.src;
       shade[i] = 0.4 + 0.6 * (s.open[o[sp.idx[t * 3]]] * b[0] + s.open[o[sp.idx[t * 3 + 1]]] * b[1] + s.open[o[sp.idx[t * 3 + 2]]] * b[2]);
-      zones[i * 3] = Math.round(255 * Math.max(smooth(0.088, 0.092, d) * smooth(0.112, 0.108, d), smooth(0.13, 0.134, d) * smooth(0.154, 0.15, d)));
+      zones[i * 3] = Math.round(255 * clamp(0.5 + (0.011 - Math.min(Math.abs(d - 0.1), Math.abs(d - 0.142))) / 0.014, 0, 1));
     });
   }
   // boots: plate, panels, stitching, tongue and laces, drawn by where they are on the foot
@@ -311,6 +371,8 @@ const KIT = person.textures?.kit ?? 2048;
       zones[i * 3] = Math.round(255 * clamp(Math.max(lace, plate * 0.9, heelTab * (1 - st)) * (1 - collarIn), 0, 1));
     });
   }
+  // the lining's dark spot
+  for (let y = Math.round(0.47 * KIT); y < 0.53 * KIT; y++) for (let x = Math.round(0.92 * KIT); x < 0.98 * KIT; x++) form[(y * KIT + x) * 3 + 2] = 84;
   // sewn relief into slope
   const rel = 0.9 * (KIT / 2048);
   for (let y = 1; y < KIT - 1; y++) for (let x = 1; x < KIT - 1; x++) {
@@ -331,7 +393,7 @@ const KIT = person.textures?.kit ?? 2048;
 /** Where a number goes on the shirt: the picture spot and size of a 1 metre square held flat against the back or chest. */
 function numberSpot(facing, z) {
   const sp = splitByUv(shirt.uv2, shirt.faces);
-  const tree = new TriTree(shirt.pos, shirt.idx);
+  const tree = new TriTree(shirt.standing, shirt.idx);
   const uvAt = (y, h) => {
     const o = [facing * 0.5, y, h];
     const d = tree.ray(o, [-facing, 0, 0], 1);
@@ -373,7 +435,18 @@ function piecesByUv(faces) {
 // biggest first: trunk and limbs, head, two hands, two feet, mouth lining, two eye sockets
 const [trunkF, headF, handA, handB] = faceBoxes;
 const sockets = faceBoxes.slice(7, 9).flat();
-const lining = faceBoxes[6];
+const mouthLining = faceBoxes[6];
+/** How far a point near the neck is below the collar's edge, on its own side of the neck. */
+const belowCollar = (p) => {
+  const a = Math.atan2(p[1], p[0] + 0.012);
+  let best = 9;
+  let z = 0;
+  for (const c of collar.points) {
+    const d = Math.abs(Math.atan2(Math.sin(Math.atan2(c[1], c[0] + 0.012) - a), Math.cos(Math.atan2(c[1], c[0] + 0.012) - a)));
+    if (d < best) { best = d; z = c[2]; }
+  }
+  return z - p[2];
+};
 const shows = (v) => {
   const p = at(bodyPos, v);
   const s = fit.sharesOf([v, v, v], [1, 0, 0]);
@@ -384,9 +457,9 @@ const shows = (v) => {
   }
   if (s.ll + s.lr > 0.5) {
     const l = fit.limbs[s.ll > s.lr ? 'l' : 'r'];
-    return thighCut(p, l) > 0.25 && shinCut(p, l) < 0.12;
+    return thighCut(p, l) > 0.262 && shinCut(p, l) < 0.12;
   }
-  return p[2] > collarLow - 0.05 && Math.hypot(p[0] + 0.01, p[1]) < 0.15;
+  return p[2] > collarLow - 0.06 && Math.hypot(p[0] + 0.01, p[1]) < 0.15 && belowCollar(p) < 0.035;
 };
 const keep = [...trunkF.filter((f) => f.v.some(shows)), ...headF, ...handA, ...handB];
 // the rim of the eye sockets: only what can be seen between the lids
@@ -403,8 +476,8 @@ for (const s of ['l', 'r']) {
 }
 for (const f of sockets) if (f.v.every((v) => { const p = at(bodyPos, v); const s = p[1] > 0 ? 'l' : 'r'; return p[0] > eyeC[s][0] + eyeR[s] * 0.45; })) keep.push(f);
 // the mouth is shut; just behind the lips a dark patch stops the gap from showing daylight
-const lipX = Math.max(...lining.flatMap((f) => f.v.map((v) => bodyPos[v * 3])));
-const mouthZ = lining.flatMap((f) => f.v).filter((v) => bodyPos[v * 3] > lipX - 0.004).reduce((q, v, _, l) => q + bodyPos[v * 3 + 2] / l.length, 0);
+const lipX = Math.max(...mouthLining.flatMap((f) => f.v.map((v) => bodyPos[v * 3])));
+const mouthZ = mouthLining.flatMap((f) => f.v).filter((v) => bodyPos[v * 3] > lipX - 0.004).reduce((q, v, _, l) => q + bodyPos[v * 3 + 2] / l.length, 0);
 say(`eyes: radius ${(eyeR.l * 1000).toFixed(1)} mm at ${sub(eyeC.l, headCentre).map((v) => (v * 1000).toFixed(1))}`);
 
 // one picture for all the skin: head at full size on the left, hands and limbs on the right
@@ -439,18 +512,45 @@ const keptFaces = keep.map((f) => {
     }),
   };
 });
-const skin = splitByUv(uvOut, keptFaces);
+const skin = { src: [], uv: [], idx: [] };
+for (const [group, target] of [['head', 0], ['socket', 0], ['hand', person.detail.hands], ['limb', person.detail.limbs]]) {
+  let part = splitByUv(uvOut, keptFaces.filter((f) => f.group === group));
+  // the face keeps every triangle; hands and limbs do not need theirs. Where two parts meet, nothing moves.
+  if (target && part.idx.length > target * 3) part = await lighten(part, bodyPos, bodyNrm, target, { uvWeight: 0.4, nrmWeight: 0.5, edges: true });
+  const b = skin.src.length;
+  for (const v of part.src) skin.src.push(v);
+  for (const v of part.uv) skin.uv.push(v);
+  for (const v of part.idx) skin.idx.push(v + b);
+}
 const gather = (a, s, n = 3) => { const o = new Float64Array(s.length * n); s.forEach((v, i) => { for (let k = 0; k < n; k++) o[i * n + k] = a[v * n + k]; }); return o; };
 skin.pos = gather(bodyPos, skin.src);
 skin.nrm = gather(bodyNrm, skin.src);
 // the thigh narrows where it goes up into the shorts, so its cut edge can never come through the cloth
 for (let i = 0; i < skin.src.length; i++) {
   const p = at(skin.pos, i);
+  const side = p[1] > 0 ? 'l' : 'r';
+  if (p[2] > 1.1 && Math.abs(p[1]) > 0.2) {
+    // the same for the arm where it goes up into the sleeve
+    const S = fit.bindAt(J.shoulderL + fit.limbs[side].o);
+    const up = fit.limbs[side].up;
+    const d = dot(sub(p, S), up) - cuffAt[side];
+    if (d < 0) put(skin.pos, i, mad(p, sub(p, mad(S, up, d + cuffAt[side])), -0.2 * smooth(-0.005, -0.05, d)));
+    continue;
+  }
+  if (p[2] > 1.4 && p[2] < 1.6 && Math.abs(p[1]) < 0.18) {
+    // and for the neck where it goes down into the collar: raised shoulders must not push it through the shirt
+    const c = [-0.012, 0, p[2]];
+    put(skin.pos, i, mad(p, sub(p, c), -0.2 * smooth(0.004, 0.035, belowCollar(p))));
+    continue;
+  }
   if (p[2] > 0.9 || Math.abs(p[1]) > 0.3) continue;
   const l = fit.limbs[p[1] > 0 ? 'l' : 'r'];
   const t = thighCut(p, l);
   const axis = mad(fit.bindAt(J.hipL + l.o), l.thigh, t);
-  put(skin.pos, i, mad(p, sub(p, axis), -0.24 * smooth(0.3, 0.25, t)));
+  put(skin.pos, i, mad(p, sub(p, axis), -0.26 * smooth(0.318, 0.262, t)));
+  // and the calf narrows where it goes down into the sock
+  const s = shinCut(p, l);
+  if (s > 0.06) put(skin.pos, i, mad(p, sub(p, mad(fit.bindAt(J.kneeL + l.o), l.shin, s)), -0.14 * smooth(0.078, 0.105, s)));
 }
 skin.rows = skin.src.map((v) => bodyRows[v]);
 {
@@ -539,9 +639,10 @@ const eyes = { pos: [], nrm: [], uv: [], idx: [], rows: [] };
 const SPAN = 1.75; // half angle covered by the picture
 for (const s of ['l', 'r']) {
   const r = eyeR[s] * person.eyes.size;
-  const c = mad(eyeC[s], [1, 0, 0], person.eyes.forward);
-  // the gaze turns in a touch, as eyes looking at something near do
-  const fwd = norm([1, s === 'l' ? -0.035 : 0.035, -0.01]);
+  // the front of the eye stays where the lids expect it; the middle moves out to the middle of the lids' opening
+  const c = add(eyeC[s], [eyeR[s] - r + person.eyes.forward, (s === 'l' ? 1 : -1) * person.eyes.apart, 0]);
+  // both look at one point, six metres ahead and level
+  const fwd = norm(sub([headCentre[0] + 6, 0, eyeC[s][2]], c));
   const side = norm(cross([0, 0, 1], fwd));
   const up = cross(fwd, side);
   const b0 = eyes.pos.length / 3;
@@ -571,7 +672,7 @@ eyes.nrm = [...normals(Float64Array.from(eyes.pos), eyes.idx)];
 // outward check (the build fails rather than ships an inside-out eye)
 if (dot(at(eyes.nrm, 30), [1, 0, 0]) < 0) for (let i = 0; i < eyes.idx.length; i += 3) [eyes.idx[i + 1], eyes.idx[i + 2]] = [eyes.idx[i + 2], eyes.idx[i + 1]];
 eyes.nrm = [...normals(Float64Array.from(eyes.pos), eyes.idx)];
-await sharp(eyePicture(512, { span: SPAN, irisAngle: 0.455, pupil: 0.4, iris: person.eyes.iris, irisLight: person.eyes.irisLight }), { raw: { width: 512, height: 512, channels: 3 } }).webp({ quality: 90, effort: 6 }).toFile(join(OUT, `${name}-eye.webp`));
+await sharp(eyePicture(512, { span: SPAN, irisAngle: Math.asin(0.0059 / (eyeR.l * person.eyes.size)), pupil: 0.37, iris: person.eyes.iris, irisLight: person.eyes.irisLight }), { raw: { width: 512, height: 512, channels: 3 } }).webp({ quality: 90, effort: 6 }).toFile(join(OUT, `${name}-eye.webp`));
 
 // ------------------------------------------------------------------------------------------------ light and skin values for each point
 const withEyes = new TriTree(Float64Array.from([...merged.pos, ...eyes.pos]), [...merged.idx, ...eyes.idx.map((v) => v + merged.pos.length / 3)]);
@@ -590,7 +691,8 @@ const withEyes = new TriTree(Float64Array.from([...merged.pos, ...eyes.pos]), [.
     const oil = onHead ? smooth(0.045, 0.01, Math.abs(p[1])) * smooth(0.06, 0.1, p[0]) : 0;
     // under the long hair the scalp is in the dark
     const covered = onHead ? smooth(0.0, 0.014, insideHairline(p)) * smooth(0.1, 0.5, topness(p)) : 0;
-    skin.col.push(clamp(0.16 + 0.95 * open[i], 0, 1) * (1 - 0.88 * covered), 0.5 + 0.5 * oil * (1 - covered), thin);
+    const lids = onHead && p[0] > 0.04 ? smooth(1.3, 0.8, Math.hypot((Math.abs(p[1]) - 0.031) / 0.026, (p[2] - 0.004) / 0.018)) : 0;
+    skin.col.push(clamp(0.16 + 0.16 * lids + 0.95 * open[i], 0, 1) * (1 - 0.88 * covered), 0.5 + 0.5 * oil * (1 - covered) - (onHead ? 0.4 * smooth(-0.095, -0.125, p[2]) : 0), thin); // below a half: the pores fade, where the picture is stretched
   }
   const eo = openness(withEyes, Float64Array.from(eyes.pos), Float64Array.from(eyes.nrm), { rays: 48, reach: 0.04, lift: 0.0006 });
   eyes.col = [];
@@ -631,27 +733,51 @@ const withEyes = new TriTree(Float64Array.from([...merged.pos, ...eyes.pos]), [.
     // the source scalp is ginger stubble: calm it down to skin, then shade our own hairline in
     const n1 = noise(p[0] * 2100, p[1] * 2100, p[2] * 700);
     const n2 = noise(p[0] * 900 + 40, p[1] * 900, p[2] * 900);
-    const inside = insideHairline(p) + (n2 - 0.5) * 0.007;
+    const inside = insideHairline(p) + (n2 - 0.5) * 0.009 + (noise(p[1] * 130, p[2] * 130, 3) - 0.5) * 0.007;
     const top2 = topness(p);
     // faded at the sides and nape: almost skin at the edge, dark where the long hair starts
     const fade = smooth(-0.004, 0.062, inside) * 0.86 + 0.08 * smooth(-0.002, 0.012, inside);
     const cover = Math.max(fade, smooth(0.0, 0.012, inside) * top2 * 0.95) * (1 - ear);
-    const strand = 0.72 + 0.5 * n1;
+    const strand = 0.6 + 0.72 * n1;
     const k = clamp(cover * strand * 1.12, 0, 0.97);
     for (let q = 0; q < 3; q++) c[q] = c[q] * (1 - k) + hairRGB[q] * k;
-    // shaved beard: cooler and darker where it grows, in fine dots
+    // the skin itself: patches a little redder or paler, darker specks at the pores, a few moles
+    const face = smooth(0.0, 0.05, p[0]);
+    const big = noise(p[0] * 55 + 9, p[1] * 55, p[2] * 55) - 0.5;
+    const mid = noise(p[0] * 170, p[1] * 170 + 5, p[2] * 170) - 0.5;
+    const even = 1 + 0.07 * big + 0.05 * mid;
+    const blood = 0.07 * (noise(p[0] * 90 + 3, p[1] * 90, p[2] * 90 + 7) - 0.45);
+    c[0] *= even;
+    c[1] *= even * (1 - blood);
+    c[2] *= even * (1 - blood * 1.3);
+    const oily = clamp(smooth(0.05, 0.0, Math.abs(p[1])) * smooth(-0.06, -0.03, p[2]) + 0.6 * smooth(0.07, 0.04, Math.abs(p[1])), 0, 1) * face;
+    const pore = smooth(0.62, 0.86, noise(p[0] * 1500, p[1] * 1500, p[2] * 1500));
+    for (let q = 0; q < 3; q++) c[q] *= 1 - 0.13 * pore * oily;
+    for (const [my, mz, mr] of person.skin.moles) {
+      const m = smooth(mr, mr * 0.4, Math.hypot(p[1] - my, p[2] - mz)) * (p[0] > 0.03 ? 1 : 0);
+      c[0] *= 1 - 0.42 * m;
+      c[1] *= 1 - 0.5 * m;
+      c[2] *= 1 - 0.5 * m;
+    }
+    // round the eyes the source is sore and red: bring it back to the colour of the cheek, at its own lightness
+    const ey = Math.hypot((Math.abs(p[1]) - 0.031) / 0.03, (p[2] - 0.004) / 0.021);
+    const calm = 0.75 * smooth(1.15, 0.55, ey) * (p[0] > 0.04 ? 1 : 0);
+    const lum = 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
+    const cheek = [1.235, 0.935, 0.715];
+    for (let q = 0; q < 3; q++) c[q] = c[q] * (1 - calm) + cheek[q] * lum * 1.05 * calm;
+    // shaved beard: cooler and darker where it grows, a soft shadow with short fine stubble in it
     const lip = person.skin.beard ? smooth(0.0, 0.1, (c[0] - c[1]) / 255 - 0.2) * smooth(0.03, 0.024, Math.abs(p[1])) * smooth(0.02, 0.014, Math.abs(p[2] + 0.071)) : 1;
-    const line = [[0, -0.051], [0.28, -0.053], [0.45, -0.072], [0.65, -0.068], [0.9, -0.052], [1.15, -0.03], [1.3, -0.008], [1.5, 0.0], [3.2, 0.0]];
+    const line = [[0, -0.051], [0.28, -0.053], [0.45, -0.07], [0.65, -0.067], [0.9, -0.056], [1.15, -0.038], [1.3, -0.02], [1.5, -0.01], [3.2, -0.01]];
     let bz = 0;
     for (let q = 1; q < line.length; q++) if (th >= line[q - 1][0] && th <= line[q][0]) bz = line[q - 1][1] + ((th - line[q - 1][0]) / (line[q][0] - line[q - 1][0])) * (line[q][1] - line[q - 1][1]);
-    const beard = person.skin.beard * smooth(0.004, -0.012, p[2] - bz + (n2 - 0.5) * 0.012) * smooth(-0.142, -0.118, p[2]) * smooth(1.62, 1.42, th) * (1 - lip) * (1 - ear);
-    const dots = 0.5 + 0.95 * smooth(0.5, 0.78, n1);
-    const bk = clamp(beard * dots, 0, 0.8);
-    c[0] *= 1 - 0.62 * bk;
-    c[1] *= 1 - 0.58 * bk;
-    c[2] *= 1 - 0.5 * bk;
+    const beard = person.skin.beard * smooth(0.008, -0.022, p[2] - bz + (n2 - 0.5) * 0.014) * smooth(-0.142, -0.112, p[2]) * smooth(1.52, 1.05, th) * (1 - lip) * (1 - ear);
+    const hairs = smooth(0.48, 0.8, noise(p[0] * 2300, p[1] * 2300, p[2] * 1700));
+    const bk = clamp(beard * (0.5 + 0.62 * hairs), 0, 0.8);
+    c[0] *= 1 - 0.6 * bk;
+    c[1] *= 1 - 0.55 * bk;
+    c[2] *= 1 - 0.46 * bk;
     // blood near the surface: nose, cheeks, ears
-    const flush = 0.05 * smooth(0.1, 0.125, p[0]) * smooth(0.03, 0.0, Math.abs(p[2] + 0.035)) + 0.035 * smooth(0.02, 0.0, Math.abs(Math.abs(p[1]) - 0.045) - 0.008) * smooth(0.025, 0.0, Math.abs(p[2] + 0.03)) * smooth(0.03, 0.06, p[0]) + 0.05 * ear;
+    const flush = 0.045 * smooth(0.1, 0.125, p[0]) * smooth(0.03, 0.0, Math.abs(p[2] + 0.035)) + 0.045 * smooth(0.024, 0.0, Math.abs(Math.abs(p[1]) - 0.045) - 0.006) * smooth(0.028, 0.0, Math.abs(p[2] + 0.034)) * smooth(0.03, 0.06, p[0]) + 0.04 * ear;
     c[1] *= 1 - flush * 1.6;
     c[2] *= 1 - flush * 1.8;
     // the lips: less pink than the source, more like the skin round them
@@ -666,7 +792,7 @@ const withEyes = new TriTree(Float64Array.from([...merged.pos, ...eyes.pos]), [.
   for (let i = 0; i < S * S; i++) if (own[i] < 0) for (let q = 0; q < 3; q++) f[i * 3 + q] = [176, 126, 92][q];
   // the rim inside the eyelids
   for (let y = 1760; y < 1840; y++) for (let x = 1560; x < 1640; x++) for (let q = 0; q < 3; q++) {
-    f[(y * S + x) * 3 + q] = [150, 92, 78][q];
+    f[(y * S + x) * 3 + q] = [164, 116, 98][q];
     f[(y * S + x + 200) * 3 + q] = [42, 16, 14][q];
   }
   const out = Buffer.alloc(S * S * 3);
@@ -679,11 +805,9 @@ say('pictures written');
 
 // ------------------------------------------------------------------------------------------------ one mesh for the kit
 const kit = { pos: [], nrm: [], uv: [], col: [], idx: [], rows: [] };
-const PART = { shirt: [1, 0, 0], shorts: [0, 1, 0], sock: [0, 0, 1], boot: [0, 0, 0], stud: [0, 0, 0] };
+const PART = { shirt: [1, 0, 0], shorts: [0, 1, 0], sock: [0, 0, 1], lining: [0, 1, 0], boot: [0, 0, 0], stud: [0, 0, 0] };
 for (const p of kitParts) {
-  // the part of the shorts that is always under the shirt goes
-  const faces = p.kind === 'shorts' ? p.faces.filter((f) => f.v.some((v) => p.pos[v * 3 + 2] < 0.965)) : p.faces;
-  const sp = splitByUv(p.uv2, faces);
+  const sp = p.split;
   const b = kit.pos.length / 3;
   for (const v of sp.src) {
     kit.pos.push(...at(p.pos, v));

@@ -152,9 +152,9 @@ export function eyePicture(S, o) {
       const r = Math.hypot(dx, dy);
       const a = Math.atan2(dy, dx);
       // the white: warm, pinker towards the corners, with faint veins
-      let c = mixc([222, 212, 203], [196, 140, 124], smooth(iris * 1.6, 1.0, r) * 0.75);
+      let c = mixc([214, 207, 199], [196, 152, 138], smooth(iris * 1.7, 1.0, r) * 0.7);
       const vein = Math.abs(noise(Math.cos(a) * 5 + r * 2, Math.sin(a) * 5, r * 5 + 3) - 0.5);
-      c = mixc(c, [188, 96, 84], smooth(0.035, 0.0, vein) * smooth(iris * 1.35, 0.95, r) * 0.42);
+      c = mixc(c, [188, 96, 84], smooth(0.035, 0.0, vein) * smooth(iris * 1.35, 0.95, r) * 0.28);
       // iris: fibres running out from the pupil, a lighter ring round it, a dark rim
       const k = clamp((r - pupil) / (iris - pupil), 0, 1);
       const fib = noise(Math.cos(a) * 15, Math.sin(a) * 15, k * 2.2) * 0.6 + noise(Math.cos(a) * 38, Math.sin(a) * 38, k * 3) * 0.4;

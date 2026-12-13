@@ -1,0 +1,547 @@
+{
+  "id": "deep-learning-rovers",
+  "name": "Deep Learning Rovers",
+  "shortName": "DLR",
+  "type": "club",
+  "placeholder": false,
+  "draftNames": true,
+  "character": "Sits back, learns, then breaks away at pace. Hits the counter in layers.",
+  "crest": "assets/crests/deep-learning-rovers.svg",
+  "kits": {
+    "home": {
+      "main": "#122a7a",
+      "second": "#1f9bd8",
+      "numberColour": "#ffffff",
+      "pattern": "stripes",
+      "shorts": "#122a7a",
+      "socks": "#1f9bd8"
+    },
+    "away": {
+      "main": "#e8edf4",
+      "second": "#122a7a",
+      "numberColour": "#122a7a",
+      "pattern": "plain",
+      "shorts": "#122a7a",
+      "socks": "#e8edf4"
+    }
+  },
+  "formation": "4-4-2",
+  "style": {
+    "pressing": 0.35,
+    "tempo": 0.75,
+    "width": 0.55,
+    "directness": 0.75,
+    "lineHeight": 0.3
+  },
+  "traits": [
+    "counter-attack",
+    "pace",
+    "disciplined"
+  ],
+  "players": [
+    {
+      "name": "Softmax",
+      "number": 1,
+      "position": "GK",
+      "strongFoot": "right",
+      "height": 1.9,
+      "ratings": {
+        "pace": 48,
+        "acceleration": 58,
+        "stamina": 62,
+        "passing": 52,
+        "shooting": 29,
+        "shotPower": 55,
+        "dribbling": 29,
+        "tackling": 24,
+        "heading": 42,
+        "strength": 66,
+        "goalkeeping": 73
+      },
+      "look": {
+        "skin": "olive",
+        "hair": "curlyTop",
+        "hairColour": "#6b4a2a",
+        "beard": "none",
+        "build": 1
+      },
+      "character": "Turns every shot into a probability. Then saves it."
+    },
+    {
+      "name": "Dropout",
+      "number": 3,
+      "position": "LB",
+      "strongFoot": "left",
+      "height": 1.74,
+      "ratings": {
+        "pace": 83,
+        "acceleration": 83,
+        "stamina": 77,
+        "passing": 58,
+        "shooting": 35,
+        "shotPower": 53,
+        "dribbling": 47,
+        "tackling": 78,
+        "heading": 47,
+        "strength": 59,
+        "goalkeeping": 8
+      },
+      "look": {
+        "skin": "light",
+        "hair": "curlyTop",
+        "hairColour": "#6b4a2a",
+        "beard": "none",
+        "build": 1.06
+      },
+      "character": "Randomly vanishes, and the defence is better for it."
+    },
+    {
+      "name": "Backprop",
+      "number": 4,
+      "position": "CB",
+      "strongFoot": "right",
+      "height": 1.88,
+      "ratings": {
+        "pace": 58,
+        "acceleration": 55,
+        "stamina": 65,
+        "passing": 55,
+        "shooting": 28,
+        "shotPower": 53,
+        "dribbling": 31,
+        "tackling": 87,
+        "heading": 80,
+        "strength": 86,
+        "goalkeeping": 11
+      },
+      "look": {
+        "skin": "tan",
+        "hair": "short",
+        "hairColour": "#16100c",
+        "beard": "none",
+        "build": 1.06
+      },
+      "character": "Clears it back the way it came."
+    },
+    {
+      "name": "Gradient",
+      "number": 5,
+      "position": "CB",
+      "strongFoot": "left",
+      "height": 1.94,
+      "ratings": {
+        "pace": 54,
+        "acceleration": 59,
+        "stamina": 66,
+        "passing": 55,
+        "shooting": 25,
+        "shotPower": 54,
+        "dribbling": 33,
+        "tackling": 87,
+        "heading": 82,
+        "strength": 81,
+        "goalkeeping": 11
+      },
+      "look": {
+        "skin": "brown",
+        "hair": "buzz",
+        "hairColour": "#2b1b12",
+        "beard": "stubble",
+        "build": 1.08
+      },
+      "character": "Always walks downhill, towards the ball."
+    },
+    {
+      "name": "Epoch",
+      "number": 2,
+      "position": "RB",
+      "strongFoot": "right",
+      "height": 1.72,
+      "ratings": {
+        "pace": 92,
+        "acceleration": 84,
+        "stamina": 77,
+        "passing": 59,
+        "shooting": 33,
+        "shotPower": 54,
+        "dribbling": 64,
+        "tackling": 65,
+        "heading": 50,
+        "strength": 60,
+        "goalkeeping": 9
+      },
+      "look": {
+        "skin": "olive",
+        "hair": "short",
+        "hairColour": "#6b4a2a",
+        "beard": "none",
+        "build": 1.03
+      },
+      "character": "Does the same run over and over, every time better."
+    },
+    {
+      "name": "Tensor",
+      "number": 11,
+      "position": "LM",
+      "strongFoot": "left",
+      "height": 1.72,
+      "ratings": {
+        "pace": 97,
+        "acceleration": 97,
+        "stamina": 73,
+        "passing": 60,
+        "shooting": 54,
+        "shotPower": 48,
+        "dribbling": 84,
+        "tackling": 46,
+        "heading": 25,
+        "strength": 29,
+        "goalkeeping": 5
+      },
+      "look": {
+        "skin": "olive",
+        "hair": "short",
+        "hairColour": "#6b4a2a",
+        "beard": "stubble",
+        "build": 0.94
+      },
+      "character": "Stretches in every direction at once."
+    },
+    {
+      "name": "Neuron",
+      "number": 8,
+      "position": "CM",
+      "strongFoot": "right",
+      "height": 1.76,
+      "ratings": {
+        "pace": 71,
+        "acceleration": 67,
+        "stamina": 87,
+        "passing": 62,
+        "shooting": 45,
+        "shotPower": 64,
+        "dribbling": 59,
+        "tackling": 81,
+        "heading": 36,
+        "strength": 60,
+        "goalkeeping": 8
+      },
+      "look": {
+        "skin": "light",
+        "hair": "short",
+        "hairColour": "#4a3020",
+        "beard": "full",
+        "build": 1.05
+      },
+      "character": "Fires only when something interesting happens."
+    },
+    {
+      "name": "Batch Norm",
+      "number": 6,
+      "position": "CM",
+      "strongFoot": "right",
+      "height": 1.76,
+      "ratings": {
+        "pace": 74,
+        "acceleration": 73,
+        "stamina": 75,
+        "passing": 81,
+        "shooting": 60,
+        "shotPower": 63,
+        "dribbling": 62,
+        "tackling": 59,
+        "heading": 42,
+        "strength": 56,
+        "goalkeeping": 11
+      },
+      "look": {
+        "skin": "olive",
+        "hair": "short",
+        "hairColour": "#c8a064",
+        "beard": "stubble",
+        "build": 1.01
+      },
+      "character": "Keeps the whole midfield at the same tempo."
+    },
+    {
+      "name": "Relu",
+      "number": 7,
+      "position": "RM",
+      "strongFoot": "right",
+      "height": 1.69,
+      "ratings": {
+        "pace": 99,
+        "acceleration": 95,
+        "stamina": 68,
+        "passing": 60,
+        "shooting": 50,
+        "shotPower": 50,
+        "dribbling": 85,
+        "tackling": 45,
+        "heading": 24,
+        "strength": 27,
+        "goalkeeping": 8
+      },
+      "look": {
+        "skin": "brown",
+        "hair": "buzz",
+        "hairColour": "#2b1b12",
+        "beard": "none",
+        "build": 0.92
+      },
+      "character": "Silent until he is positive, then very fast."
+    },
+    {
+      "name": "Overfit",
+      "number": 9,
+      "position": "ST",
+      "strongFoot": "left",
+      "height": 1.75,
+      "ratings": {
+        "pace": 83,
+        "acceleration": 89,
+        "stamina": 50,
+        "passing": 41,
+        "shooting": 76,
+        "shotPower": 88,
+        "dribbling": 67,
+        "tackling": 30,
+        "heading": 62,
+        "strength": 54,
+        "goalkeeping": 7
+      },
+      "look": {
+        "skin": "light",
+        "hair": "buzz",
+        "hairColour": "#8a6a3c",
+        "beard": "none",
+        "build": 0.94
+      },
+      "character": "Perfect in training. Surprising in a match."
+    },
+    {
+      "name": "Loss",
+      "number": 10,
+      "position": "ST",
+      "strongFoot": "right",
+      "height": 1.8,
+      "ratings": {
+        "pace": 88,
+        "acceleration": 88,
+        "stamina": 52,
+        "passing": 42,
+        "shooting": 81,
+        "shotPower": 87,
+        "dribbling": 67,
+        "tackling": 28,
+        "heading": 62,
+        "strength": 54,
+        "goalkeeping": 10
+      },
+      "look": {
+        "skin": "deep",
+        "hair": "buzz",
+        "hairColour": "#1c1c1c",
+        "beard": "full",
+        "build": 0.94
+      },
+      "character": "Shoots again to bring himself down."
+    },
+    {
+      "name": "Underfit",
+      "number": 12,
+      "position": "GK",
+      "strongFoot": "right",
+      "height": 1.83,
+      "ratings": {
+        "pace": 57,
+        "acceleration": 60,
+        "stamina": 60,
+        "passing": 56,
+        "shooting": 21,
+        "shotPower": 57,
+        "dribbling": 36,
+        "tackling": 23,
+        "heading": 39,
+        "strength": 60,
+        "goalkeeping": 69
+      },
+      "look": {
+        "skin": "brown",
+        "hair": "curlyTop",
+        "hairColour": "#2b1b12",
+        "beard": "none",
+        "build": 0.97
+      },
+      "character": "Does less than expected, but safely."
+    },
+    {
+      "name": "Bias",
+      "number": 13,
+      "position": "CB",
+      "strongFoot": "right",
+      "height": 1.87,
+      "ratings": {
+        "pace": 51,
+        "acceleration": 55,
+        "stamina": 70,
+        "passing": 55,
+        "shooting": 28,
+        "shotPower": 58,
+        "dribbling": 35,
+        "tackling": 84,
+        "heading": 79,
+        "strength": 81,
+        "goalkeeping": 13
+      },
+      "look": {
+        "skin": "brown",
+        "hair": "buzz",
+        "hairColour": "#16100c",
+        "beard": "full",
+        "build": 1.05
+      },
+      "character": "Prefers the left, always."
+    },
+    {
+      "name": "Variance",
+      "number": 14,
+      "position": "RB",
+      "strongFoot": "right",
+      "height": 1.75,
+      "ratings": {
+        "pace": 81,
+        "acceleration": 81,
+        "stamina": 76,
+        "passing": 57,
+        "shooting": 36,
+        "shotPower": 60,
+        "dribbling": 47,
+        "tackling": 73,
+        "heading": 48,
+        "strength": 65,
+        "goalkeeping": 6
+      },
+      "look": {
+        "skin": "tan",
+        "hair": "short",
+        "hairColour": "#5a3a20",
+        "beard": "stubble",
+        "build": 1.02
+      },
+      "character": "Sometimes brilliant, sometimes not. Averages out."
+    },
+    {
+      "name": "Embedding",
+      "number": 15,
+      "position": "CM",
+      "strongFoot": "left",
+      "height": 1.74,
+      "ratings": {
+        "pace": 73,
+        "acceleration": 74,
+        "stamina": 78,
+        "passing": 82,
+        "shooting": 63,
+        "shotPower": 65,
+        "dribbling": 62,
+        "tackling": 56,
+        "heading": 40,
+        "strength": 57,
+        "goalkeeping": 12
+      },
+      "look": {
+        "skin": "light",
+        "hair": "bald",
+        "hairColour": "#3a2a1e",
+        "beard": "stubble",
+        "build": 0.99
+      },
+      "character": "Knows where everyone is, in four hundred dimensions."
+    },
+    {
+      "name": "Kernel",
+      "number": 16,
+      "position": "LM",
+      "strongFoot": "right",
+      "height": 1.66,
+      "ratings": {
+        "pace": 91,
+        "acceleration": 97,
+        "stamina": 72,
+        "passing": 57,
+        "shooting": 48,
+        "shotPower": 51,
+        "dribbling": 90,
+        "tackling": 43,
+        "heading": 29,
+        "strength": 33,
+        "goalkeeping": 7
+      },
+      "look": {
+        "skin": "brown",
+        "hair": "curlyTop",
+        "hairColour": "#1c1c1c",
+        "beard": "none",
+        "build": 0.92
+      },
+      "character": "Small, simple, and found in everything."
+    },
+    {
+      "name": "Hyperparam",
+      "number": 17,
+      "position": "ST",
+      "strongFoot": "right",
+      "height": 1.89,
+      "ratings": {
+        "pace": 73,
+        "acceleration": 75,
+        "stamina": 53,
+        "passing": 50,
+        "shooting": 65,
+        "shotPower": 90,
+        "dribbling": 55,
+        "tackling": 35,
+        "heading": 83,
+        "strength": 74,
+        "goalkeeping": 5
+      },
+      "look": {
+        "skin": "olive",
+        "hair": "buzz",
+        "hairColour": "#c8a064",
+        "beard": "goatee",
+        "build": 1.03
+      },
+      "character": "Tuned by hand until he is the right size."
+    },
+    {
+      "name": "Attention",
+      "number": 18,
+      "position": "CM",
+      "strongFoot": "right",
+      "height": 1.79,
+      "ratings": {
+        "pace": 72,
+        "acceleration": 70,
+        "stamina": 87,
+        "passing": 60,
+        "shooting": 49,
+        "shotPower": 67,
+        "dribbling": 53,
+        "tackling": 77,
+        "heading": 41,
+        "strength": 66,
+        "goalkeeping": 9
+      },
+      "look": {
+        "skin": "tan",
+        "hair": "short",
+        "hairColour": "#6b4a2a",
+        "beard": "stubble",
+        "build": 0.97
+      },
+      "character": "Looks at everything, passes to the right place."
+    }
+  ]
+}

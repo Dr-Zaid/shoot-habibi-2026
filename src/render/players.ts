@@ -13,6 +13,7 @@ import { J, quatFromAxisAngle, quatFromYawPitchRoll } from '../motion';
 import { SIM } from '../sim/config';
 import type { World } from '../sim/world';
 import { buildCharacter, type Character, type CharacterLook } from './character';
+import { applyKitPattern } from './kits';
 import { PlayerShadows } from './stadium/shadows';
 import { SolverFeed } from './feed';
 import type { DrawnRig, ReplayFrame } from './replay-record';
@@ -50,7 +51,11 @@ export class PlayerBodies {
   private readonly tmpQ = new Float64Array(4);
 
   constructor(scene: THREE.Scene, looks: readonly CharacterLook[]) {
-    this.bodies = looks.map((look) => buildCharacter(look));
+    this.bodies = looks.map((look) => {
+      const body = buildCharacter(look);
+      applyKitPattern(body);
+      return body;
+    });
     this.holders = this.bodies.map((body) => {
       const holder = new THREE.Group();
       body.root.visible = false;
