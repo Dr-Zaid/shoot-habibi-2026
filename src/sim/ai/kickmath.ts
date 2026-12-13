@@ -13,7 +13,7 @@
 import { SIM } from '../config';
 import { passLaunchSpeed, passSpeedAfter, passTime, stepMotion, type BallMotion } from '../ballphysics';
 import type { Rng } from '../rng';
-import { strike, type Strike } from '../strike';
+import { strike, type KickStyle, type Strike } from '../strike';
 import { contactSteps, turnLoss, turnRate, wrapPi, type KickKind } from '../world';
 import { AI } from './tuning';
 
@@ -48,8 +48,8 @@ export function stepsForPower(kind: KickKind, power: number): number {
 }
 
 /** Launch speed (horizontal `h` and vertical `vz`, m/s) and spin of a kick at this power: the very function `World.launch` strikes the ball with (src/sim/strike.ts). `shotMax` is the kicker's own fastest shot (`body.ts`, from his shot power): a weak shooter's full hold is slower than a strong one's. */
-export function launchSpeeds(kind: KickKind, power: number, shotMax: number = K.shootMax): Strike {
-  return strike(kind, power, shotMax);
+export function launchSpeeds(kind: KickKind, power: number, shotMax: number = K.shootMax, style: KickStyle = 'plain', curlSign = 1): Strike {
+  return strike(kind, power, shotMax, style, curlSign);
 }
 
 // ------------------------------------------------------------------ the ball on the ground
@@ -166,6 +166,9 @@ export interface KickPlan {
   eta: number;
   /** Speed (m/s) when it arrives, for a ground pass. */
   arriveSpeed: number;
+  /** A shot's style (Round 7, section F; absent: the plain power shot) and a finesse's way (+1 it bends left, -1 right). */
+  style?: KickStyle;
+  curl?: number;
 }
 
 const blank = (kind: KickKind): KickPlan => ({ kind, feasible: false, steps: 1, power: 0, speed: 0, ox: 0, oy: 0, dx: 1, dy: 0, distance: 0, ax: 0, ay: 0, eta: 0, arriveSpeed: 0 });
@@ -217,47 +220,79 @@ export function planPass(p: Body, tx: number, ty: number, tvx: number, tvy: numb
 interface Track {
   d: Float64Array;
   z: Float64Array;
+  /** How far to the left of the kick's line it is (m; 0 without sidespin). */
+  l: Float64Array;
   /** The step in which the ball first hits the ground after leaving it (0: never within the track). */
   land: number;
 }
 const tracks = new Map<string, Track>();
-function trackOf(kind: 'shoot' | 'long', steps: number, shotMax: number = K.shootMax): Track {
-  const key = kind === 'shoot' ? `${kind}${steps}@${shotMax}` : `${kind}${steps}`;
+function trackOf(kind: 'shoot' | 'long', steps: number, shotMax: number = K.shootMax, style: KickStyle = 'plain', curlSign = 1): Track {
+  const st = kind === 'shoot' ? style : 'plain';
+  const sign = st === 'finesse' ? (curlSign < 0 ? -1 : 1) : 1;
+  const key = kind === 'shoot' ? `${kind}${steps}@${shotMax}/${st}${sign}` : `${kind}${steps}`;
   let tr = tracks.get(key);
   if (!tr) {
-    const { h, vz, back, side } = launchSpeeds(kind, powerOfSteps(kind, steps), shotMax);
-    const seconds = kind === 'shoot' ? 3 : 5;
+    const { h, vz, back, side } = launchSpeeds(kind, powerOfSteps(kind, steps), shotMax, st, sign);
+    const seconds = kind === 'shoot' ? (st === 'chip' ? 4 : 3) : 5;
     const n = Math.round(seconds / DT);
     const d = new Float64Array(n + 1);
     const z = new Float64Array(n + 1);
+    const l = new Float64Array(n + 1);
     z[0] = B.radius;
     let land = 0;
     let up = false;
-    flight(h, vz, seconds, (t, dd, zz, _h, bounced) => {
+    flight(h, vz, seconds, (t, dd, zz, _h, bounced, left) => {
       const i = Math.round(t / DT);
       d[i] = dd;
       z[i] = zz;
+      l[i] = left;
       if (zz > B.radius + 0.05) up = true;
       if (bounced && up && land === 0) land = i;
     }, { back, side });
-    tr = { d, z, land };
+    tr = { d, z, l, land };
     tracks.set(key, tr);
   }
   return tr;
 }
 
-/** Height (m) and time (s) at which a ball of this hold has gone `dist` metres, or null if it never gets that far. */
-function trackAt(tr: Track, dist: number): { z: number; t: number } | null {
+/** Height (m), time (s) and how far left of its line (m) a ball of this hold is when it has gone `dist` metres along the kick, or null if it never gets that far. */
+function trackAt(tr: Track, dist: number): { z: number; t: number; left: number } | null {
   const n = tr.d.length;
   for (let i = 1; i < n; i++) {
     const d1 = tr.d[i] as number;
     if (d1 >= dist) {
       const d0 = tr.d[i - 1] as number;
       const f = d1 > d0 ? (dist - d0) / (d1 - d0) : 0;
-      return { z: (tr.z[i - 1] as number) + f * ((tr.z[i] as number) - (tr.z[i - 1] as number)), t: (i - 1 + f) * DT };
+      const at = (a: Float64Array) => (a[i - 1] as number) + f * ((a[i] as number) - (a[i - 1] as number));
+      return { z: at(tr.z), t: (i - 1 + f) * DT, left: at(tr.l) };
     }
   }
   return null;
+}
+
+/** Where a shot of this style, held `steps` steps, is when it has gone `dist` metres along its launch line: height, time, and how far left of the line (Round 7, section F). */
+export function shotAt(steps: number, dist: number, shotMax: number = K.shootMax, style: KickStyle = 'plain', curlSign = 1): { z: number; t: number; left: number } | null {
+  return trackAt(trackOf('shoot', steps, shotMax, style, curlSign), dist);
+}
+
+/** How far along its line (m) a shot of this style, held `steps` steps, first comes down after it has been up (Infinity: not within its track). */
+export function shotLanding(steps: number, shotMax: number = K.shootMax, style: KickStyle = 'plain', curlSign = 1): number {
+  const tr = trackOf('shoot', steps, shotMax, style, curlSign);
+  return tr.land > 0 ? (tr.d[tr.land] as number) : Infinity;
+}
+
+/**
+ * How far (radians, positive: to the left) to turn a finesse's launch line off the line to its target `dist` metres away, so that its
+ * bend brings it back onto the target: a ball bending left is sent to the right of it. Null when the ball never gets that far.
+ */
+export function finesseTurn(steps: number, dist: number, shotMax: number = K.shootMax, curlSign = 1): number | null {
+  let turn = 0;
+  for (let i = 0; i < 3; i++) {
+    const at = shotAt(steps, dist * Math.cos(turn), shotMax, 'finesse', curlSign);
+    if (!at) return null;
+    turn = -Math.asin(clamp(at.left / dist, -0.9, 0.9));
+  }
+  return turn;
 }
 
 /** Where a shot or a lofted ball of this hold is when it has gone `dist` metres along the kick: its height (m) and the time since the kick (s); null if it never gets there. */
@@ -424,6 +459,92 @@ export function planShot(p: Body, goalX: number, aimY: number, maxSteps: number 
   return plan;
 }
 
+/**
+ * A finesse at a point of the goal line (Round 7, section F): the strongest hold (up to `maxSteps`) whose ball, sent off the line to
+ * the target by its bend (`finesseTurn`), crosses the goal line at the target between `zMin` and `zMax` metres high. `curlSign` is its
+ * way (+1 left, -1 right). Not feasible when no hold manages it.
+ */
+export function planFinesse(p: Body, goalX: number, aimY: number, curlSign: number, maxSteps: number = HOLD_STEPS.shoot, zMin = 0.12, zMax = 1.9): KickPlan {
+  const plan = blank('shoot');
+  plan.style = 'finesse';
+  plan.curl = curlSign < 0 ? -1 : 1;
+  const a = aimFrom(p, 'shoot', goalX, aimY);
+  const dist = Math.hypot(goalX - a.ox, aimY - a.oy);
+  const shotMax = p.shotMax ?? K.shootMax;
+  for (let n = maxSteps; n >= 6; n -= 2) {
+    const turn = finesseTurn(n, dist, shotMax, plan.curl);
+    if (turn === null) continue;
+    const at = shotAt(n, dist * Math.cos(turn), shotMax, 'finesse', plan.curl);
+    if (!at || at.z < zMin || at.z > zMax) continue;
+    const c = Math.cos(turn);
+    const s = Math.sin(turn);
+    plan.feasible = true;
+    plan.steps = n;
+    plan.power = powerOfSteps('shoot', n);
+    plan.speed = launchSpeeds('shoot', plan.power, shotMax, 'finesse', plan.curl).h;
+    plan.dx = a.dx * c - a.dy * s;
+    plan.dy = a.dx * s + a.dy * c;
+    plan.eta = at.t;
+    break;
+  }
+  plan.ox = a.ox;
+  plan.oy = a.oy;
+  if (!plan.feasible) {
+    plan.dx = a.dx;
+    plan.dy = a.dy;
+  }
+  plan.distance = dist;
+  plan.ax = goalX;
+  plan.ay = aimY;
+  return plan;
+}
+
+/**
+ * A chip at a point of the goal line (Round 7, section F): the hold whose ball is at least `overZ` metres up when it passes a keeper
+ * `keeperDist` metres out along its line (0: no keeper to clear) and comes down under the bar (`underZ`) at the goal line, landing no
+ * more than `CHIP_LAND_SHORT` metres short of the line (a chip that bounces far out is the back-pedalling keeper's); of those, the one
+ * with the most room both ways. Not feasible when no hold does both.
+ */
+export const CHIP_LAND_SHORT = 4;
+export function planChip(p: Body, goalX: number, aimY: number, keeperDist: number, overZ: number, underZ: number, maxSteps: number = HOLD_STEPS.shoot): KickPlan {
+  const plan = blank('shoot');
+  plan.style = 'chip';
+  const a = aimFrom(p, 'shoot', goalX, aimY);
+  const dist = Math.hypot(goalX - a.ox, aimY - a.oy);
+  const shotMax = p.shotMax ?? K.shootMax;
+  let best = -1;
+  let bestRoom = 0;
+  let bestT = 0;
+  for (let n = 2; n <= maxSteps; n++) {
+    const line = shotAt(n, dist, shotMax, 'chip');
+    if (!line || line.z > underZ || shotLanding(n, shotMax, 'chip') < Math.max(keeperDist + 1, dist - CHIP_LAND_SHORT)) continue;
+    let room = underZ - line.z;
+    if (keeperDist > 0) {
+      const k = shotAt(n, keeperDist, shotMax, 'chip');
+      if (!k) continue;
+      room = Math.min(room, k.z - overZ);
+    }
+    if (room > bestRoom) {
+      bestRoom = room;
+      best = n;
+      bestT = line.t;
+    }
+  }
+  plan.feasible = best >= 0;
+  plan.steps = best >= 0 ? best : 1;
+  plan.power = powerOfSteps('shoot', plan.steps);
+  plan.speed = launchSpeeds('shoot', plan.power, shotMax, 'chip').h;
+  plan.ox = a.ox;
+  plan.oy = a.oy;
+  plan.dx = a.dx;
+  plan.dy = a.dy;
+  plan.distance = dist;
+  plan.ax = goalX;
+  plan.ay = aimY;
+  plan.eta = bestT;
+  return plan;
+}
+
 // ------------------------------------------------------------------ the error model
 
 export interface ErrorInput {
@@ -444,6 +565,8 @@ export interface ErrorInput {
   stamina: number;
   /** Distance (m) to where the kick is meant to arrive. */
   range: number;
+  /** How a shot is struck (Round 7, section F): a finesse is placed, so its spread is `SIM.kick.finesse.error` of the power shot's. Absent: plain. */
+  style?: KickStyle;
 }
 
 /**
@@ -466,6 +589,7 @@ export function errorSigma(i: ErrorInput): number {
   deg *= 1 + E.sprint * clamp(i.sprint, 0, 1);
   deg *= 1 + E.tired * clamp((0.5 - i.stamina) / 0.5, 0, 1);
   if (shot) deg *= 1 + Math.pow(Math.max(0, i.range - E.shootFree) / E.shootRange, E.shootRangePower);
+  if (shot && i.style === 'finesse') deg *= K.finesse.error;
   return (deg * Math.PI) / 180;
 }
 

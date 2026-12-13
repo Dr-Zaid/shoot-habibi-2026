@@ -1,8 +1,11 @@
 /**
  * The keyboard as a controller. It produces the same state shape a phone sends.
  * WASD or arrows move, Shift sprints, C is close control, J pass, K shoot, U through, I long.
+ * Round 7, section F: L is the finesse shot and O the chip, held with K or alone as the shot. Once pressed during a shot the style stays
+ * until every shot key is up, so letting go of L or O a moment before K does not turn it back into a power shot. A finesse from the
+ * keyboard bends the natural way (back in towards the far post): it has no slide to say which way.
  */
-import { BTN } from '../net/protocol';
+import { BTN, shotStyleBits } from '../net/protocol';
 import type { PadState } from '../net/protocol';
 
 const MOVE_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
@@ -10,6 +13,8 @@ const MOVE_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown
 export class KeyboardController {
   private readonly down = new Set<string>();
   private seq = 0;
+  /** The shot style of the shot being held (finesse or chip bits), kept until every shot key is up. */
+  private shotMod = 0;
   /** True once any control key has been pressed. */
   used = false;
 
@@ -24,7 +29,7 @@ export class KeyboardController {
   }
 
   private isControlKey(code: string): boolean {
-    return MOVE_KEYS.has(code) || ['ShiftLeft', 'ShiftRight', 'KeyC', 'KeyJ', 'KeyK', 'KeyU', 'KeyI'].includes(code);
+    return MOVE_KEYS.has(code) || ['ShiftLeft', 'ShiftRight', 'KeyC', 'KeyJ', 'KeyK', 'KeyU', 'KeyI', 'KeyL', 'KeyO'].includes(code);
   }
 
   private has(...codes: string[]): boolean {
@@ -45,7 +50,14 @@ export class KeyboardController {
     }
     let buttons = 0;
     if (this.has('KeyJ')) buttons |= BTN.pass;
-    if (this.has('KeyK')) buttons |= BTN.shoot;
+    const finesse = this.has('KeyL');
+    const chip = this.has('KeyO');
+    if (this.has('KeyK') || finesse || chip) {
+      buttons |= BTN.shoot;
+      if (finesse) this.shotMod = shotStyleBits('finesse');
+      else if (chip) this.shotMod = shotStyleBits('chip');
+      buttons |= this.shotMod;
+    } else this.shotMod = 0;
     if (this.has('KeyU')) buttons |= BTN.through;
     if (this.has('KeyI')) buttons |= BTN.long;
     if (this.has('ShiftLeft', 'ShiftRight')) buttons |= BTN.sprint;

@@ -709,6 +709,8 @@ export class HumanControl {
     out.long = hin.long && !this.spent.long[h];
     out.sprint = hin.sprint;
     out.close = hin.close;
+    out.shotStyle = hin.shotStyle; // Round 7, section F: the finesse and the chip
+    out.curl = hin.curl;
     out.slide = false;
     out.tackle = false;
     if (this.defending[h]) this.press(m, h, hin, out, p);
@@ -728,7 +730,12 @@ export class HumanControl {
       const thrown = idx === this.throwTaker;
       // the target the preview showed (when he holds the ball), so what was shown is what the ball goes to
       const shown = w.ball.owner === idx && kind !== 'shoot' ? (this.previews[h] as PassPreview)[thrown ? 'pass' : (kind as (typeof PREVIEW_KINDS)[number])] : undefined;
-      const a = assistKick(m, idx, kind, out.x, out.y, powerOfHold(thrown ? 'pass' : kind, p.hold[kind]), this.rng, thrown, shown);
+      const a = assistKick(m, idx, kind, out.x, out.y, powerOfHold(thrown ? 'pass' : kind, p.hold[kind]), this.rng, thrown, shown, kind === 'shoot' ? w.shotAsked(p, out) : undefined);
+      if (a.style === 'finesse' || a.style === 'chip') {
+        // the finesse's way the assist settled (and planned its line for) is the one the world strikes
+        out.shotStyle = a.style;
+        out.curl = a.curl ?? 0;
+      }
       const len = Math.min(1, Math.max(CONTROL.releaseStick, Math.hypot(out.x, out.y)));
       out.x = a.dx * len;
       out.y = a.dy * len;

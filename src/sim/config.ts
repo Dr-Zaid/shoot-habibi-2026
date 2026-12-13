@@ -239,6 +239,14 @@ export const SIM = {
     dip: { min: 21, max: 27, angle: (21 * Math.PI) / 180, top: 50 },
     /** The chip: the foot stabs under the ball. Speed by power, launch angle, backspin. Our choice (no measurement found). */
     chip: { min: 11, max: 18, angle: (48 * Math.PI) / 180, back: 45 },
+    /**
+     * The finesse shot (Round 7, section F): the side of the foot. `speed`: its speed is this share of the power shot's at the same charge
+     * (the plan asks 75 to 85 %; a side-foot strike is measurably slower than an instep drive). Lift a share of speed, lower than the
+     * power shot's 0.05 to 0.25. `back`: the share of the power shot's backspin it keeps (the foot wraps round the side of the ball, so most
+     * of the spin is sidespin). `side`: sidespin (rad/s), 0.8 of the measured curling kick's 64. `error`: the share of the power shot's aim
+     * spread it has (the error model, src/sim/ai/kickmath.ts): placed with the inside of the foot, it is the more accurate shot. Our choice.
+     */
+    finesse: { speed: 0.8, liftMin: 0.07, liftMax: 0.17, back: 0.4, side: 52, error: 0.65 },
   },
 
   feint: { distance: 1.0, steps: 9 },

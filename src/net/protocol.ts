@@ -16,10 +16,42 @@ export const BTN = {
   through: 1 << 2,
   long: 1 << 3,
   sprint: 1 << 4,
+  /** Round 7, section F: how the shot is struck (see `shotStyleOf`). Sent with Shoot held and on the packet that lets it go. */
   finesse: 1 << 5,
   chip: 1 << 6,
   curlLeft: 1 << 7,
 } as const;
+
+/**
+ * How a shot is struck, as the three shot bits say it. 'power' is the plain shot. A finesse curls one way: `curl` +1 bends it to the
+ * kicker's LEFT (as he looks along the ball's way, not the screen's left), -1 to his right, 0 the natural way (back in towards the far
+ * post: the simulation picks the side from where he shoots, for a keyboard or a controller that gives no side).
+ *
+ * The bits, with only three free: chip alone = chip; finesse alone = finesse, natural curl; finesse + curlLeft = curl left;
+ * finesse + chip = curl right (the phone's slide to the right; a controller holding both shot modifiers gets that too).
+ */
+export type ShotStyle = 'power' | 'finesse' | 'chip';
+export interface ShotBits {
+  style: ShotStyle;
+  curl: -1 | 0 | 1;
+}
+
+/** The shot bits of a buttons byte (the other bits untouched by the caller: OR the result in). */
+export function shotStyleBits(style: ShotStyle, curl: -1 | 0 | 1 = 0): number {
+  if (style === 'chip') return BTN.chip;
+  if (style === 'finesse') return BTN.finesse | (curl > 0 ? BTN.curlLeft : curl < 0 ? BTN.chip : 0);
+  return 0;
+}
+
+/** What the shot bits of a buttons byte say. */
+export function shotStyleOf(buttons: number): ShotBits {
+  const f = (buttons & BTN.finesse) !== 0;
+  const c = (buttons & BTN.chip) !== 0;
+  if (f && c) return { style: 'finesse', curl: -1 };
+  if (f) return { style: 'finesse', curl: (buttons & BTN.curlLeft) !== 0 ? 1 : 0 };
+  if (c) return { style: 'chip', curl: 0 };
+  return { style: 'power', curl: 0 };
+}
 
 export const PACKET_BYTES = 8;
 

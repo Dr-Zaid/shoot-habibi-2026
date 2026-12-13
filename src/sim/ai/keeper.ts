@@ -6,7 +6,9 @@
  *
  *  - Positioning: on the line from the middle of his goal to the ball, a little off his line, further out as the ball comes
  *    closer and more central (narrowing the angle).
- *  - Coming out: for a loose ball he can get to before any opponent, at a place inside his area, he goes and claims it.
+ *  - Coming out: for a loose ball he can get to before any opponent, at a place inside his area, he goes and claims it. In a one-on-one
+ *    (an opponent running at goal with the ball and nobody goal side of him) he comes off his line to narrow the angle (Round 7,
+ *    section F: so a chip over him has its purpose), then closes the runner down in his area.
  *  - Saving: a shot on target is seen once (cached), and after a reaction time from his rating he dives to where the ball will
  *    pass (or shuffles to it, if that is near enough or he has time to walk).
  *  - Holding: a caught ball is his; after a short wait he throws or kicks it through the ordinary kick path (ball.ts).
@@ -19,6 +21,7 @@ import { wrapPi, type SimInput } from '../world';
 import { carrierDecide, interceptPoint } from './ball';
 import { levelOf, type AiMatch, type PlayerBrain, type TeamBrain } from './team';
 import { AI } from './tuning';
+import { SHOT_STYLE } from './shotstyle';
 
 const K = AI.keeper;
 const L = SIM.pitch.length;
@@ -144,6 +147,17 @@ export function keeperDecide(t: TeamBrain, pb: PlayerBrain, index: number, m: Ai
       pb.state = 'chase';
       pb.tx = goalX + (dx / d) * out;
       pb.ty = (ball.y / d) * out;
+    } else if (o.team !== t.team && oneOnOne(m, t.team, k.side, ball.owner)) {
+      // a one-on-one (Round 7, section F): off his line along the line from the middle of his goal to the ball, narrowing the angle
+      const O = SHOT_STYLE.oneOnOne;
+      const goalX = k.side * (L / 2);
+      const dx = ball.x - goalX;
+      const d = Math.hypot(dx, ball.y);
+      const ahead = Math.max(0, -(Math.cos(o.heading) * dx + Math.sin(o.heading) * ball.y) / d) * o.speed * O.lead; // metres he closes in `lead` s
+      const out = O.minOut + (O.maxOut - O.minOut) * clamp((O.range - (d - ahead)) / (O.range - O.near), 0, 1);
+      pb.state = 'chase';
+      pb.tx = goalX + (dx / d) * out;
+      pb.ty = (ball.y / d) * out;
     }
     return;
   }
@@ -168,6 +182,36 @@ export function keeperDecide(t: TeamBrain, pb: PlayerBrain, index: number, m: Ai
     pb.tx = at.x;
     pb.ty = at.y;
   }
+}
+
+/**
+ * Is the carrier `owner` through on goal against the keeper of the goal on side `side` (team `team` defends it)? He is within
+ * `SHOT_STYLE.oneOnOne.range` of the goal's middle, inside the width of the area, running towards goal, and no outfield man of the keeper's
+ * team is goal side of him near his line to goal (or right on him).
+ */
+export function oneOnOne(m: AiMatch, team: number, side: number, owner: number): boolean {
+  const O = SHOT_STYLE.oneOnOne;
+  const w = m.world;
+  const c = w.players[owner]!;
+  const goalX = side * (L / 2);
+  const dx = goalX - c.x;
+  const dy = -c.y;
+  const d = Math.hypot(dx, dy);
+  if (d > O.range || d < 1 || Math.abs(c.y) > O.wide) return false;
+  const ux = dx / d;
+  const uy = dy / d;
+  if ((Math.cos(c.heading) * ux + Math.sin(c.heading) * uy) * c.speed < O.closing) return false;
+  const base = team * STARTERS;
+  for (let s = 1; s < STARTERS; s++) {
+    const p = w.players[base + s]!;
+    if (!p.active || p.knocked > 0 || p.slide.active) continue;
+    const rx = p.x - c.x;
+    const ry = p.y - c.y;
+    const along = rx * ux + ry * uy;
+    if (Math.hypot(rx, ry) <= O.cover) return false;
+    if (along > 0 && along < d && Math.abs(rx * uy - ry * ux) <= O.cover) return false;
+  }
+  return true;
 }
 
 /**

@@ -15,7 +15,7 @@
  * In a menu the same controller is arrows, OK (Cross / A) and Back (Circle / B), like a phone.
  */
 import { AIM } from '../sim/aim';
-import { BTN } from '../net/protocol';
+import { BTN, shotStyleBits } from '../net/protocol';
 import type { HostMessage, PadAim, PadMessage, PadState } from '../net/protocol';
 import type { CandidateType, ChannelKind, ControllerLink } from '../net/transport';
 
@@ -103,10 +103,8 @@ export function mapGamepad(pad: PadLike, menu: boolean): Mapped {
     // the shot's style is told only while Shoot is held: it is what is there when Shoot is let go that counts
     if (buttons & BTN.shoot) {
       if (down(pad, GP.lb)) buttons |= BTN.chip;
-      else if (down(pad, GP.rb)) {
-        buttons |= BTN.finesse;
-        if (right.x < -CURL_PUSH) buttons |= BTN.curlLeft;
-      }
+      // finesse: the right stick sideways picks the curl (the kicker's left or right), at rest the natural curl back to the far post
+      else if (down(pad, GP.rb)) buttons |= shotStyleBits('finesse', right.x < -CURL_PUSH ? 1 : right.x > CURL_PUSH ? -1 : 0);
     }
     const run = amount(pad, GP.rt);
     const close = amount(pad, GP.lt);

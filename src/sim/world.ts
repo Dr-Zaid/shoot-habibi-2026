@@ -8,7 +8,7 @@ import { pathOf, rollLaunchSpeed, setRolling, stepMotion } from './ballphysics';
 import { GaitClock } from '../motion/gait';
 import { Rng } from './rng';
 import { stickSpeed, stickValue } from './stick';
-import { strike, type KickStyle } from './strike';
+import { naturalCurl, strike, type KickStyle } from './strike';
 import { bounceOffBody, lyingBody, standingBody, sweepBody, type BodyHit, type BodyPart, type Capsule } from './contact';
 import { bodyOf as ratingsBody, halfTimeGain, tackleReachOf, tiredFactor } from './body';
 import type { Body } from './body';
@@ -46,6 +46,14 @@ export interface SimInput {
    * free kick is being aimed (`src/sim/aim.ts`) and for a human goalkeeper's dive at a penalty.
    */
   aim?: AimTilt;
+  /**
+   * How a shot is struck (Round 7, section F): the plain power shot (left out, or 'power'), the finesse or the chip, with a finesse's
+   * way in `curl` (+1: it bends to the kicker's left, -1: right, 0 or left out: the natural way, back in towards the far post). Read on
+   * the step Shoot is let go; when that step says nothing, what it said on the last step Shoot was held counts (a thumb, a key or a
+   * controller lets go of everything at once). A person's phone sends it as bits of the buttons byte (`shotStyleOf`); the computer sets it.
+   */
+  shotStyle?: 'power' | 'finesse' | 'chip';
+  curl?: number;
 }
 
 /** What the phone says about its tilt (see `SimInput.aim`). */
@@ -118,8 +126,10 @@ export interface PendingKick {
    */
   aimVz: number;
   curl: number;
-  /** How a shot is struck (src/sim/strike.ts): always 'plain' in a match. */
+  /** How a shot is struck (src/sim/strike.ts): 'plain', or the 'finesse' or 'chip' the input asked for (Round 7, section F). */
   style: KickStyle;
+  /** A finesse's way: +1 it bends to the kicker's left, -1 to his right. */
+  curlSign: number;
 }
 
 /** The moment the ball left a foot: the step, who kicked it, with which foot, and the spot it left from. */
@@ -362,6 +372,8 @@ export interface Player {
   prev: Record<KickKind, boolean>;
   /** A button that must be let go before it can kick again (set when a tackle used it up). */
   swallow: Record<KickKind, boolean>;
+  /** The shot style (and a finesse's way) his input asked for on the last step Shoot was held (`SimInput.shotStyle`). */
+  shotHeld: { style: 'power' | 'finesse' | 'chip'; curl: number };
   /** Seconds this player cannot take control of the ball. */
   lockout: number;
   /** Seconds this player cannot tackle (after losing the ball to a tackle). */
@@ -507,6 +519,7 @@ function newPlayer(team: number, x: number, y: number, heading: number): Player 
     power: 0,
     prev: { pass: false, shoot: false, through: false, long: false },
     swallow: { pass: false, shoot: false, through: false, long: false },
+    shotHeld: { style: 'power', curl: 0 },
     lockout: 0,
     tackleLock: 0,
     stillTime: 0,
@@ -537,6 +550,7 @@ function newPlayer(team: number, x: number, y: number, heading: number): Player 
       aimVz: Number.NaN,
       curl: 0,
       style: 'plain',
+      curlSign: 1,
     },
     slide: { active: false, dirX: 1, dirY: 0, speed: 0, step: 0, total: 0, resolved: false },
     stand: { active: false, step: 0, contact: 0, total: 0, foot: 'right', dirX: 1, dirY: 0, outcome: 'open' },
@@ -2061,6 +2075,10 @@ export class World {
         continue;
       }
       if (down && !blocked) {
+        if (kind === 'shoot') {
+          p.shotHeld.style = inp.shotStyle ?? 'power';
+          p.shotHeld.curl = inp.curl ?? 0;
+        }
         p.hold[kind] = Math.min(HOLD_MAX[kind], p.hold[kind] + dt);
         power = Math.max(power, p.hold[kind] / HOLD_MAX[kind]);
       } else if (!down && p.prev[kind]) {
@@ -2139,10 +2157,27 @@ export class World {
       pk.aimVz = Number.NaN;
       pk.curl = 0;
     }
-    pk.style = kind === 'shoot' ? (this.strikeStyle[index] ?? 'plain') : 'plain';
+    pk.style = 'plain';
+    pk.curlSign = 1;
+    if (kind === 'shoot' && this.aimPlayer !== index) {
+      const asked = this.shotAsked(p, inp);
+      if (asked.style === 'finesse' || asked.style === 'chip') {
+        pk.style = asked.style;
+        if (asked.style === 'finesse') pk.curlSign = asked.curl !== 0 ? Math.sign(asked.curl) : naturalCurl(p.x, p.y, dx, dy, p.strongFoot);
+      } else pk.style = this.strikeStyle[index] ?? 'plain';
+    }
     pk.fromX = b.x - p.x;
     pk.fromY = b.y - p.y;
     this.predictSpot(p);
+  }
+
+  /**
+   * The shot style a release with this input strikes (Round 7, section F): what the release step's input says, or, when it says nothing,
+   * what it said on the last step Shoot was held. A person's assist reads it too, before the step, to plan the same shot.
+   */
+  shotAsked(p: Player, inp: SimInput): { style: 'power' | 'finesse' | 'chip'; curl: number } {
+    if (inp.shotStyle === 'finesse' || inp.shotStyle === 'chip') return { style: inp.shotStyle, curl: inp.curl ?? 0 };
+    return p.shotHeld;
   }
 
   /** Offset of the kick spot from the kicker (into ox, oy of the scratch). */
@@ -2247,7 +2282,7 @@ export class World {
     const k = SIM.kick;
     const pk = p.kick;
     const pw = pk.power;
-    const hit = strike(pk.kind, pw, this.bodyOf(p).shotMax, pk.style);
+    const hit = strike(pk.kind, pw, this.bodyOf(p).shotMax, pk.style, pk.curlSign);
     let horizontal = hit.h;
     let vertical = hit.vz;
     let back = hit.back;

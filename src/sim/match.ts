@@ -1206,7 +1206,8 @@ export class Match {
     const sp = this.kickoffSp as SetPiece;
     for (let i = 0; i < inputs.length; i++) if (inputs[i] != null) return true;
     const b = this.world.ball;
-    if (b.owner >= 0) return b.owner !== sp.taker;
+    // the taker's ball is pinned to the spot until he plays it, so his ball anywhere else was put there by hand
+    if (b.owner >= 0) return b.owner !== sp.taker || Math.hypot(b.x - sp.x, b.y - sp.y) > 1.5;
     return Math.hypot(b.x - sp.x, b.y - sp.y) > 0.01 || b.inNet !== 0;
   }
 
