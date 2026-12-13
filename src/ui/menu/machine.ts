@@ -8,7 +8,7 @@
  */
 import type { PauseKey } from '../../host/pause';
 import { isRtl } from '../lang';
-import { CHOICES, choiceValue, isChoice, withChoice, type ChoiceId, type Options } from './options';
+import { CHOICES, choiceValue, isChoice, withChoice, withNextCamera, type ChoiceId, type Options } from './options';
 
 export type Screen =
   /** Nothing on screen: the game is being played. */
@@ -114,7 +114,9 @@ export type MenuEvent =
   /** The page opens a screen by itself (a pause, full time, the menus after a match). `trail: 'keep'` lets back return to the present one. */
   | { t: 'open'; screen: Screen; trail?: 'keep' }
   /** Something outside changed (a phone joined): the focus is checked again. */
-  | { t: 'facts' };
+  | { t: 'facts' }
+  /** The V key or a controller's View button: the match camera turns to its next angle, from any screen. */
+  | { t: 'camera' };
 
 export type Effect =
   | { e: 'kickOff' }
@@ -178,7 +180,7 @@ function settingsRows(tab: SettingsTab, f: Facts): Row[] {
     case 'controls':
       return [[c('hints')], [b('controls')], ...lesson(f)];
     case 'picture':
-      return [[{ id: 'graphics', kind: 'choice', values: GRAPHICS_CHOICES }], [{ id: 'players', kind: 'choice', values: PLAYER_CHOICES }], ...(f.canZoom ? [[c('zoom')]] : []), [c('showFps')], [b('bench')]];
+      return [[{ id: 'graphics', kind: 'choice', values: GRAPHICS_CHOICES }], [{ id: 'players', kind: 'choice', values: PLAYER_CHOICES }], ...(f.canZoom ? [[c('zoom')], [c('camera')]] : []), [c('showFps')], [b('bench')]];
     case 'sound':
       return f.sound.map((s) => [{ id: `sound:${s.id}`, kind: 'choice', values: s.kind === 'switch' ? ['off', 'on'] : LEVELS }]);
     case 'access':
@@ -223,7 +225,10 @@ export function rowsOf(s: MenuState, f: Facts): Row[] {
     case 'lessonDone':
       return [[b('quick'), b('practice'), b('main')]];
     case 'pause':
-      return f.playing === 'practice' ? each('resume', 'lesson', 'controls', 'settings', ...(f.fullscreen ? ['fullscreen'] : []), 'quit') : each('resume', ...(f.canSubstitute ? ['subs'] : []), 'settings', 'controls', ...(f.fullscreen ? ['fullscreen'] : []), 'restart', 'quit');
+      // (a match: the camera's angle can be changed here, without going into Settings)
+      return f.playing === 'practice'
+        ? each('resume', 'lesson', 'controls', 'settings', ...(f.fullscreen ? ['fullscreen'] : []), 'quit')
+        : [...each('resume', ...(f.canSubstitute ? ['subs'] : []), 'settings', 'controls'), ...(f.canZoom ? [[c('camera')]] : []), ...each(...(f.fullscreen ? ['fullscreen'] : []), 'restart', 'quit')];
     case 'halftime':
       return [[b('secondHalf'), ...(f.canSubstitute ? [b('subs')] : [])]];
     case 'result':
@@ -488,6 +493,12 @@ export function reduce(state: MenuState, ev: MenuEvent, f: Facts): Step {
       enter(ev.screen, ev.trail === 'keep' ? [...s.trail, { screen: s.screen, focus: s.focus }] : []);
       break;
     case 'facts':
+      break;
+    case 'camera':
+      if (f.canZoom) {
+        s = { ...s, options: withNextCamera(s.options) };
+        effects.push({ e: 'save' });
+      }
       break;
     case 'focus':
       if (s.focus !== ev.id && find(rowsOf(s, f), ev.id)) s = { ...s, focus: ev.id, armed: null };

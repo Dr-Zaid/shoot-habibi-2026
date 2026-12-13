@@ -197,6 +197,7 @@ const padFeed = new PadFeed(room);
 const gamepads = new GamepadHub({
   join: (link) => room.handleLink(link),
   pads: () => (typeof navigator.getGamepads === 'function' ? (navigator.getGamepads() as ArrayLike<PadLike | null>) : []),
+  view: () => switchCamera(),
   notify: (e: PadEvent) => {
     if (e.kind === 'full') return front.notice(lk.pad.full, 6000);
     if (e.kind === 'unsupported') return front.notice(lk.pad.unsupported, 8000);
@@ -334,6 +335,18 @@ function applyHolds(now = performance.now()): void {
 }
 
 /** The computer's keyboard or mouse, or the tab being hidden: a pause or a resume from the computer itself. */
+/**
+ * The V key and a controller's View button: the match camera's next angle, with a short caption of its name. Only in a match being played
+ * (or paused); never during a goal's close-ups and replay or the low camera of a penalty or free kick, which stay as they are.
+ */
+function switchCamera(): void {
+  if (mode !== 'match' || !stage || !match || match.finished) return;
+  if (!front.closed && front.state.screen !== 'pause') return;
+  if (goalShow?.active || stage.setPieceState().weight > 0) return;
+  const angle = front.cycleCamera();
+  if (angle) hud.say(t.hud.cameraNow(t.settings.cameras[angle]), 1600, performance.now(), { priority: 0 });
+}
+
 function computerPause(want?: boolean): void {
   holds.person('computer', want, performance.now());
   applyHolds();
@@ -701,6 +714,14 @@ function readHumanInputs(now: number): SimInput[] {
     else if (h === 0) state = keyboard.read(now);
     if (state && goalShow) state = { ...state, buttons: (state.buttons & ~KICKS) | goalShow.buttons(phone ? h : 2, state.buttons & KICKS, paused) };
     const input = state ? inputFromPad(state) : { ...NO_INPUT };
+    // the stick goes the way it points on the screen, whatever the camera's angle (not during a penalty or a free kick near goal: their
+    // low camera has its own aiming, which reads the stick as it always did)
+    if (stage && !lastSetPiece && (input.x !== 0 || input.y !== 0)) {
+      const a = stage.screenAxes();
+      const { x, y } = input;
+      input.x = x * a.rightX + y * a.upX;
+      input.y = x * a.rightY + y * a.upY;
+    }
     out.push(input);
     if (!started && state && (Math.abs(state.stickX) > 25 || Math.abs(state.stickY) > 25)) kickOff();
     const kicking = !!state && (state.buttons & KICKS) !== 0;
@@ -1061,6 +1082,12 @@ function boot(): void {
       e.preventDefault();
       return;
     }
+    // V: the match camera's next angle (a key the keyboard controller does not use)
+    if (e.code === 'KeyV' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      switchCamera();
+      e.preventDefault();
+      return;
+    }
     // Escape pauses the game and opens the pause screen
     if (e.code === 'Escape' && !e.repeat) {
       if (paused) computerPause(!holds.paused); // during the count-in Escape pauses again
@@ -1138,6 +1165,8 @@ function boot(): void {
     },
     /** Where the ball and each active player are on the screen, in pixels (null while the 3D scene is off). For the headless test. */
     screen: () => (stage ? stage.screenPositions(world) : null),
+    /** Which way up and right on the screen point on the pitch (the stick follows the camera's angle), for the headless camera check. */
+    screenAxes: () => (stage ? stage.screenAxes() : null),
     /** The pass-target marks as the stage drew them on the last frame (null while the 3D scene is off): what the page showed, for the headless test. */
     markers: () => (stage ? stage.markerState() : null),
 
@@ -1191,7 +1220,7 @@ function boot(): void {
      * Used with `manual = true` so a headless browser, slower than real time, plays a match step for step. `feed: false` skips the
      * movement solvers (to run far ahead quickly); `draw` draws that many frames afterwards (a big frame time, so the camera settles).
      */
-    advance: (n: number, opts: { feed?: boolean; draw?: number } = {}) => {
+    advance: (n: number, opts: { feed?: boolean; draw?: number; dt?: number } = {}) => {
       const now = performance.now();
       gamepads.poll(now);
       if (mode === 'match' && match) {
@@ -1207,7 +1236,7 @@ function boot(): void {
           if (opts.feed !== false) stage?.afterStep(world);
         }
       }
-      for (let i = 0; i < (opts.draw ?? 0); i++) drawFrame(0.25);
+      for (let i = 0; i < (opts.draw ?? 0); i++) drawFrame(opts.dt ?? 0.25);
       return matchSummary();
     },
   };

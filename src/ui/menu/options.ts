@@ -6,6 +6,7 @@
 import type { Difficulty } from '../../sim/ai';
 import { detectLang, type Lang } from '../lang';
 import type { HalfMinutes } from '../../sim/match';
+import { CAMERA_ANGLES, nextAngle, type CameraAngle } from '../../render/camera-angles';
 
 export type Zoom = 'near' | 'normal' | 'far';
 export type KitSide = 'home' | 'away';
@@ -20,6 +21,8 @@ export interface Options {
   home: string | null;
   away: string | null;
   zoom: Zoom;
+  /** The match camera's angle (src/render/camera-rig.ts): TV, TV Close, Wide, High, End to End. */
+  camera: CameraAngle;
   showFps: boolean;
   /** The small reminder of the buttons during a match. */
   hints: boolean;
@@ -44,6 +47,7 @@ export const DEFAULTS: Readonly<Options> = {
   home: null,
   away: null,
   zoom: 'normal',
+  camera: 'tv',
   showFps: false,
   hints: true,
   reducedMotion: false,
@@ -60,6 +64,7 @@ export const CHOICES = {
   difficulty: ['easy', 'normal', 'hard', 'legend'],
   kit: ['home', 'away'],
   zoom: ['near', 'normal', 'far'],
+  camera: CAMERA_ANGLES,
   showFps: ['off', 'on'],
   hints: ['off', 'on'],
   reducedMotion: ['off', 'on'],
@@ -134,4 +139,9 @@ export class OptionsStore {
       // private browsing: the choices last for this visit
     }
   }
+}
+
+/** The options with the camera turned to its next angle (the V key, a controller's View button). */
+export function withNextCamera(o: Options): Options {
+  return { ...o, camera: nextAngle(o.camera) };
 }

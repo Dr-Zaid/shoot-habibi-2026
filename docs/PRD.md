@@ -265,6 +265,8 @@ The ball always has a clear shadow on the grass. From the wide view, the shadow 
 
 In a two-player match both players share this one camera.
 
+The main camera above is the default angle, **TV**. Zaid asked for more angles (2026-12-13); four more of our own design can be chosen in Settings and on the pause screen, or cycled with V on the keyboard or a controller's View / Share button (a short caption names the angle): **TV Close** (nearer and lower, fewer players), **Wide** (higher and further back, the shape of both teams), **High** (steep from above, the whole width) and **End to End** (behind play, looking down the length towards the goal the home team attacks; the stick turns with the picture). Every angle keeps the ball and the controlled players on screen and works with Near, Normal and Far. A change of angle is one smooth half-second move, never during a replay or the low set-piece camera.
+
 ## 8. Screens and flow
 
 1. **Start screen.** The title, music starts, **Play**.
@@ -286,7 +288,7 @@ Zaid wants players to have plenty of choice. In version 1:
 | --- | --- |
 | Match | Half length (3, 5, 8 minutes), difficulty (Easy, Normal, Hard, Legend), kit |
 | Controller | Tilt sensitivity (low, normal, high), each tilt gesture on or as a button, reset neutral, click sound |
-| Picture | Graphics (Low, Medium, High, Auto), camera zoom (near, normal, far) |
+| Picture | Graphics (Low, Medium, High, Auto), camera zoom (near, normal, far), camera angle (TV, TV Close, Wide, High, End to End) |
 | Sound | Music, crowd and match sound volumes |
 
 That is five screens before kick-off. All screens are designed for this project. The match display (score, clock, player name, small radar) is our own design, and it stays small and in the corners.
