@@ -156,6 +156,8 @@ export class Stage {
   private readonly panV = new THREE.Vector2();
   private zoomMax = 3;
   private readonly tmp = new THREE.Vector3();
+  private readonly framePoints: THREE.Vector3[] = [];
+  private readonly framePool: THREE.Vector3[] = [];
   /** Penalties and free kicks near goal: see `setPiece` at the end of this class. */
   private readonly lowCamera = new SetPieceCamera(window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   private readonly aimMark = new AimMark();
@@ -389,19 +391,24 @@ export class Stage {
 
   /** The smallest zoom (1 = the normal view) at which every point is inside the frame, or `limit` when nothing fits. */
   private zoomToFit(points: readonly THREE.Vector3[], margin: number, tx: number, tz: number, limit: number, low = 1): number {
+    // The orientation stays fixed during pull-back. In camera space each
+    // screen edge is a plane, so one pass gives the required distance.
     this.pose(tx, tz, low);
-    if (this.allInside(points, margin)) return low;
-    this.pose(tx, tz, limit);
-    if (!this.allInside(points, margin)) return limit;
-    let lo = low;
-    let hi = limit;
-    for (let i = 0; i < 14; i++) {
-      const mid = (lo + hi) / 2;
-      this.pose(tx, tz, mid);
-      if (this.allInside(points, margin)) hi = mid;
-      else lo = mid;
+    const m = this.camera.matrixWorldInverse.elements;
+    const lens = this.camera.projectionMatrix.elements;
+    const h = (1 - 2 * margin) / lens[5];
+    const w = (1 - 2 * margin) / lens[0];
+    const depthGain = m[6] * CAM_H + m[10] * CAM_D;
+    const upGain = -m[5] * CAM_H - m[9] * CAM_D;
+    let extra = 0;
+    for (const p of points) {
+      const v = this.tmp.copy(p).applyMatrix4(this.camera.matrixWorldInverse);
+      extra = Math.max(extra,
+        (Math.abs(v.x) + w * v.z) / (w * depthGain),
+        (v.y + h * v.z) / (h * depthGain - upGain),
+        (-v.y + h * v.z) / (h * depthGain + upGain));
     }
-    return hi;
+    return Math.min(limit, low + extra * 1.000001);
   }
 
   /** The widest the camera goes: the whole pitch inside the safe frame. */
@@ -723,7 +730,8 @@ export class Stage {
   draw(world: World, dt: number, view?: StageView): void {
     if (this.close) this.leaveClose();
     // Manually stepped screenshot frames use a synthetic 0.25 s delta.
-    if (dt <= 0.1) this.graphics.sample(Number(document.timeline.currentTime));
+    const live = dt <= 0.1 && document.timeline.currentTime != null && !document.hidden;
+    if (live) this.graphics.sample(Number(document.timeline.currentTime));
     this.updateResolution();
     this.matchView = view !== undefined;
     // who each figure (ring set, arrow, edge marker) belongs to: practice, the controller's player; a match, the human's controlled one
@@ -852,7 +860,7 @@ export class Stage {
     this.crowd.show(this.crowd.mood.home, this.crowd.mood.away, world.time, this.graphics.level);
     this.boards(world.time);
     this.film.draw(this.scene, this.camera, this.graphics.level);
-    this.graphics.drawn();
+    if (live) this.graphics.drawn();
   }
 
   // ------------------------------------------------------------------ penalties and free kicks near goal, and the ball in a keeper's hands
@@ -886,14 +894,21 @@ export class Stage {
     // Follow the formation as a whole. Bias the spare space towards the
     // attack, then hold the goal line steady through switches in the box.
     let left = b.x, right = b.x, top = b.y, bottom = b.y;
-    const must = [new THREE.Vector3(b.x, b.z, -b.y)];
+    const must = this.framePoints;
+    must.length = 0;
+    const include = (x: number, y: number, z: number) => {
+      const point = this.framePool[must.length] ??= new THREE.Vector3();
+      must.push(point.set(x, z, -y));
+    };
+    include(b.x, b.y, b.z);
     for (const p of world.players) {
       if (!p.active) continue;
       left = Math.min(left, p.x);
       right = Math.max(right, p.x);
       top = Math.max(top, p.y);
       bottom = Math.min(bottom, p.y);
-      must.push(new THREE.Vector3(p.x, 0, -p.y), new THREE.Vector3(p.x, p.height + .18, -p.y));
+      include(p.x, p.y, 0);
+      include(p.x, p.y, p.height + .18);
     }
     const box = THREE.MathUtils.smoothstep(Math.abs(b.x), lim - 10, lim + 3);
     const centre = (left + right) / 2;

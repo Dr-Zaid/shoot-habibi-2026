@@ -40,3 +40,9 @@ Reviewed headless captures in `making-of/stages/07-codex/shots/06-after/`. Frame
 Live play fits all active players, with a slower pan and goal-line framing. Dedicated set pieces and replay cuts retain their subject views. Wrapped scorer turns and eased the push-in and goalmouth tracking. Both goal directions reviewed. `07c-after` has the same source at three aspect ratios, 2,970 player and 135 ball samples with zero misses.
 
 Reviewed headless captures in `making-of/stages/07-codex/shots/07d-after/`. Frame ms on M1 Max at 1440×810, DPR 1, uncapped, Minimum through Ultra in order — 4.18 / 3.52 / 3.93 / 4.35 / 4.50. Fast verification including timing, production build and chunk budgets passed.
+
+## 8. Fit the camera in one pass and measure graphics scaling · 2026-12-13
+
+Reused framing vectors, solved screen bounds directly and paired timing samples with live draws. Reviewed all levels and settled resize captures, with no misses in 2,970 player and 135 ball projections. At 1080p DPR 2, Auto dropped to 50% under work 360 and recovered to 100%. Work 1800 stalled at 4 fps with no reduction, reported to Claude in SYNC. These synthetic tests do not establish performance on a weak laptop. Build 6.9 MiB.
+
+Reviewed headless captures in `making-of/stages/07-codex/shots/08-after/`. Frame ms on M1 Max at 1440×810, DPR 1, uncapped, Minimum through Ultra in order — 4.02 / 3.59 / 3.92 / 4.37 / 4.35. Fast verification including timing, production build and chunk budgets passed.
