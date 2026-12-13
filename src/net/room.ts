@@ -3,7 +3,7 @@
  * no PeerJS, no browser APIs, so it is tested with fake links in Node.
  */
 import { DelayEstimator, MAX_CONTROLLERS, RateCounter, SeqTracker } from './protocol';
-import type { PadAim, PadMessage, PadState, Possession } from './protocol';
+import type { HudMessage, PadAim, PadMessage, PadState, Possession } from './protocol';
 import type { CandidateType, ChannelKind, ControllerLink } from './transport';
 
 export const PING_INTERVAL_MS = 1000;
@@ -69,8 +69,6 @@ export class Room {
   private nextPingAt = 0;
   private lastNow = 0;
   private lastUpdateAt = -1;
-  /** The menus are open on the big screen: told to every phone, and to one that joins. */
-  private menu = false;
 
   constructor(
     private readonly events: RoomEvents,
@@ -193,7 +191,6 @@ export class Room {
       slot.lastAimAt = this.now();
     };
     link.sendControl({ t: 'welcome', player: idx, reconnect });
-    if (this.menu) link.sendControl({ t: 'menu', on: true });
     this.events.onJoin(idx, reconnect);
   }
 
@@ -289,11 +286,9 @@ export class Room {
     slot.link.sendControl({ t: 'possession', v });
   }
 
-  /** Tell the phones whether their stick and buttons drive the menus. Sent only on change. */
-  setMenu(on: boolean): void {
-    if (this.menu === on) return;
-    this.menu = on;
-    for (const s of this.slots) s.link?.sendControl({ t: 'menu', on });
+  /** Tell a phone something about its player (the caller sends only what changed). */
+  sendHud(player: number, m: HudMessage): void {
+    this.slots[player]?.link?.sendControl(m);
   }
 
   broadcastPause(paused: boolean): void {

@@ -118,7 +118,8 @@ try {
     await waitScreen(menu, 'main');
     const modes = await m(() => ['quick', 'exhibition', 'cup', 'practice'].map((id) => document.querySelector(`#menu button[data-f="${id}"]`)?.querySelector('b')?.textContent));
     check('the main menu offers Quick match, Exhibition, Cup and Practice', modes.join() === 'Quick match,Exhibition,Cup,Practice', modes.join());
-    check('and the focus is on Quick match', await m(() => document.querySelector('#menu button.f')?.dataset.f === 'quick'));
+    const focused = await m(() => [document.querySelector('#menu button.f')?.dataset.f ?? 'none', window.__game.front.state.focus].join(' / '));
+    check('and the focus is on Quick match', focused.startsWith('quick'), focused);
     await clickItem(menu, 'practice');
     await waitScreen(menu, 'none');
     check('Practice switches to the practice game (the empty pitch, two bodies)', (await m(() => window.__game.mode === 'practice' && window.__game.match === null && window.__game.world.players.length)) === 2);

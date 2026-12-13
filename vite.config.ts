@@ -60,6 +60,8 @@ export default defineConfig({
     },
   },
   test: {
+    // A guard against a test that hangs, not a speed check (the timing tests measure on their own): 5 s was often too short while other work loads the machine.
+    testTimeout: 30_000,
     include: ['tests/**/*.test.ts'],
     environment: 'node',
   },

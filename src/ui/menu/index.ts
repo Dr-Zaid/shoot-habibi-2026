@@ -144,7 +144,13 @@ export class Front {
     this.state = initialState(this.store.load(), first);
     this.root.innerHTML = '<div class="wallpic" aria-hidden="true"></div><div class="screen"></div><div class="awning" aria-hidden="true"></div>';
     this.body = this.root.querySelector('.screen')!;
-    this.root.addEventListener('pointerover', (e) => this.mouse(e, 'focus'));
+    // the focus follows a mouse that moves, not a screen that appears under a resting pointer (the phone's and the keyboard's focus stays put)
+    this.root.addEventListener('pointermove', (e) => {
+      if (e.pointerType === 'mouse' && (Math.abs(e.movementX) + Math.abs(e.movementY) > 0 || e.clientX !== this.pointerAt.x || e.clientY !== this.pointerAt.y)) {
+        this.pointerAt = { x: e.clientX, y: e.clientY };
+        this.mouse(e, 'focus');
+      }
+    });
     this.root.addEventListener('click', (e) => this.mouse(e, 'press'));
     window.addEventListener('resize', () => this.placeTv());
   }
@@ -335,6 +341,9 @@ export class Front {
     if (this.port.subs.isOpen) this.port.subs.key(k);
     else this.send({ t: 'key', key: k, by });
   }
+
+  /** Where the mouse was last seen moving over the menus. */
+  private pointerAt = { x: -1, y: -1 };
 
   private mouse(e: Event, what: 'focus' | 'press'): void {
     if (!(e.target instanceof Element)) return;

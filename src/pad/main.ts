@@ -1,13 +1,26 @@
 /**
- * The phone page: connect, calibrate, stick, buttons, tilt, sounds, settings.
+ * The phone page: join, calibrate, stick, buttons, tilt, sounds, settings, and a menu state.
+ *
+ * The rule of this file: a touch changes numbers and sends them, at once, and nothing else. What the player sees is drawn afterwards,
+ * once per picture, in `draw`. The thinking is in src/input/ (stick, buttons, labels, charge, tilt, steady) and has no page in it.
  */
-import { isValidRoomCode, normaliseRoomCode } from '../net/protocol';
-import type { HostMessage, PadAim, PadState, Possession } from '../net/protocol';
+import { BTN, isValidRoomCode, normaliseRoomCode } from '../net/protocol';
+import type { HostMessage, HudMessage, Moment, PadAim, PadState, Possession } from '../net/protocol';
 import { PeerPadTransport } from '../net/transport';
-import type { PadLink } from '../net/transport';
+import { Thumbs, WireBits } from '../input/buttons';
+import { SLIDE_MS, SWEET, fillTime, zoneOf } from '../input/charge';
+import { BUTTON_NAMES, ButtonLabels } from '../input/labels';
+import type { ButtonName } from '../input/labels';
+import { SteadyHold } from '../input/steady';
+import { ThumbStick, arrowOf } from '../input/stick';
 import { TiltProcessor, landscapeSideFromAngle } from '../input/tilt';
 import type { Sensitivity } from '../input/tilt';
-import { ButtonLabels } from '../input/labels';
+import { ICONS } from './icons';
+import { Joiner } from './joiner';
+import type { JoinState, Trouble } from './joiner';
+import { PadAudio } from './sound';
+import type { PadSound } from './sound';
+import { isZoomed, setupZoomGuard } from './zoom';
 
 type MotionState = 'pending' | 'granted' | 'denied' | 'unsupported';
 
@@ -18,13 +31,19 @@ interface Settings {
   twistFlipped: boolean;
   /** "Lift the phone towards you" slows the player into close control. Off by default: the stick does that now. */
   liftClose: boolean;
+  /** Which thumb has the stick. */
+  stickSide: 'left' | 'right';
+  buttonSize: 'normal' | 'large';
 }
 
-const STICK_RADIUS = 60;
-/** Where the stick sits at rest, as a share of the screen. */
-const STICK_HOME = { x: 0.3, y: 0.62 };
-const DOUBLE_TAP_MS = 350;
-const SEND_INTERVAL_MS = 1000 / 60;
+/** Where the stick sits at rest: this share of its own side of the screen, from the outer edge, and this share of the height. */
+const STICK_HOME = { across: 0.6, down: 0.62 };
+const BEAT_MS = 1000 / 60;
+/** The steady beat skips a packet when one went out this recently. */
+const BEAT_SKIP_MS = 12;
+/** A moving stick sends at once, but not more often than this: some phones report a thumb 240 times a second. */
+const STICK_GAP_MS = 7;
+const TILT_PICTURE_MS = 3000;
 
 const $ = <T extends HTMLElement>(id: string): T => {
   const el = document.getElementById(id);
@@ -36,7 +55,7 @@ const $ = <T extends HTMLElement>(id: string): T => {
 
 const SETTINGS_KEY = 'shoothabibi-pad-settings';
 function loadSettings(): Settings {
-  const d: Settings = { sensitivity: 'normal', tiltOn: true, sound: true, twistFlipped: false, liftClose: false };
+  const d: Settings = { sensitivity: 'normal', tiltOn: true, sound: true, twistFlipped: false, liftClose: false, stickSide: 'left', buttonSize: 'normal' };
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (raw) return { ...d, ...(JSON.parse(raw) as Partial<Settings>) };
@@ -68,81 +87,418 @@ function tabToken(): string {
     return Math.random().toString(36).slice(2);
   }
 }
-const token = tabToken();
 
-// ------------------------------------------------------------------ app state
+// ------------------------------------------------------------------ state
 
 const tilt = new TiltProcessor();
-let link: PadLink | null = null;
+const steady = new SteadyHold();
+const audio = new PadAudio();
+const stick = new ThumbStick();
+const thumbs = new Thumbs();
+const wire = new WireBits();
+const labels = new ButtonLabels();
+const joiner = new Joiner(new PeerPadTransport(), { t: 'hello', token: tabToken() }, () => performance.now());
+
 let room = normaliseRoomCode(new URLSearchParams(location.search).get('room') ?? '');
 let player = 0;
 let motion: MotionState = 'pending';
 let motionListening = false;
 let calibrated = false;
 let inPlay = false;
-let reconnecting = false;
+let menu = false;
 let seq = 0;
 let aimSeq = 0;
 let possession: Possession = 'attack';
-const labels = new ButtonLabels();
-/** The big screen shows a menu: the stick moves the focus, Pass is OK and Shoot is Back. */
-let menuOn = false;
 let tiltValue = 0;
 let rawTilt = 0;
+/** A neutral angle has been taken. Until then the tilt says nothing (the first reading may come after the player has already tapped Ready). */
+let neutralSet = false;
 let lastTiltOut = { value: 0, rawTilt: 0, lateral: 0, pitch: 0, twist: 0 };
-const stick = { x: 0, y: 0 };
-let buttons = 0;
-let audioCtx: AudioContext | null = null;
-let wakeLock: { release: () => Promise<void> } | null = null;
-let sendTimer: number | undefined;
+let steadyShare = 0;
+let lastSent = -Infinity;
+/** When each held button went down, and with which meaning; absent while it is up. */
+const pressed = new Map<ButtonName, { at: number; mode: Possession }>();
 
 // ------------------------------------------------------------------ screens
 
-const screens = ['connect', 'calibrate', 'full', 'play'] as const;
-function show(name: (typeof screens)[number]): void {
+type Screen = 'connect' | 'calibrate' | 'full' | 'play';
+const screens: readonly Screen[] = ['connect', 'calibrate', 'full', 'play'];
+function show(name: Screen): void {
   for (const s of screens) $(s).classList.toggle('on', s === name);
+  document.body.dataset.screen = name;
   inPlay = name === 'play';
+  if (name !== 'play') letGo();
+  if (name === 'calibrate') startSteady();
+  if (name === 'play') layout();
 }
 
-function setPlayerBadges(): void {
-  for (const id of ['calBadge', 'playerTag']) {
-    const el = $(id);
-    el.textContent = `Player ${player + 1}`;
-    el.classList.toggle('p2', player === 1);
-  }
-}
-
+/** "Paused", and nothing else, sits over the pad. */
 function overlay(text: string | null): void {
   const el = $('overlayMsg');
   el.textContent = text ?? '';
   el.classList.toggle('on', text !== null);
-  el.classList.toggle('paused', text === 'Paused');
 }
 
-// ------------------------------------------------------------------ sound
+/** Black or milk letters on a team colour. */
+function inkOn(hex: string): string {
+  const n = parseInt(hex.slice(1), 16);
+  return 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) > 150 ? '#2A0B1C' : '#FFF6E4';
+}
 
-function ensureAudio(): void {
-  if (!audioCtx) {
-    const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (Ctor) audioCtx = new Ctor();
+function setTeamColour(hex: string): void {
+  const s = document.documentElement.style;
+  s.setProperty('--team', hex);
+  s.setProperty('--team-ink', inkOn(hex));
+}
+
+function welcomePlayer(n: number): void {
+  player = n;
+  // until the computer says more: the colours of the two test teams, and "Player 1"
+  setTeamColour(n === 0 ? '#3b82f6' : '#ef4444');
+  $('shirt').textContent = String(n + 1);
+  $('who').textContent = `Player ${n + 1}`;
+  $('calNumber').textContent = String(n + 1);
+}
+
+/** What the computer says about this phone's player. Only what changed is in it. */
+function onHud(m: HudMessage): void {
+  if (m.colour) setTeamColour(m.colour);
+  if (m.number !== undefined) $('shirt').textContent = String(m.number);
+  if (m.name !== undefined) $('who').textContent = m.name || `Player ${player + 1}`;
+  if (m.stamina !== undefined) {
+    const s = Math.min(100, Math.max(0, m.stamina));
+    $('staminaFill').style.transform = `scaleX(${s / 100})`;
+    $('stamina').classList.toggle('low', s <= 25);
+    $('stamina').classList.add('on');
   }
-  if (audioCtx && audioCtx.state !== 'running') void audioCtx.resume();
+  if (m.link !== undefined) $('link').dataset.bars = String(m.link);
+  if (m.menu !== undefined && m.menu !== menu) setMenu(m.menu);
+  if (m.moment) showMoment(m.moment, m.line);
 }
 
-/** A 15 ms click. iPhone cannot vibrate, so every press gets a sound and a flash. */
-function click(): void {
-  if (!settings.sound || !audioCtx || audioCtx.state !== 'running') return;
-  const t = audioCtx.currentTime;
-  const osc = audioCtx.createOscillator();
-  const gain = audioCtx.createGain();
-  osc.type = 'square';
-  osc.frequency.value = 1400;
-  gain.gain.setValueAtTime(0.0001, t);
-  gain.gain.exponentialRampToValueAtTime(0.25, t + 0.002);
-  gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.015);
-  osc.connect(gain).connect(audioCtx.destination);
-  osc.start(t);
-  osc.stop(t + 0.02);
+const MOMENT_WORDS: Record<Moment, string> = { goal: 'Goal!', yellow: 'Yellow card', red: 'Red card', half: 'Half time', full: 'Full time' };
+let momentTimer: number | undefined;
+function showMoment(kind: Moment, line = ''): void {
+  const el = $('moment');
+  $('momentWord').textContent = MOMENT_WORDS[kind];
+  $('momentLine').textContent = line;
+  el.className = '';
+  void el.offsetWidth; // start the animation again
+  el.className = `on ${kind}`;
+  audio.play(kind === 'goal' ? 'goal' : kind === 'yellow' || kind === 'red' ? 'card' : 'whistle');
+  clearTimeout(momentTimer);
+  momentTimer = window.setTimeout(() => (el.className = ''), kind === 'goal' ? 3200 : 2400);
+}
+
+/** The menu state: arrows on the stick's side, OK and Back on the other. The same stick and the same two bits go out. */
+function setMenu(on: boolean): void {
+  menu = on;
+  document.body.classList.toggle('menu', on);
+  letGo();
+  layout();
+}
+
+// ------------------------------------------------------------------ the touch path: numbers in, a packet out
+
+let stickId = -1;
+/** Touch pointers only (a mouse has no touches to check against): where each was last, to find the ones Safari forgot to end. */
+const touches = new Map<number, { x: number; y: number }>();
+let seam = 0;
+let cross = { x: 0, y: 0 };
+
+const onStickSide = (x: number): boolean => (settings.stickSide === 'left' ? x < seam : x >= seam);
+const linked = (): boolean => !!joiner.link?.open;
+
+function sendNow(now: number): void {
+  const link = joiner.link;
+  if (!link?.open) return;
+  link.sendState(currentState(now));
+  lastSent = now;
+}
+
+function currentState(now: number): PadState {
+  const useTilt = settings.tiltOn && motion === 'granted' && neutralSet;
+  tiltValue = useTilt && !menu ? lastTiltOut.value : 0;
+  // With "lift for close control" off, the phone sends sprint only; close control comes from how far the stick is pushed.
+  if (!settings.liftClose && tiltValue < 0) tiltValue = 0;
+  rawTilt = useTilt ? lastTiltOut.rawTilt : 0;
+  return {
+    seq: seq++ & 0xff,
+    stickX: Math.round(stick.x * 127),
+    stickY: Math.round(stick.y * 127),
+    buttons: wire.bits,
+    tilt: tiltValue,
+    rawTilt,
+    clock: Math.round(now) & 0xffff,
+  };
+}
+
+/**
+ * The aiming packet (Milestone 4, step 3): the tilt from the neutral set at pairing, for aiming a penalty or a free kick and for a
+ * goalkeeper's dive. Sent beside the state while the motion is on; a phone without motion sends none (the stick aims then).
+ */
+function sendAim(now: number): void {
+  if (!settings.tiltOn || motion !== 'granted' || !calibrated) return;
+  const a: PadAim = { seq: aimSeq++ & 0xff, lateral: lastTiltOut.lateral, pitch: lastTiltOut.pitch, twist: lastTiltOut.twist, clock: Math.round(now) & 0xffff };
+  joiner.link?.sendAim?.(a);
+}
+
+/** The buttons under the thumbs changed: the packet first, then the words, the sound and the light. */
+function buttonsChanged(now: number): void {
+  if (wire.update(thumbs.bits, now)) {
+    sendAim(now); // the computer strikes a free kick with the aim it has when Shoot is let go: make it the newest
+    sendNow(now);
+  }
+  for (const n of BUTTON_NAMES) {
+    const down = (thumbs.bits & BTN[n]) !== 0;
+    const was = pressed.get(n);
+    if (down && !was) {
+      const mode = labels.modeOf(n);
+      pressed.set(n, { at: now, mode });
+      pressSound(n, mode);
+    } else if (!down && was) {
+      pressed.delete(n);
+      releaseSound(n, was.mode, now - was.at);
+    }
+  }
+  refreshLabels(now);
+  redraw();
+}
+
+function pressSound(n: ButtonName, mode: Possession): void {
+  if (menu) return audio.play(n === 'pass' ? 'ok' : 'back');
+  if (mode === 'defence') return audio.play(({ pass: 'press', shoot: 'tick', through: 'switch', long: 'help' } satisfies Record<ButtonName, PadSound>)[n]);
+  audio.play('tick');
+  if (n === 'shoot') audio.charge(fillTime('shoot', 'attack'));
+}
+
+function releaseSound(n: ButtonName, mode: Possession, heldMs: number): void {
+  if (n === 'shoot') audio.stopCharge();
+  if (menu) return;
+  if (mode === 'defence') {
+    if (n === 'shoot' && heldMs < SLIDE_MS) audio.play('tackle');
+    return;
+  }
+  audio.play(n === 'shoot' ? 'shot' : n, Math.min(1, heldMs / fillTime(n, mode)));
+}
+
+function refreshLabels(now: number): void {
+  const before = labels.changes;
+  const slidBefore = labels.text('shoot') === 'Slide';
+  labels.refresh(thumbs.bits, now);
+  if (labels.changes === before) return;
+  if (!slidBefore && labels.text('shoot') === 'Slide') audio.play('slide');
+  redraw();
+}
+
+function stickTo(x: number, y: number, now: number): void {
+  if (menu) {
+    const was = stick.x * 2 + stick.y;
+    const a = arrowOf(x - cross.x, y - cross.y);
+    stick.x = a.x;
+    stick.y = a.y;
+    if (a.x * 2 + a.y === was) return;
+    if (a.x || a.y) audio.play('tick');
+    sendNow(now);
+  } else if (!stick.move(x, y)) {
+    if (stick.held) redraw();
+    return;
+  } else if (now - lastSent >= STICK_GAP_MS) sendNow(now);
+  redraw();
+}
+
+function onDown(e: PointerEvent): void {
+  if (!inPlay || isZoomed() || (e.target as Element).closest?.('.ui')) return;
+  const now = performance.now();
+  const { pointerId: id, clientX: x, clientY: y } = e;
+  if (e.pointerType === 'touch') touches.set(id, { x, y });
+  if (onStickSide(x)) {
+    if (stickId !== -1) return;
+    stickId = id;
+    if (menu) stickTo(x, y, now);
+    else stick.down(x, y);
+    redraw();
+  } else {
+    thumbs.down(id, x, y);
+    buttonsChanged(now);
+  }
+  hideTiltPicture();
+}
+
+function onMove(e: PointerEvent): void {
+  const { pointerId: id, clientX: x, clientY: y } = e;
+  const t = touches.get(id);
+  if (t) {
+    t.x = x;
+    t.y = y;
+  }
+  if (id === stickId) stickTo(x, y, performance.now());
+  else if (thumbs.has(id) && thumbs.move(id, x, y)) buttonsChanged(performance.now());
+}
+
+function lift(id: number): void {
+  touches.delete(id);
+  const now = performance.now();
+  if (id === stickId) {
+    stickId = -1;
+    stick.up();
+    sendNow(now);
+    redraw();
+  } else if (thumbs.up(id)) buttonsChanged(now);
+}
+
+/**
+ * Safari sometimes takes a finger away without saying so (a notification pulled down, a system gesture). Every touch event carries
+ * the list of the fingers that are really there, so any finger of ours that is not in it is let go.
+ */
+function reconcile(e: TouchEvent): void {
+  if (touches.size <= e.touches.length) return;
+  const left = new Set(touches.keys());
+  for (const t of e.touches) {
+    let best = -1;
+    let bestD = Infinity;
+    for (const id of left) {
+      const p = touches.get(id)!;
+      const d = Math.hypot(p.x - t.clientX, p.y - t.clientY);
+      if (d < bestD) {
+        bestD = d;
+        best = id;
+      }
+    }
+    left.delete(best);
+  }
+  for (const id of left) lift(id);
+}
+
+/** Everything up, now: the phone was put away, a call came in, the screen changed. */
+function letGo(): void {
+  const busy = stickId !== -1 || thumbs.bits !== 0 || wire.bits !== 0;
+  touches.clear();
+  thumbs.clear();
+  wire.clear();
+  pressed.clear();
+  stickId = -1;
+  stick.up();
+  audio.stopCharge();
+  const now = performance.now();
+  labels.refresh(0, now);
+  if (busy) sendNow(now);
+  redraw();
+}
+
+/** Sixty times a second, whatever the thumbs do. */
+function beat(): void {
+  const now = performance.now();
+  const edge = wire.update(thumbs.bits, now);
+  if (edge || now - lastSent >= BEAT_SKIP_MS) {
+    sendNow(now);
+    if (linked()) sendAim(now);
+  }
+  refreshLabels(now);
+  if (tiltValue !== drawn.tilt) redraw();
+}
+
+// ------------------------------------------------------------------ layout: measured when it changes, never in the touch path
+
+const buttonEls: Record<ButtonName, HTMLElement> = { pass: $('bPass'), shoot: $('bShoot'), through: $('bThrough'), long: $('bLong') };
+const sprintEl = $('sprintBtn');
+let home = { x: 0, y: 0 };
+
+function layout(): void {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  const left = settings.stickSide === 'left';
+  document.body.classList.toggle('stick-right', !left);
+  document.body.classList.toggle('big-buttons', settings.buttonSize === 'large');
+  const stickW = $('stickZone').getBoundingClientRect().width || w / 2;
+  seam = left ? stickW : w - stickW;
+  home = { x: left ? stickW * STICK_HOME.across : w - stickW * STICK_HOME.across, y: h * STICK_HOME.down };
+  stick.setScreen(w, h);
+  const els = menu ? (['pass', 'shoot'] as const) : BUTTON_NAMES;
+  const targets = els.map((n) => box(buttonEls[n], BTN[n]));
+  if (!menu && sprintEl.classList.contains('show')) targets.push(box(sprintEl, BTN.sprint));
+  thumbs.setTargets(targets);
+  const c = $('arrows').getBoundingClientRect();
+  cross = { x: c.left + c.width / 2, y: c.top + c.height / 2 };
+  redraw();
+}
+
+function box(el: HTMLElement, bit: number) {
+  const r = el.getBoundingClientRect();
+  return { bit, left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+}
+
+// ------------------------------------------------------------------ drawing: once per picture, only what changed
+
+const baseEl = $('stickBase');
+const knobEl = $('stickKnob');
+const tiltFill = $('tiltFill');
+const parts = Object.fromEntries(
+  BUTTON_NAMES.map((n) => {
+    const el = buttonEls[n];
+    return [n, { el, icon: el.querySelector<HTMLElement>('.icon')!, word: el.querySelector<HTMLElement>('.word')!, fill: el.querySelector<SVGElement>('.fill')! }];
+  }),
+) as Record<ButtonName, { el: HTMLElement; icon: HTMLElement; word: HTMLElement; fill: SVGElement }>;
+const drawn = { tilt: NaN, words: {} as Partial<Record<ButtonName, string>>, zone: 'fill' as string, dir: '' };
+let drawing = 0;
+
+function redraw(): void {
+  if (!drawing) drawing = requestAnimationFrame(draw);
+}
+
+function draw(): void {
+  drawing = 0;
+  if (!inPlay) return;
+  const now = performance.now();
+
+  baseEl.classList.toggle('rest', !stick.held);
+  knobEl.classList.toggle('rest', !stick.held);
+  const bx = stick.held ? stick.baseX : home.x;
+  const by = stick.held ? stick.baseY : home.y;
+  baseEl.style.transform = `translate3d(${bx}px,${by}px,0)`;
+  knobEl.style.transform = `translate3d(${bx + stick.knobX}px,${by + stick.knobY}px,0)`;
+  if (menu) {
+    const dir = stick.x > 0 ? 'right' : stick.x < 0 ? 'left' : stick.y > 0 ? 'up' : stick.y < 0 ? 'down' : '';
+    if (dir !== drawn.dir) $('arrows').dataset.dir = drawn.dir = dir;
+  }
+
+  let more = false;
+  for (const n of BUTTON_NAMES) {
+    const p = parts[n];
+    const word = menu ? (n === 'pass' ? 'OK' : 'Back') : labels.text(n);
+    if (drawn.words[n] !== word) {
+      drawn.words[n] = word;
+      p.word.textContent = word;
+      p.icon.innerHTML = ICONS[word] ?? '';
+    }
+    p.el.classList.toggle('defence', !menu && labels.modeOf(n) === 'defence');
+    p.el.classList.toggle('slide', word === 'Slide');
+    const hold = pressed.get(n);
+    p.el.classList.toggle('down', !!hold);
+    const full = hold && !menu ? fillTime(n, hold.mode) : 0;
+    p.el.classList.toggle('charging', full > 0);
+    if (hold && full > 0) {
+      const share = Math.min(1, (now - hold.at) / full);
+      p.fill.style.strokeDashoffset = String(100 - share * 100);
+      if (n === 'shoot') {
+        const zone = zoneOf(n, hold.mode, share);
+        if (zone !== drawn.zone && zone === 'sweet') audio.play('sweet');
+        p.el.dataset.zone = drawn.zone = zone;
+      }
+      if (share < 1) more = true;
+    }
+  }
+  sprintEl.classList.toggle('down', (thumbs.bits & BTN.sprint) !== 0);
+
+  if (tiltValue !== drawn.tilt) {
+    drawn.tilt = tiltValue;
+    const v = tiltValue / 127; // -1..1
+    tiltFill.style.left = v >= 0 ? '50%' : `${50 + v * 50}%`;
+    tiltFill.style.width = `${Math.abs(v) * 50}%`;
+    tiltFill.classList.toggle('lift', v < 0);
+    knobEl.style.setProperty('--run', String(Math.max(0, v)));
+  }
+  if (more) redraw();
 }
 
 // ------------------------------------------------------------------ motion
@@ -163,10 +519,12 @@ function onDeviceMotion(ev: DeviceMotionEvent): void {
   tilt.setRotation(rr?.beta, rr?.gamma, rr?.alpha);
   const out = tilt.update(g.x, g.y, g.z, performance.now());
   lastTiltOut = { value: out.value, rawTilt: out.rawTilt, lateral: out.aimLateral, pitch: out.aimPitch, twist: out.aimTwist };
+  if (calibrated && !neutralSet) neutralSet = tilt.setNeutral().ok;
   if (out.feint !== 0 && settings.tiltOn && inPlay) {
     const dir = (settings.twistFlipped ? -out.feint : out.feint) as -1 | 1;
-    link?.sendControl({ t: 'feint', dir });
+    joiner.link?.sendControl({ t: 'feint', dir });
   }
+  if (document.body.dataset.screen === 'calibrate') watchSteady(out.flatness);
 }
 
 function startMotionListening(): void {
@@ -182,27 +540,34 @@ function updateLandscapeSide(): void {
 
 function setMotion(s: MotionState): void {
   motion = s;
-  const help = $('motionHelp');
-  const note = $('motionNote');
   let text = '';
   if (s === 'denied') {
     text =
-      'Motion was not allowed. The controller still works with a Sprint button. To allow motion again, close this tab and open the link again, or clear this site in Settings > Safari > Advanced > Website Data.';
+      'Tilt is off because motion was not allowed. Everything else works, and sprint has its own button. To allow it: close this tab and scan again, or clear this site in Settings > Safari > Advanced > Website Data.';
   } else if (s === 'unsupported') {
-    text = 'This phone or browser gives no motion data. The controller works with a Sprint button.';
+    text = 'This phone gives no tilt, so sprint has its own button.';
   }
-  help.textContent = text;
-  note.textContent = s === 'denied' ? 'No motion: use Sprint' : s === 'unsupported' ? 'No motion data' : '';
+  $('motionHelp').textContent = text;
   applyTiltMode();
+  if (document.body.dataset.screen === 'calibrate') startSteady();
 }
+
+const usesTilt = (): boolean => settings.tiltOn && motion !== 'denied' && motion !== 'unsupported';
 
 function applyTiltMode(): void {
-  const useButton = !settings.tiltOn || motion === 'denied' || motion === 'unsupported';
-  $('sprintBtn').classList.toggle('show', useButton);
+  const useButton = !usesTilt();
+  sprintEl.classList.toggle('show', useButton);
   document.body.classList.toggle('sprint-button', useButton);
+  if (inPlay) layout();
 }
 
-// ------------------------------------------------------------------ connect
+// ------------------------------------------------------------------ joining
+
+const TROUBLE: Record<Trouble, string> = {
+  service: 'The pairing service is not answering right now. Wait a few seconds and try again, it usually works.',
+  room: 'That game is not open any more. Check the letters on the big screen, or scan the code again.',
+  silent: 'The computer did not answer. Is the game still open on it? Then try again, it usually works.',
+};
 
 function connectMsg(text: string, warn = false): void {
   const el = $('connectMsg');
@@ -210,230 +575,171 @@ function connectMsg(text: string, warn = false): void {
   el.classList.toggle('warn', warn);
 }
 
-/** The tap handler. The first two calls must happen before any await, or Safari refuses them. */
+/** The tap handler. The first calls must happen before any await, or Safari refuses them. */
 function onConnectTap(): void {
   // 1. Motion permission (iOS 13+). Keep the promise, await it later.
   const dme = (window as unknown as { DeviceMotionEvent?: MotionApi }).DeviceMotionEvent;
   const permission: Promise<'granted' | 'denied'> | null =
-    dme && typeof dme.requestPermission === 'function' ? dme.requestPermission() : null;
-  // 2. Audio.
-  ensureAudio();
+    motion !== 'granted' && dme && typeof dme.requestPermission === 'function' ? dme.requestPermission() : null;
+  // 2. Sound, and the screen kept awake.
+  audio.wake();
+  keepAwake();
   // 3. Everything else, asynchronously.
   void connectFlow(permission);
 }
 
 async function connectFlow(permission: Promise<'granted' | 'denied'> | null): Promise<void> {
-  const btn = $<HTMLButtonElement>('connectBtn');
-  btn.disabled = true;
-  if (!room) {
-    room = normaliseRoomCode($<HTMLInputElement>('roomInput').value);
-  }
+  const typed = $<HTMLInputElement>('roomInput');
+  if ($('roomRow').style.display === 'block') room = normaliseRoomCode(typed.value);
   if (!isValidRoomCode(room)) {
-    connectMsg('Type the 4 letters from the computer screen.', true);
-    btn.disabled = false;
+    connectMsg('Type the 4 letters from the big screen.', true);
     return;
   }
-
-  // Motion
-  if (permission) {
-    let result: 'granted' | 'denied' = 'denied';
-    try {
-      result = await permission;
-    } catch {
-      result = 'denied';
-    }
-    if (result === 'granted') {
-      startMotionListening();
-      setMotion('pending');
-      void settleMotion();
-    } else {
-      setMotion('denied');
-    }
-  } else {
-    startMotionListening();
-    setMotion('pending');
-    void settleMotion();
-  }
-
-  // Wake lock
-  try {
-    const nav = navigator as unknown as { wakeLock?: { request: (t: 'screen') => Promise<{ release: () => Promise<void> }> } };
-    if (nav.wakeLock) wakeLock = await nav.wakeLock.request('screen');
-  } catch {
-    // not available or refused: not fatal
-  }
-
-  connectMsg('Connecting to the computer...');
-  await openLink(false);
-  btn.disabled = false;
+  typed.blur();
+  // the link does not wait for the answer about motion: the two run side by side
+  joiner.join(room);
+  if (motion === 'granted') return;
+  let allowed = true;
+  if (permission) allowed = (await permission.catch(() => 'denied')) === 'granted';
+  if (!allowed) return setMotion('denied');
+  startMotionListening();
+  setMotion('pending');
+  // Give the sensor a moment to deliver its first sample. Later samples can still upgrade the state.
+  window.setTimeout(() => {
+    if (motion === 'pending') setMotion('unsupported');
+  }, 1500);
 }
 
-/** Gives the sensor a moment to deliver its first sample. Later samples can still upgrade the state. */
-async function settleMotion(): Promise<void> {
-  await new Promise((r) => setTimeout(r, 1500));
-  if (motion === 'pending') setMotion('unsupported');
-}
-
-async function openLink(isReconnect: boolean): Promise<void> {
-  try {
-    const l = await new PeerPadTransport().connect(room, { t: 'hello', token });
-    link = l;
-    l.onMessage = onHostMessage;
-    l.onClose = onLinkClosed;
-    startSending();
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    if (isReconnect) {
-      setTimeout(() => void openLink(true), 2000);
-    } else {
-      connectMsg(message, true);
-    }
+function onJoinState(s: JoinState): void {
+  const btn = $<HTMLButtonElement>('connectBtn');
+  btn.disabled = s.s === 'looking' || s.s === 'live';
+  const lost = s.s === 'lost';
+  document.body.classList.toggle('lost', lost);
+  $('lostChip').classList.toggle('on', lost && !s.long);
+  $('lostCard').classList.toggle('on', lost && s.long);
+  if (lost) $('link').dataset.bars = '0';
+  if (s.s === 'looking') connectMsg(s.slow ? 'Still looking. The first time can take a little longer.' : 'Looking for the computer...');
+  if (s.s === 'failed') {
+    btn.textContent = 'Try again';
+    connectMsg(TROUBLE[s.why], true);
+    // a wrong code can be typed afresh
+    if (s.why === 'room') $('roomRow').style.display = 'block';
   }
-}
-
-function onLinkClosed(): void {
-  if (reconnecting) return;
-  link = null;
-  stopSending();
-  if (!inPlay && !$('calibrate').classList.contains('on')) return;
-  reconnecting = true;
-  overlay('Connection lost. Reconnecting...');
-  void (async () => {
-    // keep trying until a link opens
-    while (!link) {
-      try {
-        const l = await new PeerPadTransport().connect(room, { t: 'hello', token });
-        link = l;
-        l.onMessage = onHostMessage;
-        l.onClose = onLinkClosed;
-        startSending();
-      } catch {
-        await new Promise((r) => setTimeout(r, 2000));
-      }
-    }
-    reconnecting = false;
-  })();
 }
 
 function onHostMessage(m: HostMessage): void {
   switch (m.t) {
     case 'welcome':
-      player = m.player;
-      setMenuOn(false); // a computer with a menu open says so right after this
-      setPlayerBadges();
+      welcomePlayer(m.player);
       overlay(null);
-      if (m.reconnect && calibrated) {
-        show('play');
-      } else {
-        $('calMsg').textContent = '';
-        show('calibrate');
-      }
+      if (menu) setMenu(false);
+      if (m.reconnect && calibrated) show('play');
+      else show('calibrate');
       break;
     case 'full':
+      joiner.leave();
       show('full');
-      link?.close();
-      link = null;
-      stopSending();
       break;
     case 'ping':
-      link?.sendControl({ t: 'pong', id: m.id });
+      joiner.link?.sendControl({ t: 'pong', id: m.id });
       break;
     case 'possession':
       possession = m.v;
-      labels.setMode(possession, buttons);
-      applyLabels();
+      labels.setMode(possession, thumbs.bits, performance.now());
+      redraw();
       break;
     case 'pause':
       overlay(m.paused ? 'Paused' : null);
       break;
-    case 'menu':
-      setMenuOn(m.on);
+    case 'hud':
+      onHud(m);
       break;
   }
 }
 
-function setMenuOn(on: boolean): void {
-  menuOn = on;
-  document.body.classList.toggle('menu', on);
-  applyLabels();
-}
-
-/** The words on the buttons: the host's settled mode, but a button under a thumb keeps the words it was pressed with. */
-function applyLabels(): void {
-  $('bPass').textContent = menuOn ? 'OK' : labels.text('pass');
-  $('bShoot').textContent = menuOn ? 'Back' : labels.text('shoot');
-  $('bThrough').textContent = labels.text('through');
-  $('bLong').textContent = labels.text('long');
+let awake: { addEventListener: (n: 'release', f: () => void) => void } | null = null;
+/** The screen stays on. The system takes this back whenever the page is hidden, so it is asked for again. */
+function keepAwake(): void {
+  const nav = navigator as unknown as { wakeLock?: { request: (t: 'screen') => Promise<NonNullable<typeof awake>> } };
+  if (awake || document.visibilityState !== 'visible') return;
+  nav.wakeLock
+    ?.request('screen')
+    .then((w) => {
+      awake = w;
+      w.addEventListener('release', () => (awake = null));
+    })
+    .catch(() => {}); // not available or refused: not fatal
 }
 
 // ------------------------------------------------------------------ calibrate
 
+function startSteady(): void {
+  steady.reset();
+  setSteady(0);
+  const tilts = usesTilt();
+  $('calibrate').classList.toggle('no-tilt', !tilts);
+  $('calTitle').textContent = tilts ? 'Hold it the way you like to play' : 'Ready to play?';
+  calMsg(tilts ? 'Keep still for a moment' : 'This phone plays without tilt. Sprint has its own button.');
+}
+
+function calMsg(text: string, warn = false): void {
+  $('calMsg').textContent = text;
+  $('calMsg').classList.toggle('warn', warn);
+}
+
+function setSteady(share: number): void {
+  steadyShare = share;
+  $('steadyFill').style.strokeDashoffset = String(100 - share * 100);
+}
+
+/** Held still long enough, that angle becomes neutral by itself. */
+function watchSteady(angle: number): void {
+  if (!usesTilt()) return;
+  // still upright in the hand: neutral, and which way is sideways, can only be taken the way the phone will be held
+  if (window.innerHeight > window.innerWidth) return steady.reset();
+  if (angle > tilt.config.maxNeutral) {
+    steady.reset();
+    setSteady(0);
+    calMsg('A little more upright, so there is room to tilt', true);
+    return;
+  }
+  const share = steady.update(angle, performance.now());
+  if (Math.abs(share - steadyShare) > 0.01 || share === 1) setSteady(share);
+  if (share > 0.1) calMsg('Keep still for a moment');
+  if (share === 1) onSetTap();
+}
+
 function onSetTap(): void {
-  const msg = $('calMsg');
   if (settings.tiltOn && motion === 'granted' && tilt.ready) {
-    const r = tilt.setNeutral();
-    if (!r.ok) {
-      msg.textContent = 'Hold it a little more upright, then tap Set again.';
-      msg.classList.add('warn');
+    if (!tilt.setNeutral().ok) {
+      calMsg('A little more upright, so there is room to tilt', true);
+      steady.reset();
       return;
     }
+    neutralSet = true;
   }
-  msg.classList.remove('warn');
+  const first = !calibrated && !pictureShown;
   calibrated = true;
-  link?.sendControl({ t: 'calibrated' });
+  joiner.link?.sendControl({ t: 'calibrated' });
+  audio.play('ok');
   show('play');
+  if (first && settings.tiltOn && motion === 'granted') showTiltPicture();
 }
 
-// ------------------------------------------------------------------ sending
+// ---- the three-second picture of how tilting sprints. The pad under it is already alive; the first touch puts it away.
 
-function currentState(): PadState {
-  const useTilt = settings.tiltOn && motion === 'granted';
-  tiltValue = useTilt ? lastTiltOut.value : 0;
-  // With "lift for close control" off, the phone sends sprint only; close control comes from how far the stick is pushed.
-  if (!settings.liftClose && tiltValue < 0) tiltValue = 0;
-  rawTilt = useTilt ? lastTiltOut.rawTilt : 0;
-  return {
-    seq: seq++ & 0xff,
-    stickX: Math.round(stick.x * 127),
-    stickY: Math.round(stick.y * 127),
-    buttons,
-    tilt: tiltValue,
-    rawTilt,
-    clock: Math.round(performance.now()) & 0xffff,
-  };
+let pictureShown = false;
+let pictureTimer: number | undefined;
+function showTiltPicture(): void {
+  pictureShown = true;
+  $('tiltShow').classList.add('on');
+  pictureTimer = window.setTimeout(hideTiltPicture, TILT_PICTURE_MS);
 }
-
-/**
- * The aiming packet (Milestone 4, step 3): the tilt from the neutral set at pairing, for aiming a penalty or a free kick and for a
- * goalkeeper's dive. Sent beside every state packet while the motion is on; a phone without motion sends none (the stick aims then).
- */
-function currentAim(): PadAim {
-  return { seq: aimSeq++ & 0xff, lateral: lastTiltOut.lateral, pitch: lastTiltOut.pitch, twist: lastTiltOut.twist, clock: Math.round(performance.now()) & 0xffff };
-}
-
-function startSending(): void {
-  if (sendTimer !== undefined) return;
-  sendTimer = window.setInterval(() => {
-    if (!link || !link.open) return;
-    link.sendState(currentState());
-    if (settings.tiltOn && motion === 'granted' && calibrated) link.sendAim?.(currentAim());
-    updateTiltBar();
-  }, SEND_INTERVAL_MS);
-}
-
-function stopSending(): void {
-  if (sendTimer !== undefined) {
-    clearInterval(sendTimer);
-    sendTimer = undefined;
-  }
-}
-
-function updateTiltBar(): void {
-  const fill = $('tiltFill');
-  const v = tiltValue / 127; // -1..1
-  fill.style.left = v >= 0 ? '50%' : `${50 + v * 50}%`;
-  fill.style.width = `${Math.abs(v) * 50}%`;
-  fill.style.background = v >= 0 ? 'var(--accent)' : 'var(--warn)';
+function hideTiltPicture(): void {
+  if (pictureTimer === undefined) return;
+  clearTimeout(pictureTimer);
+  pictureTimer = undefined;
+  $('tiltShow').classList.remove('on');
 }
 
 // ------------------------------------------------------------------ taps
@@ -453,326 +759,115 @@ function onTap(el: HTMLElement, fn: (target: HTMLElement) => void): void {
   el.addEventListener('pointerup', (e) => {
     const a = armed;
     armed = null;
-    if (a && a.id === e.pointerId && a.target === e.target && e.target instanceof HTMLElement) fn(e.target);
+    if (a && a.id === e.pointerId && a.target === e.target && e.target instanceof Element) fn((e.target.closest('button') ?? el) as HTMLElement);
   });
-}
-
-// ------------------------------------------------------------------ touch: stick
-
-function setupStick(): void {
-  const zone = $('stickZone');
-  const base = $('stickBase');
-  const knob = $('stickKnob');
-  let id = -1;
-  let ox = 0;
-  let oy = 0;
-
-  const put = (el: HTMLElement, x: number, y: number) => {
-    el.style.left = `${x}px`;
-    el.style.top = `${y}px`;
-  };
-  /** At rest: base at its home position, knob in the middle of it. */
-  const goHome = (animate: boolean) => {
-    base.classList.toggle('rest', animate);
-    knob.classList.toggle('rest', animate);
-    const hx = window.innerWidth * STICK_HOME.x;
-    const hy = window.innerHeight * STICK_HOME.y;
-    put(base, hx, hy);
-    put(knob, hx, hy);
-  };
-
-  const move = (e: PointerEvent) => {
-    let dx = e.clientX - ox;
-    let dy = e.clientY - oy;
-    const len = Math.hypot(dx, dy);
-    if (len > STICK_RADIUS) {
-      dx = (dx / len) * STICK_RADIUS;
-      dy = (dy / len) * STICK_RADIUS;
-    }
-    // The raw offset (0..1 of the radius). The host shapes it: dead zone 12 percent, full from 92 percent.
-    stick.x = dx / STICK_RADIUS;
-    stick.y = -dy / STICK_RADIUS; // up on the screen is positive
-    put(knob, ox + dx, oy + dy);
-  };
-  const release = () => {
-    id = -1;
-    stick.x = 0;
-    stick.y = 0;
-    goHome(true);
-  };
-
-  zone.addEventListener('pointerdown', (e) => {
-    if (id !== -1) return;
-    e.preventDefault();
-    id = e.pointerId;
-    zone.setPointerCapture(id);
-    ox = e.clientX;
-    oy = e.clientY;
-    base.classList.remove('rest');
-    knob.classList.remove('rest');
-    put(base, ox, oy);
-    put(knob, ox, oy);
-    move(e);
-  });
-  zone.addEventListener('pointermove', (e) => {
-    if (e.pointerId === id) {
-      e.preventDefault();
-      move(e);
-    }
-  });
-  const up = (e: PointerEvent) => {
-    if (e.pointerId === id) release();
-  };
-  zone.addEventListener('pointerup', up);
-  zone.addEventListener('pointercancel', up);
-  zone.addEventListener('lostpointercapture', up);
-
-  goHome(false);
-  const onResize = () => {
-    if (id === -1) goHome(false);
-  };
-  window.addEventListener('resize', onResize);
-  window.addEventListener('orientationchange', onResize);
-}
-
-// ------------------------------------------------------------------ touch: buttons
-
-function setupButtons(): void {
-  const holders = new Map<number, HTMLElement>();
-  const els = [...document.querySelectorAll<HTMLElement>('.btn[data-bit]')];
-  for (const el of els) {
-    const bit = Number(el.dataset.bit);
-    el.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      el.setPointerCapture(e.pointerId);
-      holders.set(e.pointerId, el);
-      buttons |= bit;
-      el.classList.add('down');
-      el.classList.remove('flash');
-      void el.offsetWidth;
-      el.classList.add('flash');
-      click();
-    });
-    const up = (e: PointerEvent) => {
-      if (holders.get(e.pointerId) !== el) return;
-      holders.delete(e.pointerId);
-      // another finger may still hold the same button
-      let stillHeld = false;
-      for (const h of holders.values()) if (h === el) stillHeld = true;
-      if (!stillHeld) {
-        buttons &= ~bit;
-        el.classList.remove('down');
-        labels.refresh(buttons);
-        applyLabels();
-      }
-    };
-    el.addEventListener('pointerup', up);
-    el.addEventListener('pointercancel', up);
-    el.addEventListener('lostpointercapture', up);
-  }
 }
 
 // ------------------------------------------------------------------ settings UI
 
 function setupSettings(): void {
   const panel = $('settings');
-  const segs: Record<string, () => string> = {
-    sensSeg: () => settings.sensitivity,
-    tiltSeg: () => (settings.tiltOn ? 'on' : 'off'),
-    liftSeg: () => (settings.liftClose ? 'on' : 'off'),
-    soundSeg: () => (settings.sound ? 'on' : 'off'),
-    twistSeg: () => (settings.twistFlipped ? 'flipped' : 'normal'),
+  const segs: Record<string, { get: () => string; set: (v: string) => void }> = {
+    sensSeg: { get: () => settings.sensitivity, set: (v) => (settings.sensitivity = v as Sensitivity) },
+    tiltSeg: { get: () => (settings.tiltOn ? 'on' : 'off'), set: (v) => (settings.tiltOn = v === 'on') },
+    liftSeg: { get: () => (settings.liftClose ? 'on' : 'off'), set: (v) => (settings.liftClose = v === 'on') },
+    soundSeg: { get: () => (settings.sound ? 'on' : 'off'), set: (v) => (settings.sound = v === 'on') },
+    twistSeg: { get: () => (settings.twistFlipped ? 'flipped' : 'normal'), set: (v) => (settings.twistFlipped = v === 'flipped') },
+    handSeg: { get: () => settings.stickSide, set: (v) => (settings.stickSide = v as Settings['stickSide']) },
+    sizeSeg: { get: () => settings.buttonSize, set: (v) => (settings.buttonSize = v as Settings['buttonSize']) },
   };
   const refresh = () => {
-    for (const [id, get] of Object.entries(segs)) {
-      for (const b of $(id).querySelectorAll('button')) b.classList.toggle('on', b.dataset.v === get());
-    }
+    for (const [id, s] of Object.entries(segs)) for (const b of $(id).querySelectorAll('button')) b.classList.toggle('on', b.dataset.v === s.get());
     tilt.sensitivity = settings.sensitivity;
+    audio.on = settings.sound;
     applyTiltMode();
+    layout();
   };
-  // The panel's buttons use pointerup, like the rest of the play screen.
-  onTap($('sensSeg'), (t) => {
-    const v = t.dataset.v as Sensitivity | undefined;
-    if (v) settings.sensitivity = v;
-    saveSettings();
-    refresh();
+  for (const [id, s] of Object.entries(segs)) {
+    onTap($(id), (t) => {
+      if (!t.dataset.v) return;
+      s.set(t.dataset.v);
+      saveSettings();
+      refresh();
+      audio.play('tick');
+    });
+  }
+  onTap($('gearBtn'), () => {
+    letGo();
+    panel.classList.add('on');
   });
-  onTap($('tiltSeg'), (t) => {
-    if (t.dataset.v) settings.tiltOn = t.dataset.v === 'on';
-    saveSettings();
-    refresh();
-  });
-  onTap($('liftSeg'), (t) => {
-    if (t.dataset.v) settings.liftClose = t.dataset.v === 'on';
-    saveSettings();
-    refresh();
-  });
-  onTap($('soundSeg'), (t) => {
-    if (t.dataset.v) settings.sound = t.dataset.v === 'on';
-    saveSettings();
-    refresh();
-    click();
-  });
-  onTap($('twistSeg'), (t) => {
-    if (t.dataset.v) settings.twistFlipped = t.dataset.v === 'flipped';
-    saveSettings();
-    refresh();
-  });
-  onTap($('gearBtn'), () => panel.classList.add('on'));
   onTap($('closeSettings'), () => panel.classList.remove('on'));
   refresh();
 }
 
-// ------------------------------------------------------------------ zoom guard
-
-let zoomed = false;
-let zoomTimer: number | undefined;
-let lastHeal = -Infinity;
-/** Meta rewrites in this zoom episode; capped so a stuck offset cannot make the page rewrite its meta for ever. */
-let healAttempts = 0;
-const MAX_HEALS = 3;
-
-function setZoomMessage(on: boolean): void {
-  zoomed = on;
-  $('zoomMsg').classList.toggle('on', on);
-}
-
-/** Rewrite the viewport meta (a `maximum-scale=1` variant, then back) so Safari snaps back to scale 1. */
-function healViewport(): void {
-  const meta = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
-  if (!meta) return;
-  const original = meta.content;
-  meta.content = 'width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, viewport-fit=cover';
-  window.setTimeout(() => {
-    meta.content = original;
-  }, 80);
-}
-
-/**
- * Safari keeps a zoom even after a refresh. If the visual viewport is scaled (or shifted), force it back to scale 1.
- * If it is still scaled 300 ms later, tell him how to pinch out.
- */
-function checkZoom(): void {
-  const vv = window.visualViewport;
-  if (!vv) return;
-  const scaled = vv.scale > 1.01;
-  const shifted = Math.abs(vv.offsetLeft) > 0.5 || Math.abs(vv.offsetTop) > 0.5;
-  if (!scaled && !shifted) healAttempts = 0;
-  if (!scaled) {
-    if (zoomTimer !== undefined) {
-      clearTimeout(zoomTimer);
-      zoomTimer = undefined;
-    }
-    if (zoomed) setZoomMessage(false);
-  }
-  // A shifted viewport with the keyboard open on the room input is normal: leave it alone.
-  const typing = document.activeElement instanceof HTMLInputElement;
-  if (!scaled && !(shifted && !typing)) return;
-  const now = performance.now();
-  // While the message is up he is pinching: do not fight his fingers with another rewrite.
-  if (!zoomed && now - lastHeal > 250 && healAttempts < MAX_HEALS) {
-    lastHeal = now;
-    healAttempts++;
-    healViewport();
-    window.scrollTo(0, 0);
-  }
-  if (scaled && zoomTimer === undefined && !zoomed) {
-    zoomTimer = window.setTimeout(() => {
-      zoomTimer = undefined;
-      const v = window.visualViewport;
-      if (v && v.scale > 1.01) setZoomMessage(true);
-    }, 300);
-  }
-}
-
-function setupZoomGuard(): void {
-  let lastTouchEnd = -Infinity;
-  const inText = (t: EventTarget | null) => t instanceof HTMLElement && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA');
-  const inSettings = (t: EventTarget | null) => t instanceof Element && t.closest('#settings') !== null;
-
-  // While the "screen is zoomed" message shows, every guard steps aside so a pinch can undo the zoom.
-  for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) {
-    document.addEventListener(ev, (e) => {
-      if (!zoomed) e.preventDefault();
-    });
-  }
-  document.addEventListener('contextmenu', (e) => e.preventDefault());
-  document.addEventListener('dblclick', (e) => e.preventDefault());
-  // Non-passive touchstart: on the play screen, and on any screen when more than one finger is down.
-  // Pointer events still fire; `click` does not, so the play screen's controls use pointerup.
-  document.addEventListener(
-    'touchstart',
-    (e) => {
-      if (zoomed || !e.cancelable) return;
-      if (e.touches.length > 1 || (inPlay && !inSettings(e.target))) e.preventDefault();
-    },
-    { passive: false },
-  );
-  // A second tap within 350 ms is a double-tap zoom: cancel it (not in text inputs).
-  document.addEventListener(
-    'touchend',
-    (e) => {
-      const now = performance.now();
-      if (!zoomed && e.cancelable && !inText(e.target) && now - lastTouchEnd < DOUBLE_TAP_MS) e.preventDefault();
-      lastTouchEnd = now;
-    },
-    { passive: false },
-  );
-  // No page scroll, except inside the settings panel.
-  document.addEventListener(
-    'touchmove',
-    (e) => {
-      if (zoomed) return;
-      if (!inSettings(e.target)) e.preventDefault();
-    },
-    { passive: false },
-  );
-
-  const vv = window.visualViewport;
-  vv?.addEventListener('resize', checkZoom);
-  vv?.addEventListener('scroll', checkZoom);
-  window.addEventListener('pageshow', checkZoom);
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') checkZoom();
-  });
-  checkZoom(); // Safari restores the old zoom after a refresh
-}
-
 // ------------------------------------------------------------------ boot
 
-function boot(): void {
-  setupZoomGuard();
+function setupTouch(): void {
+  const play = $('play');
+  play.addEventListener('pointerdown', onDown);
+  window.addEventListener('pointermove', onMove);
+  // Chrome hands over pointermove once per picture; this one comes as soon as the glass reports it. Safari does not have it.
+  if ('onpointerrawupdate' in window) window.addEventListener('pointerrawupdate', onMove as EventListener);
+  window.addEventListener('pointerup', (e) => {
+    lift(e.pointerId);
+    audio.wake(); // a lifted finger is what Safari accepts as a reason to make sound, also after a phone call
+  });
+  window.addEventListener('pointercancel', (e) => lift(e.pointerId));
+  for (const ev of ['touchstart', 'touchend', 'touchcancel'] as const) window.addEventListener(ev, reconcile, { passive: true });
+  // put away, called, covered: nothing may stay pressed
+  window.addEventListener('blur', letGo);
+  window.addEventListener('pagehide', letGo);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return letGo();
+    keepAwake();
+    joiner.woke();
+  });
+}
 
-  if (isValidRoomCode(room)) {
-    $('roomLabel').textContent = `Room ${room}`;
-  } else {
-    $('roomRow').style.display = 'block';
-  }
-  // Connect stays a plain `click`: the motion permission call must be made synchronously inside this handler,
+function boot(): void {
+  setupZoomGuard(() => inPlay);
+  document.body.dataset.screen = 'connect';
+
+  if (isValidRoomCode(room)) $('roomLabel').textContent = `Room ${room}`;
+  else $('roomRow').style.display = 'block';
+
+  joiner.onState = onJoinState;
+  joiner.onMessage = onHostMessage;
+  if (typeof (window as unknown as { DeviceMotionEvent?: MotionApi }).DeviceMotionEvent?.requestPermission === 'function')
+    connectMsg('Your phone will ask about motion. Say yes: tilting is how you sprint.');
+  // Play stays a plain `click`: the motion permission call must be made synchronously inside this handler,
   // and it is the handler that is proven on the iPhone. The earlier screens do not cancel touchstart, so click works.
   $('connectBtn').addEventListener('click', onConnectTap);
+  $('fullBtn').addEventListener('click', () => {
+    show('connect');
+    onConnectTap();
+  });
   onTap($('setBtn'), onSetTap);
-  onTap($('recalBtn'), () => {
-    calibrated = false;
-    $('calMsg').textContent = '';
-    show('calibrate');
-  });
-  onTap($('pauseBtn'), () => link?.sendControl({ t: 'pause' }));
-  setupStick();
-  setupButtons();
-  setupSettings();
-  applyLabels();
-  updateLandscapeSide();
-  window.addEventListener('orientationchange', updateLandscapeSide);
-  screen.orientation?.addEventListener?.('change', updateLandscapeSide);
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && wakeLock === null && link) {
-      const nav = navigator as unknown as { wakeLock?: { request: (t: 'screen') => Promise<{ release: () => Promise<void> }> } };
-      nav.wakeLock?.request('screen').then((w) => (wakeLock = w)).catch(() => {});
-    }
-  });
+  onTap($('recalBtn'), () => show('calibrate'));
+  onTap($('pauseBtn'), () => joiner.link?.sendControl({ t: 'pause' }));
+  onTap($('retryBtn'), () => joiner.join(room));
 
-  // For the headless test and for debugging on the phone.
+  // the sweet zone is drawn from the same numbers that judge it
+  buttonEls.shoot.querySelector<SVGElement>('.sweet')!.style.strokeDasharray = `0 ${SWEET.from * 100} ${(SWEET.to - SWEET.from) * 100} 100`;
+  setupTouch();
+  setupSettings();
+  updateLandscapeSide();
+  const turned = () => {
+    updateLandscapeSide();
+    layout();
+  };
+  window.addEventListener('resize', turned);
+  window.addEventListener('orientationchange', () => {
+    letGo();
+    turned();
+  });
+  screen.orientation?.addEventListener?.('change', turned);
+  window.setInterval(beat, BEAT_MS);
+  window.setInterval(() => {
+    if (document.visibilityState === 'visible') joiner.check();
+  }, 1000);
+
+  // For the headless tests and for debugging on the phone.
   (window as unknown as { __pad: unknown }).__pad = {
     get state() {
       return {
@@ -780,17 +875,22 @@ function boot(): void {
         motion,
         calibrated,
         room,
-        linkOpen: !!link?.open,
-        channel: link?.channelKind ?? 'none',
-        stick: { ...stick },
-        buttons,
+        linkOpen: linked(),
+        channel: joiner.link?.channelKind ?? 'none',
+        join: joiner.state.s,
+        stick: { x: stick.x, y: stick.y },
+        buttons: thumbs.bits,
+        wire: wire.bits,
+        fingers: touches.size,
         tilt: tiltValue,
         rawTilt,
         neutral: tilt.neutral,
         flatness: tilt.flatness,
         possession,
-        menu: menuOn,
-        zoomMessage: zoomed,
+        words: BUTTON_NAMES.map((n) => labels.text(n)),
+        menu,
+        charging: audio.charging,
+        zoomMessage: isZoomed(),
         liftClose: settings.liftClose,
       };
     },

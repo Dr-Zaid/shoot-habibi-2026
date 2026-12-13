@@ -432,7 +432,7 @@ try {
   const segBottoms = await pad1.evaluate(() => [...document.querySelectorAll('#settings .seg')].map((e) => e.getBoundingClientRect().bottom));
   const lowest = Math.max(...segBottoms);
   const rowCount = segBottoms.length;
-  check('settings: all five rows and the Done button fit on an 800 x 340 screen', rowCount === 5 && done.y >= 0 && done.y + done.height <= 340 && lowest <= 340, `rows ${rowCount}, done bottom ${Math.round(done.y + done.height)}, lowest row bottom ${Math.round(lowest)}`);
+  check('settings: all seven settings and the Done button fit on an 800 x 340 screen', rowCount === 7 && done.y >= 0 && done.y + done.height <= 340 && lowest <= 340, `rows ${rowCount}, done bottom ${Math.round(done.y + done.height)}, lowest row bottom ${Math.round(lowest)}`);
   if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await pad1.screenshot({ path: join(SHOTS, 'settings.png') }); }
   await tapSel(pad1, '#sensSeg button[data-v="high"]');
   const sensNow = await pad1.evaluate(() => JSON.parse(localStorage.getItem('shoothabibi-pad-settings')).sensitivity);

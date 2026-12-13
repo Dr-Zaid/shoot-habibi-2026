@@ -1,0 +1,255 @@
+/* The phone page. Dark and calm: it is used without looking at it. The palette is the menus' own (pomegranate, saffron, milk, kohl, mint). */
+@font-face { font-family: 'Lalezar'; src: url('../../pad/fonts/lalezar.woff2') format('woff2'); font-display: block; }
+@font-face { font-family: 'Rubik'; src: url('../../pad/fonts/rubik.woff2') format('woff2'); font-weight: 400 800; font-display: block; }
+
+:root {
+  --red: #B4122E;
+  --wine: #6B0A22;
+  --saffron: #FFB51F;
+  --milk: #FFF6E4;
+  --kohl: #2A0B1C;
+  --night: #1C0712;
+  --mint: #1FA36B;
+  --dim: #C9AFA6;
+  --team: #3b82f6;
+  --team-ink: #FFF6E4;
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-l: env(safe-area-inset-left, 0px);
+  /* the buttons' side of the screen */
+  --side: 50%;
+  --gap: 10px;
+  --big: 'Lalezar', 'Arial Black', sans-serif;
+}
+body.big-buttons { --side: 58%; --gap: 6px; }
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body {
+  margin: 0; padding: 0; height: 100%; width: 100%;
+  background: var(--night); color: var(--milk);
+  font: 500 16px/1.35 'Rubik', -apple-system, system-ui, sans-serif;
+  overflow: hidden; overscroll-behavior: none; touch-action: none;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-text-size-adjust: 100%;
+}
+body { position: fixed; inset: 0; }
+h1 { margin: 0; font: 400 34px/1 var(--big); letter-spacing: 0.01em; text-wrap: balance; }
+p { margin: 0; max-width: 32em; color: var(--dim); text-wrap: balance; }
+button { appearance: none; border: 0; font: inherit; color: inherit; touch-action: manipulation; }
+button > * { pointer-events: none; }
+
+/* ---------------------------------------------------------------- the screens before the game */
+.screen {
+  position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center;
+  padding: calc(14px + var(--safe-t)) calc(20px + var(--safe-r)) calc(14px + var(--safe-b)) calc(20px + var(--safe-l));
+}
+.screen.on { display: flex; }
+/* the rays of a hand-painted cinema poster */
+#connect { background: radial-gradient(circle at 50% 42%, transparent 0 18%, var(--night) 74%), repeating-conic-gradient(from 4deg at 50% 42%, var(--wine) 0 9deg, var(--kohl) 9deg 18deg); }
+.title { font-size: clamp(56px, 19vmin, 104px); line-height: 0.82; color: var(--saffron); text-shadow: 0 0.05em 0 var(--red), 0 0.09em 0 var(--night); }
+.title span { display: inline-block; }
+#roomLabel { font-weight: 700; letter-spacing: 0.14em; color: var(--milk); }
+#roomLabel:empty, #motionHelp:empty { display: none; }
+#motionHelp { font-size: 14px; }
+.big {
+  border-radius: 20px; background: var(--saffron); color: var(--kohl); font: 400 34px/1 var(--big);
+  padding: 15px 52px 11px; min-height: 64px; min-width: 220px; box-shadow: 0 6px 0 #a56c00;
+}
+.big:active { transform: translateY(4px); box-shadow: 0 2px 0 #a56c00; }
+.big[disabled] { background: var(--wine); color: var(--milk); box-shadow: 0 6px 0 #3d0413; opacity: 0.8; }
+.msg { min-height: 1.4em; max-width: 30em; text-wrap: balance; }
+.msg.warn { color: var(--saffron); font-weight: 600; }
+input.room {
+  margin-top: 8px; width: 6.4em; padding: 10px 0 6px 0.3em; border-radius: 16px; border: 3px solid var(--saffron); background: var(--night); color: var(--milk);
+  font: 400 38px/1 var(--big); text-align: center; letter-spacing: 0.3em; text-transform: uppercase; -webkit-user-select: text; user-select: text;
+}
+.hold { position: relative; width: min(46vmin, 200px); aspect-ratio: 1.6; display: grid; place-items: center; }
+.hold span { font: 600 15px/1 'Rubik', sans-serif; }
+.hold b { display: block; margin-top: 8px; font: 400 clamp(32px, 14vmin, 54px)/0.8 var(--big); color: var(--saffron); }
+.ring { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke-width: 9; }
+.ring .track { stroke: var(--wine); }
+.ring .go { stroke: var(--saffron); stroke-linecap: round; stroke-dasharray: 100 200; stroke-dashoffset: 100; }
+.no-tilt .ring .go { display: none; }
+
+/* ---------------------------------------------------------------- play */
+#play { position: absolute; inset: 0; display: none; background: var(--night); }
+#play.on { display: block; }
+#stickZone { position: absolute; left: 0; top: 0; bottom: 0; width: calc(100% - var(--side)); }
+.stick-right #stickZone { left: auto; right: 0; }
+
+#tiltBar { position: absolute; left: 0; right: 0; top: 0; height: 6px; background: var(--kohl); contain: strict; z-index: 7; }
+#tiltFill { position: absolute; top: 0; bottom: 0; left: 50%; width: 0; background: var(--saffron); }
+#tiltFill.lift { background: var(--mint); }
+#tiltMid { position: absolute; top: 0; bottom: 0; left: 50%; width: 2px; margin-left: -1px; background: var(--milk); opacity: 0.5; }
+
+/* the stick: always drawn at home, moves under the thumb, springs back */
+#stickBase, #stickKnob { position: absolute; left: 0; top: 0; border-radius: 50%; pointer-events: none; will-change: transform; }
+#stickBase { width: 136px; height: 136px; margin: -68px 0 0 -68px; border: 4px solid rgb(255 246 228 / 0.42); background: rgb(255 246 228 / 0.05); }
+#stickKnob { --run: 0; width: 66px; height: 66px; margin: -33px 0 0 -33px; background: var(--milk); box-shadow: 0 5px 0 #a8978a; }
+#stickKnob::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: var(--saffron); opacity: var(--run); }
+#stickBase.rest, #stickKnob.rest { transition: transform 140ms ease-out; }
+
+/* who you are */
+#head {
+  position: absolute; left: 0; top: 6px; width: calc(100% - var(--side)); container-type: inline-size; display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; pointer-events: none; z-index: 25;
+  padding: calc(8px + var(--safe-t)) 10px 0 calc(10px + var(--safe-l));
+}
+.stick-right #head { left: auto; right: 0; padding: calc(8px + var(--safe-t)) calc(10px + var(--safe-r)) 0 10px; }
+#plate { display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1; }
+#plate > div { min-width: 0; flex: 1; }
+#shirt {
+  flex: none; display: grid; place-items: center; width: 46px; height: 44px; padding-top: 5px; background: var(--team); color: var(--team-ink); font: 400 25px/1 var(--big);
+  clip-path: polygon(24% 0, 38% 8%, 62% 8%, 76% 0, 100% 20%, 88% 44%, 80% 38%, 80% 100%, 20% 100%, 20% 38%, 12% 44%, 0 20%);
+}
+.state { display: flex; align-items: center; gap: 8px; margin-top: 4px; height: 12px; }
+#who { font: 600 14px/1.2 'Rubik', sans-serif; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#link { display: none; flex: none; align-items: flex-end; gap: 2px; height: 12px; }
+#link[data-bars] { display: flex; }
+#link i { width: 4px; border-radius: 1px; background: rgb(255 246 228 / 0.25); height: 5px; }
+#link i:nth-child(2) { height: 8px; } #link i:nth-child(3) { height: 12px; }
+#link[data-bars='3'] i { background: var(--mint); }
+#link[data-bars='2'] i:nth-child(-n+2), #link[data-bars='1'] i:first-child { background: var(--saffron); }
+#stamina { display: none; flex: 0 1 100px; min-width: 24px; height: 8px; border-radius: 4px; background: rgb(255 246 228 / 0.16); overflow: hidden; }
+#stamina.on { display: block; }
+#staminaFill { height: 100%; background: var(--milk); transform-origin: left; border-radius: 4px; }
+#stamina.low #staminaFill { background: #ff5a36; }
+#topbar { display: flex; gap: 6px; pointer-events: auto; }
+.small { display: grid; place-items: center; min-width: 44px; height: 44px; padding: 0; border-radius: 14px; background: var(--kohl); font: 700 16px/1 'Rubik', sans-serif; }
+.small:active { background: var(--wine); }
+.small svg { width: 24px; height: 24px; fill: none; stroke: var(--milk); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+
+/* no room for a name: the shirt and the bar say enough */
+@container (max-width: 290px) { #who { display: none; } .state { margin-top: 0; } #topbar { gap: 4px; } }
+
+/* ---------------------------------------------------------------- the four buttons: they never move */
+#buttons {
+  position: absolute; right: 0; top: 0; bottom: 0; width: var(--side); display: grid; grid-template: 1fr 1fr / 1fr 1fr; gap: var(--gap); pointer-events: none;
+  padding: calc(16px + var(--safe-t)) calc(var(--gap) + var(--safe-r)) calc(var(--gap) + 5px + var(--safe-b)) var(--gap);
+}
+.stick-right #buttons { right: auto; left: 0; padding-left: calc(var(--gap) + var(--safe-l)); padding-right: var(--gap); }
+.btn {
+  --face: var(--wine); --ink: var(--milk); --lip: #3d0413; --edge: var(--face);
+  position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border-radius: 26px;
+  background: var(--face); color: var(--ink); border: 4px solid var(--edge); box-shadow: 0 5px 0 var(--lip);
+}
+.btn .icon { width: clamp(38px, 15vh, 68px); height: clamp(38px, 15vh, 68px); }
+.btn .icon svg { width: 100%; height: 100%; display: block; }
+.btn .word { font: 400 clamp(25px, 9vh, 40px)/0.95 var(--big); padding-top: 0.12em; }
+#bPass { --face: var(--saffron); --ink: var(--kohl); --lip: #a56c00; }
+#bShoot { --face: var(--red); --lip: #5d0616; }
+/* without the ball: the same places, hollow, so one look says who has it */
+.btn.defence { background: var(--night); border-color: var(--edge); }
+#bPass.defence { --ink: var(--saffron); }
+#bShoot.defence { --edge: #E0274A; }
+#bThrough.defence, #bLong.defence { --edge: #c24a6a; }
+/* under a thumb */
+.btn.down { transform: translateY(4px); box-shadow: 0 1px 0 var(--lip); background: var(--milk); border-color: var(--milk); color: var(--kohl); }
+#bShoot.slide { background: #E0274A; border-color: #E0274A; color: var(--milk); }
+
+/* the ring that fills while a button is held */
+.gauge { position: absolute; inset: -4px; width: calc(100% + 8px); height: calc(100% + 8px); overflow: visible; display: none; fill: none; }
+.gauge rect { x: 6px; y: 6px; width: calc(100% - 12px); height: calc(100% - 12px); rx: 21px; stroke-width: 12; }
+.charging .gauge { display: block; }
+.btn.charging { border-color: var(--kohl); }
+.gauge .track { stroke: var(--kohl); }
+.gauge .sweet { stroke: #7fd6ad; }
+.defence .sweet { display: none; }
+.gauge .fill { stroke: var(--saffron); stroke-dasharray: 100 200; stroke-dashoffset: 100; }
+#bShoot[data-zone='sweet'] .fill { stroke: var(--mint); }
+#bShoot[data-zone='over'] .fill { stroke: #E0274A; }
+
+/* Sprint as a button, for a phone without tilt: a column at the seam */
+#sprintBtn { position: absolute; display: none; width: 84px; top: calc(16px + var(--safe-t)); bottom: calc(var(--gap) + 5px + var(--safe-b)); right: calc(var(--side) - 84px); pointer-events: none; --face: var(--mint); --lip: #0c5a39; --ink: var(--night); }
+#sprintBtn.show { display: flex; }
+#sprintBtn .word { font-size: 24px; }
+.sprint-button .btn .word { font-size: clamp(22px, 3.6vw, 34px); }
+.sprint-button #sprintBtn .word { font-size: 24px; }
+.sprint-button #buttons { padding-left: calc(84px + var(--gap)); }
+.stick-right #sprintBtn { right: auto; left: calc(var(--side) - 84px); }
+.stick-right.sprint-button #buttons { padding-left: calc(var(--gap) + var(--safe-l)); padding-right: calc(84px + var(--gap)); }
+
+/* ---------------------------------------------------------------- driving a menu */
+#arrows { display: none; position: absolute; left: calc((100% - var(--side) + var(--safe-l)) / 2); top: 56%; width: min(62vh, 240px); aspect-ratio: 1; transform: translate(-50%, -50%); pointer-events: none; }
+.stick-right #arrows { left: auto; right: calc((100% - var(--side) + var(--safe-r)) / 2); transform: translate(50%, -50%); }
+#arrows path { fill: #8d1030; stroke: #8d1030; stroke-width: 22; stroke-linejoin: round; }
+#arrows[data-dir='up'] .up, #arrows[data-dir='down'] .down, #arrows[data-dir='left'] .left, #arrows[data-dir='right'] .right { fill: var(--saffron); stroke: var(--saffron); }
+.menu #arrows { display: block; }
+.menu #stickBase, .menu #stickKnob, .menu #bThrough, .menu #bLong, .menu #sprintBtn, .menu #tiltBar { display: none; }
+.menu #bPass { grid-area: 1 / 1 / 3 / 2; } .menu #bShoot { grid-area: 1 / 2 / 3 / 3; --face: var(--wine); --lip: #3d0413; }
+.menu.sprint-button #buttons { padding-left: var(--gap); }
+#bPass { grid-area: 2 / 1; } #bShoot { grid-area: 2 / 2; } #bThrough { grid-area: 1 / 1; } #bLong { grid-area: 1 / 2; }
+
+/* ---------------------------------------------------------------- over the pad */
+#overlayMsg { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; pointer-events: none; z-index: 20; background: rgb(28 7 18 / 0.86); font: 400 64px/1 var(--big); }
+#overlayMsg.on { display: flex; }
+.menu #overlayMsg { display: none; }
+
+#moment { position: absolute; inset: 0; z-index: 24; display: none; align-items: center; pointer-events: none; gap: 20px; }
+#moment.on { display: flex; justify-content: center; animation: moment 2.4s ease-out both; background: rgb(28 7 18 / 0.9); }
+#moment.goal { animation-duration: 3.2s; background: radial-gradient(circle at 50% 50%, var(--night) 0 22%, var(--team) 120%); box-shadow: inset 0 0 0 10px var(--team); }
+#moment .say { text-align: center; }
+#moment.yellow .say, #moment.red .say { text-align: left; }
+#moment b { display: block; font: 400 clamp(60px, 27vh, 120px)/0.85 var(--big); }
+#moment.goal b { color: var(--milk); }
+#moment span { font: 700 clamp(20px, 7vh, 30px)/1 'Rubik', sans-serif; }
+#moment .card { display: none; width: clamp(76px, 25vh, 110px); aspect-ratio: 0.7; border-radius: 10px; transform: rotate(-8deg); background: #ffd400; }
+#moment.yellow .card, #moment.red .card { display: block; }
+#moment.red .card { background: #f01433; }
+#moment.yellow b, #moment.red b { font-size: clamp(44px, 17vh, 76px); }
+@keyframes moment { 0% { opacity: 0; } 8% { opacity: 1; } 80% { opacity: 1; } 100% { opacity: 0; } }
+
+#tiltShow { position: absolute; inset: 0; z-index: 23; display: none; align-items: center; justify-content: center; gap: 26px; padding: 0 calc(20px + var(--safe-r)) 0 calc(20px + var(--safe-l)); pointer-events: none; background: rgb(28 7 18 / 0.95); }
+#tiltShow.on { display: flex; }
+/* the phone as the player sees it, its top edge going away */
+.demo { flex: none; width: min(36vw, 320px); perspective: 520px; }
+.demo .phone { position: relative; width: 100%; aspect-ratio: 2.05; border: 7px solid var(--milk); border-radius: 24px; background: var(--kohl); transform-origin: 50% 100%; animation: lay 1.5s ease-in-out 2 both; }
+.demo .phone i { position: absolute; border-radius: 22%; background: var(--wine); width: 17%; height: 36%; }
+.demo .phone .s { left: 14%; top: 34%; width: 19%; height: 40%; border-radius: 50%; background: var(--milk); }
+.demo .phone i:nth-child(2) { right: 25%; top: 9%; } .demo .phone i:nth-child(3) { right: 5%; top: 9%; }
+.demo .phone i:nth-child(4) { right: 25%; bottom: 9%; background: var(--saffron); } .demo .phone i:nth-child(5) { right: 5%; bottom: 9%; background: var(--red); }
+.demo .speed { height: 12px; margin-top: 22px; border-radius: 6px; background: var(--kohl); overflow: hidden; }
+.demo .speed i { display: block; height: 100%; border-radius: 6px; background: var(--saffron); transform-origin: left; animation: run 1.5s ease-in-out 2 both; }
+@keyframes lay { 0%, 15% { transform: rotateX(0); } 60%, 88% { transform: rotateX(54deg); } 100% { transform: rotateX(0); } }
+@keyframes run { 0%, 22% { transform: scaleX(0); } 60%, 88% { transform: scaleX(1); } 100% { transform: scaleX(0); } }
+#tiltShow b { display: block; font: 400 clamp(32px, 11vh, 48px)/0.95 var(--big); color: var(--saffron); }
+#tiltShow span { display: block; margin-top: 10px; max-width: 18em; text-wrap: balance; }
+#tiltShow .say { width: min(40vw, 360px); }
+
+#lostChip { position: absolute; z-index: 26; display: none; top: calc(66px + var(--safe-t)); left: calc((100% - var(--side) + var(--safe-l)) / 2); transform: translateX(-50%); padding: 8px 16px; border-radius: 999px; background: var(--saffron); color: var(--kohl); font-weight: 700; pointer-events: none; }
+.stick-right #lostChip { left: auto; right: calc((100% - var(--side) + var(--safe-r)) / 2); transform: translateX(50%); }
+#lostChip.on { display: block; }
+.lost #buttons, .lost #stickBase, .lost #stickKnob, .lost #sprintBtn { opacity: 0.35; }
+#lostCard { position: absolute; inset: 0; z-index: 40; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; background: rgb(28 7 18 / 0.95); padding: 20px; }
+#lostCard.on { display: flex; }
+
+/* ---------------------------------------------------------------- settings */
+#settings {
+  position: absolute; inset: 0; z-index: 50; display: none; background: var(--night); overflow: auto; touch-action: pan-y;
+  padding: calc(12px + var(--safe-t)) calc(22px + var(--safe-r)) calc(12px + var(--safe-b)) calc(22px + var(--safe-l));
+}
+#settings.on { display: block; }
+#settings .top { display: flex; align-items: center; justify-content: space-between; }
+#settings .big { min-height: 44px; min-width: 0; padding: 10px 26px 7px; font-size: 24px; border-radius: 14px; box-shadow: 0 4px 0 #a56c00; }
+.rows { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px 22px; margin-top: 10px; }
+.row label { display: block; margin-bottom: 5px; color: var(--dim); font-size: 14px; }
+.seg { display: flex; gap: 3px; padding: 3px; border-radius: 14px; background: var(--kohl); }
+.seg button { flex: 1; min-height: 42px; padding: 0 6px; border-radius: 11px; background: none; font: 600 14px/1.1 'Rubik', sans-serif; }
+.seg button.on { background: var(--saffron); color: var(--kohl); }
+
+@media (max-height: 325px) { #settings { padding-top: 6px; padding-bottom: 4px; } .rows { gap: 5px 18px; margin-top: 4px; } .row label { margin-bottom: 2px; } .seg button { min-height: 38px; } }
+
+/* shown only while the page is zoomed; it lets touches through so the pinch can undo the zoom */
+#zoomMsg { position: fixed; inset: 0; z-index: 200; display: none; align-items: center; justify-content: center; text-align: center; padding: 24px; pointer-events: none; background: rgb(28 7 18 / 0.95); font-size: 22px; }
+#zoomMsg.on { display: flex; }
+
+/* upright: the first screen works as it is; after it, turn the phone */
+#rotate { position: fixed; inset: 0; z-index: 100; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 28px; text-align: center; background: var(--night); }
+#rotate h1 { font-size: 44px; color: var(--saffron); }
+.turn { width: 120px; fill: none; stroke: var(--milk); stroke-width: 6; stroke-linecap: round; animation: turn 2.2s ease-in-out infinite; }
+@keyframes turn { 0%, 25% { transform: rotate(0); } 60%, 100% { transform: rotate(90deg); } }
+@media (orientation: portrait) {
+  body:not([data-screen='connect']) #rotate { display: flex; }
+  .title span { display: block; }
+  .title { font-size: 31vw; }
+  #connect { gap: 22px; }
+}

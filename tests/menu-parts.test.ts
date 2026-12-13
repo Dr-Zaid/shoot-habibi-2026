@@ -1,3 +1,4 @@
+import { PadFeed } from '../src/host/padfeed';
 import { describe, expect, it } from 'vitest';
 import { BTN, isHostMessage } from '../src/net/protocol';
 import type { HostMessage, PadMessage } from '../src/net/protocol';
@@ -83,31 +84,32 @@ describe('the phone in a menu', () => {
   const link = () => {
     const sent: HostMessage[] = [];
     const l = { id: 'x', open: true, channelKind: 'none', onMessage: () => {}, onState: () => {}, onClose: () => {}, sendControl: (m) => void sent.push(m), candidateType: () => Promise.resolve('unknown'), close: () => {} } as ControllerLink;
-    return { l, sent, menus: () => sent.filter((m) => m.t === 'menu') };
+    return { l, sent, menus: () => sent.flatMap((m) => (m.t === 'hud' && m.menu !== undefined ? [m.menu] : [])) };
   };
   const room = () => new Room({ onJoin: () => {}, onDrop: () => {}, onFeint: () => {}, onPause: () => {}, onCalibrated: () => {} }, () => 0);
 
-  it('is told when the menus open and close, once each, and a phone that joins a menu is told right after its welcome', () => {
+  it('is told when the menus open and close, once each, and a phone that joins a menu is told with its first facts', () => {
     const r = room();
     const a = link();
+    const feed = new PadFeed(r);
+    let now = 0;
+    let menu = false;
+    const look = () => feed.frame((now += 1000), () => ({ menu }));
     r.handleLink(a.l);
     a.l.onMessage({ t: 'hello', token: 'a' } as PadMessage);
-    expect(a.menus()).toEqual([]);
-    r.setMenu(true);
-    r.setMenu(true);
+    look();
+    menu = true;
+    look();
+    look();
     const b = link();
     r.handleLink(b.l);
     b.l.onMessage({ t: 'hello', token: 'b' } as PadMessage);
-    r.setMenu(false);
-    expect(a.menus()).toEqual([{ t: 'menu', on: true }, { t: 'menu', on: false }]);
-    expect(b.sent.map((m) => m.t).slice(0, 2)).toEqual(['welcome', 'menu']);
-  });
-
-  it('the message is valid, and a damaged one is not', () => {
-    expect(isHostMessage({ t: 'menu', on: true })).toBe(true);
-    expect(isHostMessage({ t: 'menu' })).toBe(false);
-    // a phone from before this message drops every `t` it does not know (the default of the same check)
-    expect(isHostMessage({ t: 'something newer', on: true })).toBe(false);
+    look();
+    menu = false;
+    look();
+    expect(a.menus()).toEqual([false, true, false]);
+    expect(b.sent[0]!.t).toBe('welcome');
+    expect(b.menus()).toEqual([true, false]);
     expect(BTN.pass).toBe(1); // OK in a menu is the Pass bit: nothing new is sent by the phone
   });
 });

@@ -124,9 +124,12 @@ try {
       },
       /** Pushes the stick one way and lets go: one step of the focus. */
       async stick(x, y) {
-        await page.mouse.move(150, 250);
+        // in a menu the phone shows arrows: press their middle and slide to one; in play, the stick
+        const box = await page.evaluate(() => (document.body.classList.contains('menu') ? (({ x, y, width, height }) => ({ x, y, width, height }))(document.getElementById('arrows').getBoundingClientRect()) : null));
+        const [cx, cy, reach] = box ? [box.x + box.width / 2, box.y + box.height / 2, box.width * 0.4] : [150, 250, 58];
+        await page.mouse.move(cx, cy);
         await page.mouse.down();
-        await page.mouse.move(150 + 58 * x, 250 - 58 * y, { steps: 3 });
+        await page.mouse.move(cx + reach * x, cy - reach * y, { steps: 3 });
         await sleep(200);
         await page.mouse.up();
         await sleep(250);
@@ -138,7 +141,7 @@ try {
         await page.mouse.up();
         await sleep(250);
       },
-      labels: () => page.evaluate(() => [document.getElementById('bPass').textContent, document.getElementById('bShoot').textContent].join()),
+      labels: () => page.evaluate(() => ['bPass', 'bShoot'].map((id) => (document.querySelector(`#${id} .word`) ?? document.getElementById(id)).textContent).join()),
     };
   };
   const focus = () => host.evaluate(() => window.__game.front.state.focus);
@@ -153,6 +156,7 @@ try {
   await one.set();
   await waitFor(async () => /You are in!/.test(await slot(0)), 5000, 'slot 1 ready');
   check('after Set it says "You are in!"', true);
+  await waitFor(async () => (await one.labels()) === 'OK,Back', 3000, 'OK and Back on the phone').catch(() => {});
   check('the phone\'s buttons say OK and Back', (await one.labels()) === 'OK,Back', await one.labels());
   await shot(host, 'menus-connected');
   await shot(one.page, 'menus-phone');
@@ -168,6 +172,7 @@ try {
   await one.button('#pauseBtn');
   await waitScreen(host, 'main');
   check('Pause on the phone skips the lesson', true);
+  await waitFor(() => one.page.evaluate(() => document.body.classList.contains('menu')), 3000, 'the phone back in its menu state');
   await one.stick(1, 0);
   check('one push of the stick moves the focus by one', (await focus()) === 'exhibition', await focus());
   await one.button('#bPass');

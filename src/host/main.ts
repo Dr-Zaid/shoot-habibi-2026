@@ -29,6 +29,7 @@ import { wearing } from '../ui/menu/teams';
 import { t } from '../ui/menu/texts';
 import { BallTest } from './balltest';
 import { MatchHud } from './hud';
+import { PadFeed, type PadFacts } from './padfeed';
 import { PauseMenu } from './pause';
 
 const $ = <T extends HTMLElement>(id: string): T => {
@@ -105,6 +106,7 @@ const practiceModes = [new ModeTracker(), new ModeTracker()];
 const room = new Room(
   {
     onJoin: (player, reconnect) => {
+      padFeed.joined(player);
       dropped[player] = false;
       if (reconnect && paused) setPaused(false);
       if (mode === 'match' && !started) rebuildMatchIfSeatsChanged();
@@ -134,6 +136,33 @@ const room = new Room(
   },
   () => performance.now(),
 );
+
+const padFeed = new PadFeed(room);
+/** [menu] The menus are open: the phones show arrows, OK and Back. */
+let phonesMenu = false;
+
+/** What phone `h` shows about its player (see src/host/padfeed.ts). `menu` true turns the phone into arrows, OK and Back. */
+function padFacts(h: number): PadFacts {
+  const menu = phonesMenu || (!!pauseMenu?.isOpen && pauseHuman === h);
+  const m = match;
+  if (mode !== 'match' || !m || backdrop) return backdrop ? { menu } : { stamina: world.players[h]?.stamina, menu };
+  const team = (m.control?.seats[h]?.team ?? h) as 0 | 1;
+  const i = m.controlled(h);
+  const cards = m.refEvents.filter((e) => e.foulingTeam === team && e.card !== 'none');
+  const c = cards.at(-1);
+  return {
+    colour: teams[team].kits.home.main,
+    number: i >= 0 ? shirtNumber(m, i) : undefined,
+    name: i >= 0 ? m.squads.playerOf(i)?.name : undefined,
+    stamina: i >= 0 ? m.world.players[i]?.stamina : undefined,
+    menu,
+    score: [m.score[team], m.score[team === 0 ? 1 : 0]],
+    half: m.half,
+    finished: m.finished,
+    cards: cards.length,
+    lastCard: c && c.card !== 'none' ? { card: c.card, number: shirtNumber(m, c.tackler) } : undefined,
+  };
+}
 
 /**
  * Pauses or resumes the game (the phone's Pause button, or Escape on the computer). While it is being played this also opens the pause
@@ -629,6 +658,7 @@ function frame(nowMs: number): void {
       room.setPossession(i, (practiceModes[i] as ModeTracker).mode);
     }
   }
+  padFeed.frame(nowMs, padFacts);
   if (!unseen) drawFrame(frameDt);
   sound?.setScene(goalShow?.holding ? 'replay' : 'live');
   sound?.frame(nowMs, { playing: mode === 'match' ? started : front.closed, paused, crowd: mode === 'match' });
@@ -705,7 +735,9 @@ function boot(): void {
       retryRoom: () => pairing.retry(),
       phones: () => [0, 1].map((i) => ({ connected: room.isConnected(i), ready: room.info(i).calibrated, dropped: dropped[i] === true })) as [PhoneFact, PhoneFact],
       pad: (i) => room.getInput(i),
-      phonesInMenu: (on) => room.setMenu(on),
+      phonesInMenu: (on) => {
+        phonesMenu = on;
+      },
       now: () => ({ playing: backdrop || front?.lesson ? null : mode, match, teams, paused, canSubstitute: started && !!match && !match.finished }),
       fps: () => fps,
       stage: () => stage as StageHooks | null,

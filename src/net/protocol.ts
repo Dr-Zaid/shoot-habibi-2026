@@ -262,8 +262,50 @@ export type HostMessage =
   | { t: 'ping'; id: number }
   | { t: 'possession'; v: Possession }
   | { t: 'pause'; paused: boolean }
-  /** The stick and the buttons drive the menus on the big screen now (or the game again). A phone that does not know it keeps its play labels. */
-  | { t: 'menu'; on: boolean };
+  | HudMessage;
+
+/** Something worth feeling in the hand: your team scored, your player was booked, the half is over. */
+export type Moment = 'goal' | 'yellow' | 'red' | 'half' | 'full';
+const MOMENTS: readonly string[] = ['goal', 'yellow', 'red', 'half', 'full'] satisfies Moment[];
+
+/**
+ * What the phone shows about its player. Every field is optional and means "this changed"; what is left out stays as it was. An old phone
+ * drops the whole message (`isHostMessage` did not know it) and an old host never sends it: both play on as before.
+ */
+export interface HudMessage {
+  t: 'hud';
+  /** The team's colour, '#rrggbb'. */
+  colour?: string;
+  /** Shirt number and name of the player being controlled. */
+  number?: number;
+  name?: string;
+  /** 0..100 */
+  stamina?: number;
+  /** How good the link is: 3 good, 2 fair, 1 poor. */
+  link?: number;
+  /** True while the phone should drive a menu: arrows, OK (the Pass bit) and Back (the Shoot bit). */
+  menu?: boolean;
+  moment?: Moment;
+  /** One short line under the moment, such as the score. */
+  line?: string;
+}
+
+const optional = (v: unknown, ok: (v: unknown) => boolean): boolean => v === undefined || ok(v);
+const isNumber = (v: unknown): boolean => typeof v === 'number' && Number.isFinite(v);
+const isText = (v: unknown): boolean => typeof v === 'string' && v.length <= 40;
+
+function isHud(o: Record<string, unknown>): boolean {
+  return (
+    optional(o.colour, (v) => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)) &&
+    optional(o.number, isNumber) &&
+    optional(o.name, isText) &&
+    optional(o.stamina, isNumber) &&
+    optional(o.link, isNumber) &&
+    optional(o.menu, (v) => typeof v === 'boolean') &&
+    optional(o.moment, (v) => MOMENTS.includes(v as string)) &&
+    optional(o.line, isText)
+  );
+}
 
 export function isPadMessage(m: unknown): m is PadMessage {
   if (typeof m !== 'object' || m === null) return false;
@@ -300,8 +342,8 @@ export function isHostMessage(m: unknown): m is HostMessage {
       return o.v === 'attack' || o.v === 'defence';
     case 'pause':
       return typeof o.paused === 'boolean';
-    case 'menu':
-      return typeof o.on === 'boolean';
+    case 'hud':
+      return isHud(o);
     default:
       return false;
   }
