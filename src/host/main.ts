@@ -10,6 +10,7 @@ import { Room } from '../net/room';
 import type { ControllerInfo } from '../net/room';
 import { PeerHostTransport } from '../net/transport';
 import { PLAYER_LOOKS, matchLooks } from '../render/kits';
+import { GoalShow } from '../render/replay';
 import { Stage } from '../render/stage';
 import { DIFFICULTIES, type Difficulty } from '../sim/ai';
 import { SIM } from '../sim/config';
@@ -70,6 +71,8 @@ let roomCode = '';
 let pad = '';
 let stage: Stage | null = null;
 let stageError = '';
+/** The celebration and the replay after a goal (null while the 3D scene is off). */
+let goalShow: GoalShow | null = null;
 let fps = 0;
 const dropped = [false, false];
 let hud: MatchHud;
@@ -105,6 +108,7 @@ const room = new Room(
       renderPills();
     },
     onFeint: (player, dir) => {
+      if (goalShow?.holding) return; // a swipe during the replay is not kept for the kick-off
       if (mode === 'match') {
         const idx = match?.controlled(player) ?? -1;
         if (idx >= 0) world.feint(idx, dir);
@@ -218,6 +222,7 @@ function seatsNow(): { team: 0 | 1 }[] {
 
 /** A fresh match from the lobby's choices. The seed is the address's, or a new one each time (the host page may use a clock; the simulation never does). */
 function rebuildMatch(seedOverride?: number): void {
+  goalShow?.cancel();
   const seed = seedOverride ?? urlSeed ?? 1 + Math.floor(Math.random() * 0x7ffffffe);
   match = new Match(HOME_TEST, AWAY_TEST, {
     seed,
@@ -251,6 +256,7 @@ function rebuildMatchIfSeatsChanged(): void {
 /** Switch between the two modes (the lobby buttons; the address picks the first one). */
 function setMode(next: Mode): void {
   if (next === mode && (next === 'practice' || match)) return;
+  goalShow?.cancel();
   mode = next;
   const url = new URL(location.href);
   url.searchParams.set('mode', mode);
@@ -335,21 +341,29 @@ function stepMatchOnce(inputs: (SimInput | null)[], feed: boolean, now: number):
   m.step([], inputs);
   const ev = m.lastEvents;
   if (feed) stage?.afterStep(m.world, ev.restart === 'kickoff');
+  // after a goal: the celebration, then the replay with the match held. Messages that belong to the kick-off wait for it (`afterReplay`)
+  if (!manual) goalShow?.stepped(m);
+  const afterReplay = (then: () => void): void => (goalShow ? goalShow.after(then) : then());
   refereeCaptions(m, now);
   while (subsSeen < m.squads.book.made.length) {
     const c = m.squads.book.made[subsSeen++]!;
     const on = TEAMS[c.team].players[c.bench]?.number;
     const off = TEAMS[c.team].players[c.off]?.number;
-    hud.say(`Substitution ${TEAMS[c.team].shortName}: #${on ?? '?'} on for #${off ?? '?'}`, 3000, now, { priority: 1 });
+    afterReplay(() => hud.say(`Substitution ${TEAMS[c.team].shortName}: #${on ?? '?'} on for #${off ?? '?'}`, 3000, performance.now(), { priority: 1 }));
   }
   if (ev.goal >= 0) hud.say(`Goal ${TEAMS[ev.goal === 1 ? 1 : 0].shortName}`, 3500, now);
   if (ev.halfTime) {
-    hud.say('Half time. The sides change ends', 3500, now);
-    holdUntil = now + 2500;
+    afterReplay(() => {
+      const t = performance.now();
+      hud.say('Half time. The sides change ends', 3500, t);
+      holdUntil = t + 2500;
+    });
   }
   if (ev.fullTime) {
-    hud.say('Full time', 0, now);
-    fullTimeAt = now;
+    afterReplay(() => {
+      fullTimeAt = performance.now();
+      hud.say('Full time', 0, fullTimeAt);
+    });
   }
 }
 
@@ -382,6 +396,8 @@ function readInputs(now: number): (SimInput | null)[] {
   return out;
 }
 
+const KICKS = BTN.pass | BTN.shoot | BTN.through | BTN.long;
+
 /**
  * Match mode: the inputs of the humans. Human 1 (home) is the first phone, or the keyboard when no phone is connected for it;
  * human 2 (away) is the second phone. A human with no controller does nothing (his player stands). Moving a stick closes the
@@ -394,11 +410,12 @@ function readHumanInputs(now: number): SimInput[] {
     let state: PadState | null = null;
     if (room.isConnected(h)) state = room.getInput(h);
     else if (h === 0) state = keyboard.read(now);
+    if (state && goalShow) state = { ...state, buttons: (state.buttons & ~KICKS) | goalShow.buttons(room.isConnected(h) ? h : 2, state.buttons & KICKS, paused) };
     const input = state ? inputFromPad(state) : { ...NO_INPUT };
     out.push(input);
     if (!started && state && (Math.abs(state.stickX) > 25 || Math.abs(state.stickY) > 25)) kickOff();
     const kick = !!state && (state.buttons & (BTN.pass | BTN.shoot | BTN.through | BTN.long)) !== 0;
-    if (match?.finished && kick && !prevKick[h] && now - fullTimeAt > 1500 && room.isConnected(h)) playAgain();
+    if (match?.finished && !goalShow?.active && kick && !prevKick[h] && now - fullTimeAt > 1500 && room.isConnected(h)) playAgain();
     prevKick[h] = kick;
   }
   return out;
@@ -498,6 +515,10 @@ function noteBehind(seconds: number): void {
 function drawFrame(frameDt: number): void {
   if (mode === 'match' && match) {
     const seats = match.control?.seats.length ?? 0;
+    if (goalShow?.active && !manual && goalShow.frame(frameDt, acc / SIM.dt, paused)) {
+      if (!goalShow.holding) hud.update(match, performance.now(), [HOME_TEST, AWAY_TEST]);
+      return;
+    }
     stage?.draw(world, frameDt, {
       controlled: (match.control?.snapshot() ?? []) as readonly number[],
       passTargets: Array.from({ length: seats }, (_, h) => match!.passPreview(h)),
@@ -529,9 +550,14 @@ function frame(nowMs: number): void {
       const st = room.getInput(pauseHuman);
       if (st) for (const k of (padNav[pauseHuman] as PadNav).read(st.stickX, st.stickY, st.buttons, nowMs)) pauseMenu.key(k);
     }
-    if (started && !paused && nowMs >= holdUntil) {
-      acc += owed;
-      catchUp(() => stepMatchOnce(humanIn, true, nowMs));
+    if (started && !paused && nowMs >= holdUntil && !goalShow?.holding) {
+      acc += goalShow ? goalShow.pace(owed) : owed;
+      catchUp(() => {
+        if (goalShow?.holding) return;
+        const skipping = goalShow?.skipping;
+        stepMatchOnce(humanIn, true, nowMs);
+        if (skipping && !goalShow?.skipping) acc = SIM.dt; // the celebration was run through at once: play starts from here, not half a second on
+      });
     } else {
       acc = 0;
     }
@@ -609,6 +635,7 @@ function boot(): void {
   hud.setTeams(HOME_TEST, AWAY_TEST);
   try {
     stage = new Stage($<HTMLCanvasElement>('scene'), mode === 'match' ? matchLooks(HOME_TEST, AWAY_TEST) : PLAYER_LOOKS);
+    goalShow = new GoalShow(stage, (m, i, team) => ({ number: i >= 0 ? shirtNumber(m, i) : undefined, team: TEAMS[team].shortName, colour: TEAMS[team].kits.home.main }));
   } catch (err) {
     stageError = err instanceof Error ? err.message : String(err);
     console.warn('3D scene could not start, the simulation and the link still run:', stageError);
@@ -640,6 +667,11 @@ function boot(): void {
         e.preventDefault();
         return;
       }
+    }
+    // Enter and Space skip the celebration and the replay (so does a fresh press of any kick button: see `readHumanInputs`)
+    if ((e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space') && !e.repeat && !paused && goalShow?.skip()) {
+      e.preventDefault();
+      return;
     }
     if ((e.code === 'Enter' || e.code === 'NumpadEnter') && !e.repeat && mode === 'match') {
       if (match?.finished) playAgain();
@@ -723,12 +755,15 @@ function boot(): void {
       if (mode === 'match') rebuildMatch(seed);
       return matchSummary();
     },
+    /** The goal moment as it stands: the phase, the shot on screen and how fast it runs (for the replay sheets). */
+    replay: () => goalShow?.state ?? null,
     /** The text of the match display, as shown. */
     hudText: () => document.getElementById('hud')?.textContent ?? '',
     get manual() {
       return manual;
     },
     set manual(v: boolean) {
+      goalShow?.cancel();
       manual = v;
       acc = 0;
     },

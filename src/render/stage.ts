@@ -17,6 +17,9 @@ import type { CharacterLook } from './character';
 import { PLAYER_LOOKS } from './kits';
 import { PlayerBodies, type MotionStats } from './players';
 import { BALL_DRAW_RADIUS, BALL_SHADOW_RADIUS, buildBall, buildGoal, pitchMarkings } from './field';
+import { closeBall } from './replay-ball';
+import { aim, handheld, project, type View } from './replay-director';
+import { Recorder, type ReplayFrame, type StepPicture } from './replay-record';
 
 const PX_PER_M = 24;
 const MARGIN = 6; // metres of grass around the lines in the texture
@@ -144,8 +147,23 @@ export class Stage {
   private readonly ball: THREE.Mesh;
   private readonly shadow: THREE.Mesh;
   private readonly ballTurn = new THREE.Quaternion();
-  private readonly ballLast = { x: 0, y: 0 };
+  private readonly ballLast = { x: 0, y: 0, z: 0 };
   private ballSeen = false;
+  /** How far the ball turned on the last step, as a rotation vector (scene axes). */
+  private readonly ballSpin = new THREE.Vector3();
+  /** The replay: the memory of the last seconds (a match only), and what the close cameras draw with. */
+  recorder: Recorder | null = null;
+  private replayFrame: ReplayFrame | null = null;
+  private readonly picture: StepPicture = {
+    rigs: [], keeper: () => false, ball: new Float64Array(3), ballTurn: new Float64Array(4), ballSpin: new Float64Array(3),
+    ballCut: false, time: 0, moodHome: 0, moodAway: 0, netSide: 0, net: null, kicker: -1,
+  };
+  private recordedWorld: World | null = null;
+  private recordedStep = -1;
+  private readonly closeCamera = new THREE.PerspectiveCamera(30, 16 / 9, 0.12, 400);
+  private readonly closeBall = closeBall();
+  private close = false;
+  private snap = false;
   private readonly powerGeos: (THREE.RingGeometry | null)[] = new Array<THREE.RingGeometry | null>(RING_STEPS + 1).fill(null);
   private readonly staminaGeos: (THREE.RingGeometry | null)[] = new Array<THREE.RingGeometry | null>(RING_STEPS + 1).fill(null);
   private camX = 0;
@@ -190,7 +208,8 @@ export class Stage {
     for (let h = 0; h < 2; h++) for (const kind of ['pass', 'through', 'long'] as const) this.marks.push({ mesh: this.buildMark(COLOURS[h] ?? 0xffffff, kind), kind, human: h, player: -1 });
 
     this.ball = buildBall();
-    this.scene.add(this.ball);
+    this.scene.add(this.ball, this.closeBall);
+    this.remember();
     this.shadow = new THREE.Mesh(
       new THREE.CircleGeometry(BALL_SHADOW_RADIUS, 20),
       new THREE.MeshBasicMaterial({ map: contactTexture(), transparent: true, opacity: 0.8, depthWrite: false }),
@@ -265,6 +284,15 @@ export class Stage {
     this.bodies.dispose();
     this.bodies = new PlayerBodies(this.scene, looks);
     this.crowd.teams(looks);
+    this.remember();
+  }
+
+  /** The replay's memory, made once for these players. Practice has none. */
+  private remember(): void {
+    const n = this.bodies.feed.rigs.length;
+    this.recorder = n === 22 ? new Recorder(n, this.nets[0].rest) : null;
+    this.replayFrame = this.recorder?.frame() ?? null;
+    this.recordedWorld = null;
   }
 
   private ringGeo(cache: (THREE.RingGeometry | null)[], steps: number, inner: number, outer: number): THREE.RingGeometry {
@@ -435,6 +463,215 @@ export class Stage {
     if (still && !this.netsStill) for (const net of this.nets) net.step(world.ball, true);
     this.netsStill = still;
     if (!still) for (const net of this.nets) net.step(world.ball, restarted);
+    const cut = this.turnBall(world);
+    this.crowd.step(world);
+    this.record(world, cut);
+  }
+
+  /**
+   * Turns the ball by what it did on this step. On the ground it rolls without slipping (a metre of travel is 1 / r radians); in the air and
+   * off a foot it keeps the turn it had. Returns true when it was put somewhere else. (A ball with a spin of its own: set `ballSpin` from it here.)
+   */
+  private turnBall(world: World): boolean {
+    const b = world.ball;
+    const last = this.ballLast;
+    const mx = b.x - last.x;
+    const mz = -(b.y - last.y);
+    const dist = Math.hypot(mx, mz);
+    const cut = !this.ballSeen || Math.hypot(dist, b.z - last.z) > 1.5;
+    const spin = this.ballSpin;
+    const r = BALL_DRAW_RADIUS;
+    if (cut) spin.set(0, 0, 0);
+    else if (b.z - SIM.ball.radius < 0.05) spin.set(mz / r, 0, -mx / r);
+    else if (b.owner >= 0) spin.set(0, 0, 0);
+    else spin.multiplyScalar(0.997).clampLength(0, 0.9);
+    const angle = spin.length();
+    if (angle > 1e-6) this.ball.quaternion.premultiply(this.ballTurn.setFromAxisAngle(this.tmp.copy(spin).divideScalar(angle), angle)).normalize();
+    last.x = b.x;
+    last.y = b.y;
+    last.z = b.z;
+    this.ballSeen = true;
+    return cut;
+  }
+
+  /** One frame into the replay's memory: what this step looks like. Allocates nothing. */
+  private record(world: World, ballCut: boolean): void {
+    const rec = this.recorder;
+    if (!rec) return;
+    if (this.recordedWorld !== world) {
+      rec.clear();
+      this.recordedWorld = world;
+      this.picture.rigs = this.bodies.feed.rigs;
+      this.picture.keeper = (i) => world.players[i]!.keeper.side !== 0;
+    } else if (world.steps !== this.recordedStep + 1) rec.gap();
+    this.recordedStep = world.steps;
+    const p = this.picture;
+    const ball = p.ball as Float64Array;
+    const inHands = this.bodies.handsPosition(world, this.handsAt);
+    if (inHands) ball.set(this.handsAt);
+    else {
+      ball[0] = world.ball.x;
+      ball[1] = world.ball.y;
+      ball[2] = world.ball.z;
+      for (const net of this.nets) net.pocket(world.ball, ball);
+    }
+    this.ball.quaternion.toArray(p.ballTurn as Float64Array);
+    this.ballSpin.toArray(p.ballSpin as Float64Array);
+    p.ballCut = ballCut;
+    p.time = world.time;
+    p.moodHome = this.crowd.mood.home;
+    p.moodAway = this.crowd.mood.away;
+    const net = this.nets[0].moving ? 0 : this.nets[1].moving ? 1 : -1;
+    p.netSide = net < 0 ? 0 : net === 0 ? -1 : 1;
+    p.net = net < 0 ? null : this.nets[net as 0 | 1].shape;
+    p.kicker = world.lastKick.step === world.steps - 1 ? world.lastKick.player : -1;
+    rec.push(p);
+  }
+
+  /** The motion skeletons of the bodies, for the replay's cameras. */
+  get skeletons() {
+    return this.bodies.skeletons;
+  }
+
+  /** Whoever played the ball last (the scorer, when it has just gone in), or -1. */
+  get lastToucher(): number {
+    return this.bodies.feed.lastToucher;
+  }
+
+  /**
+   * Adds `steps` frames to the memory after its last one, for a goal scored as the half ends: the match has no more steps to give, so the ball
+   * runs on into the net by itself and everybody comes to a stop. Drawing only; the match is not touched.
+   */
+  carryOn(side: -1 | 1, steps: number): void {
+    const rec = this.recorder;
+    const from = this.replayFrame;
+    if (!rec || !from || rec.newest < rec.oldest + 1) return;
+    const end = rec.newest;
+    const a = [0, 0, 0];
+    const v = from.rigs.map((_, i) => {
+      rec.hipsAt(i, end - 1, a);
+      const x = a[0]!, y = a[1]!;
+      rec.hipsAt(i, end, a);
+      const vx = a[0]! - x, vy = a[1]! - y;
+      return Math.hypot(vx, vy) < 0.3 ? [vx, vy] : [0, 0];
+    });
+    rec.ballAt(end - 1, a);
+    const b = { x: a[0]!, y: a[1]!, z: a[2]!, vx: 0, vy: 0, vz: 0, inNet: side };
+    rec.ballAt(end, a);
+    const dt = SIM.dt;
+    Object.assign(b, { vx: (a[0]! - b.x) / dt, vy: (a[1]! - b.y) / dt, vz: (a[2]! - b.z) / dt, x: a[0]!, y: a[1]!, z: a[2]! });
+    rec.sample(end, from);
+    const goal = SIM.goal;
+    const r = SIM.ball.radius;
+    const net = this.nets[side === -1 ? 0 : 1];
+    const rigs = from.rigs.map((rig) => Object.assign(rig, { reset: false }));
+    const keepers = from.rigs.map((_, i) => rec.keeper(i, end));
+    const p: StepPicture = { ...this.picture, rigs, keeper: (i) => keepers[i]!, ball: new Float64Array(3), ballTurn: from.ballTurn, ballSpin: [0, 0, 0], ballCut: false, kicker: -1 };
+    const was = this.netsStill;
+    for (let n = 0; n < steps; n++) {
+      b.vz -= SIM.ball.gravity * dt;
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+      b.z += b.vz * dt;
+      const back = SIM.pitch.length / 2 + goal.depth - r;
+      if (b.x * side > back) [b.x, b.vx] = [back * side, -0.12 * b.vx];
+      if (Math.abs(b.y) > goal.width / 2 - r) [b.y, b.vy] = [Math.sign(b.y) * (goal.width / 2 - r), -0.12 * b.vy];
+      if (b.z > goal.height - r) [b.z, b.vz] = [goal.height - r, 0];
+      if (b.z < r) [b.z, b.vz] = [r, -0.4 * b.vz];
+      if (!was) net.step(b as Parameters<GoalNet['step']>[0], false);
+      rigs.forEach((rig, i) => {
+        const k = 0.94 ** n;
+        rig.pose.rootPos[0]! += v[i]![0]! * k;
+        rig.pose.rootPos[1]! += v[i]![1]! * k;
+      });
+      (p.ball as Float64Array).set([b.x, b.y, b.z]);
+      net.pocket(b, p.ball as Float64Array);
+      p.time = from.time + (n + 1) * dt;
+      p.moodHome = from.moodHome + (Math.max(from.moodHome, side > 0 ? 1 : 0) - from.moodHome) * (n / steps);
+      p.moodAway = from.moodAway;
+      p.net = net.moving ? net.shape : null;
+      p.netSide = p.net ? side : 0;
+      rec.push(p);
+    }
+    net.step(b as Parameters<GoalNet['step']>[0], true);
+  }
+
+  /** Gets the close cameras' shaders ready while the match camera still shows the goal, so the cut to them does not stall. */
+  warmClose(): void {
+    this.film.warm(this.graphics.level, [this.closeBall, this.nets[0].ropes], this.closeCamera, this.scene);
+  }
+
+  /** The next live frame starts with the match camera already where it wants to be. */
+  snapCamera(): void {
+    this.snap = true;
+  }
+
+  /**
+   * Draws a moment of the recording from a close camera (simulation axes). `hand`: seconds for the hand-held drift, or -1 for a camera that
+   * stands still. Nothing of the match display is drawn: no rings, arrows or marks.
+   */
+  drawRecorded(moment: number, v: View, hand: number): void {
+    const rec = this.recorder;
+    const frame = this.replayFrame;
+    if (!rec || !frame) return;
+    // what these frames cost says nothing about live play: the level Auto has chosen stays
+    this.graphics.resetSample();
+    this.updateResolution();
+    const level = this.graphics.level;
+    if (!this.close) {
+      this.close = true;
+      this.ball.visible = false;
+      this.closeBall.visible = true;
+      for (const f of this.figures) f.power.visible = f.stamina.visible = f.track.visible = false;
+      for (const a of this.arrows) a.visible = false;
+      for (const m of this.marks) m.mesh.visible = false;
+      for (const e of this.edgeMarkers) e.style.display = 'none';
+    }
+    rec.sample(moment, frame);
+    this.bodies.applyFrame(frame, (i) => rec.keeper(i, moment));
+    const [bx, by, bz] = frame.ball as unknown as [number, number, number];
+    this.closeBall.position.set(bx, bz, -by);
+    this.closeBall.quaternion.fromArray(frame.ballTurn);
+    this.placeShadow(bx, by, bz);
+    for (const [i, side] of [-1, 1].entries()) this.nets[i as 0 | 1].close(frame.netSide === side ? frame.net : this.nets[i as 0 | 1].rest);
+
+    const cam = this.closeCamera;
+    cam.aspect = this.camera.aspect;
+    cam.fov = v.fov * (cam.aspect < 1.6 ? (1.6 / cam.aspect) ** 0.7 : 1);
+    cam.updateProjectionMatrix();
+    const turn = aim(v, cam.aspect);
+    if (hand >= 0) {
+      handheld(hand, v.fov, 1.3, this.drift);
+      turn.yaw += this.drift.yaw;
+      turn.pitch += this.drift.pitch;
+    }
+    cam.position.set(v.x, v.z, -v.y);
+    cam.lookAt(v.x + Math.cos(turn.yaw) * Math.cos(turn.pitch), v.z + Math.sin(turn.pitch), -(v.y + Math.sin(turn.yaw) * Math.cos(turn.pitch)));
+
+    this.stadium(level);
+    this.blades(level);
+    this.crowd.show(frame.moodHome, frame.moodAway, frame.time, level);
+    this.boards(frame.time);
+    const focus = Math.max(0.4, project(v, cam.aspect, [v.fx, v.fy, v.fz])[2]);
+    this.film.draw(this.scene, cam, level, { focus, blur: v.blur });
+  }
+  private readonly drift = { yaw: 0, pitch: 0 };
+
+  /** Back to live play: the live ball and nets, and no camera move from where the match camera was left. */
+  private leaveClose(): void {
+    this.close = false;
+    this.ball.visible = true;
+    this.closeBall.visible = false;
+    for (const net of this.nets) net.close(null);
+    this.film.rest();
+  }
+
+  private placeShadow(x: number, y: number, z: number): void {
+    const h = Math.max(0, z - SIM.ball.radius);
+    this.shadow.position.set(x, 0.03, -y);
+    const s = 1 + Math.min(h, 6) * 0.08;
+    this.shadow.scale.set(s, s, s);
+    (this.shadow.material as THREE.MeshBasicMaterial).opacity = Math.max(0.16, 0.86 - h * 0.23);
   }
 
   /** How far player `i`'s arms-wide celebration is in, 0..1. */
@@ -452,6 +689,7 @@ export class Stage {
    * and the edge markers then follow the players the humans control, not every active player.
    */
   draw(world: World, dt: number, view?: StageView): void {
+    if (this.close) this.leaveClose();
     // Manually stepped screenshot frames use a synthetic 0.25 s delta.
     if (dt <= 0.1) this.graphics.sample(Number(document.timeline.currentTime));
     this.updateResolution();
@@ -520,26 +758,9 @@ export class Stage {
     const inHands = this.bodies.handsPosition(world, this.handsAt);
     if (inHands) this.ball.position.set(this.handsAt[0]!, this.handsAt[2]!, -this.handsAt[1]!);
     else this.ball.position.set(b.x, b.z, -b.y);
-    // it turns as it rolls (no slipping: a metre of travel is 1 / r radians); a jump (a restart puts it elsewhere) turns nothing
-    if (this.ballSeen) {
-      const mx = b.x - this.ballLast.x;
-      const mz = -(b.y - this.ballLast.y);
-      const dist = Math.hypot(mx, mz);
-      if (dist > 1e-6 && dist < 3 && b.z - SIM.ball.radius < 0.05) {
-        this.tmp.set(mz, 0, -mx).normalize();
-        this.ball.quaternion.premultiply(this.ballTurn.setFromAxisAngle(this.tmp, dist / BALL_DRAW_RADIUS));
-      }
-    }
-    this.ballLast.x = b.x;
-    this.ballLast.y = b.y;
-    this.ballSeen = true;
-    const bx = inHands ? this.handsAt[0]! : b.x;
-    const by = inHands ? this.handsAt[1]! : b.y;
-    const h = Math.max(0, (inHands ? this.handsAt[2]! : b.z) - SIM.ball.radius);
-    this.shadow.position.set(bx, 0.03, -by);
-    const s = 1 + Math.min(h, 6) * 0.08;
-    this.shadow.scale.set(s, s, s);
-    (this.shadow.material as THREE.MeshBasicMaterial).opacity = Math.max(0.16, 0.86 - h * 0.23);
+    // (how it turns is worked out step by step in `turnBall`)
+    if (inHands) this.placeShadow(this.handsAt[0]!, this.handsAt[1]!, this.handsAt[2]!);
+    else this.placeShadow(b.x, b.y, b.z);
 
     // Camera. Target: the ball and the centre of what must be shown, two to one towards the ball (practice: every active
     // player; a match: the players the humans control). It must always show the ball and those players: if something would
@@ -555,7 +776,7 @@ export class Stage {
     const lim = SIM.pitch.length / 2 - 12;
     const wantX = THREE.MathUtils.clamp(cx, -lim, lim);
     const wantZ = -cy * 0.7;
-    const kPan = 1 - Math.exp(-dt * (this.matchView ? MATCH_PAN_RATE : 4));
+    const kPan = this.snap ? 1 : 1 - Math.exp(-dt * (this.matchView ? MATCH_PAN_RATE : 4));
     this.camX += (wantX - this.camX) * kPan;
     this.camZ += (wantZ - this.camZ) * kPan;
 
@@ -565,14 +786,16 @@ export class Stage {
     const hard = this.zoomToFit(points, HARD_MARGIN, this.camX, this.camZ, this.zoomMax);
     // out fast (it must not lose anybody), in slowly
     const rate = safe > this.zoom ? 10 : 1.5;
-    this.zoom += (safe - this.zoom) * (1 - Math.exp(-dt * rate));
+    this.zoom += (safe - this.zoom) * (this.snap ? 1 : 1 - Math.exp(-dt * rate));
+    this.snap = false;
     this.zoom = THREE.MathUtils.clamp(Math.max(this.zoom, hard), floor, this.zoomMax);
     this.pose(this.camX, this.camZ, this.zoom);
     this.updateEdgeMarkers(world, owners);
 
     this.stadium(this.graphics.level);
     this.blades(this.graphics.level);
-    this.crowd.update(world, this.graphics.level);
+    if (this.crowd.mood.time !== world.time) this.crowd.step(world); // steps that were not fed to the drawing
+    this.crowd.show(this.crowd.mood.home, this.crowd.mood.away, world.time, this.graphics.level);
     this.boards(world.time);
     this.film.draw(this.scene, this.camera, this.graphics.level);
   }

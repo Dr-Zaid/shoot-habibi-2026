@@ -83,6 +83,8 @@ export class Crowd {
   };
   private readonly mesh: THREE.Mesh;
   private readonly total: number;
+  /** How loud the home and the away end are now, and the simulation time of that. */
+  readonly mood = { home: .08, away: .08, time: -1 };
 
   constructor(scene: THREE.Scene) {
     const quad = new THREE.PlaneGeometry(1, 1);
@@ -151,14 +153,25 @@ export class Crowd {
     this.uniforms.fans.value = supporters(looks[1]?.kit.shirt ?? '#267ed5', looks[12]?.kit.shirt ?? looks[0]!.kit.shirt);
   }
 
-  update(world: World, level: GraphicsLevel) {
-    const { ball, time } = world;
+  /** Call after every simulation step. The noise swells and dies away (it used to jump), so a goal in slow motion shows the stand getting up. */
+  step(world: World): void {
+    const { ball } = world;
     const end = world.players[0]?.keeper.side || -1;
     const x = -ball.x * end;
     const goal = -ball.inNet * end;
     const attack = THREE.MathUtils.smoothstep(Math.abs(x), 21, 48);
     const roar = (side: number) => goal === side ? 1 : goal ? .03 : .08 + attack * (side * x > 0 ? .61 : .22);
-    this.uniforms.noise.value.set(roar(1), roar(-1));
+    const m = this.mood;
+    const follows = world.time >= m.time && world.time - m.time < .1;
+    const swell = (now: number, want: number) => follows ? now + (want - now) * (want > now ? .075 : .03) : want;
+    m.home = swell(m.home, roar(1));
+    m.away = swell(m.away, roar(-1));
+    m.time = world.time;
+  }
+
+  /** Draws the crowd at a moment: live, or one read back from the replay's recording. */
+  show(home: number, away: number, time: number, level: GraphicsLevel): void {
+    this.uniforms.noise.value.set(home, away);
     this.uniforms.time.value = time;
     this.mesh.visible = level !== 'Minimum';
     this.geometry.instanceCount = Math.floor(this.total * (level === 'Low' ? .5 : level === 'Medium' ? .75 : 1));

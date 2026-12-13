@@ -95,7 +95,8 @@ export class Graphics {
     this.report();
   }
 
-  private resetSample = (): void => {
+  /** Throw away the frames counted so far: the goal replay calls it, so its own frames never change the Auto level. */
+  resetSample = (): void => {
     this.warmUntil = 0;
     this.start = 0;
     this.frames = 0;

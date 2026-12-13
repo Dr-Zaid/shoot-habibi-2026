@@ -15,6 +15,7 @@ import type { World } from '../sim/world';
 import { buildCharacter, type Character, type CharacterLook } from './character';
 import { PlayerShadows } from './stadium/shadows';
 import { SolverFeed } from './feed';
+import type { DrawnRig, ReplayFrame } from './replay-record';
 
 /** Frames the "highest time" in the overlay is held for. */
 const MAX_WINDOW = 180;
@@ -73,32 +74,7 @@ export class PlayerBodies {
     const t0 = performance.now();
     world.players.forEach((p, i) => {
       const rig = this.feed.rigs[i];
-      const body = this.bodies[i];
-      const holder = this.holders[i];
-      if (!rig || !body || !holder) return;
-      const show = p.active && rig.live;
-      body.root.visible = show;
-      if (!show) return;
-      body.applyPose(rig.pose);
-      if (p.keeper.side === 0) return;
-
-      // the keeper: raise the arms to a held ball, and tip him over for a dive
-      if (rig.hold > 0.001) this.raiseArms(body, rig.hold);
-      if (rig.away || rig.lean > 0.001) {
-        // tip about the middle of his body (where the solver has him, standing), then carry him to where the simulation has him
-        const lx = rig.leanX;
-        const ly = rig.leanY;
-        this.axis.set(-ly, 0, -lx).normalize(); // up x (the way he falls, in scene axes (x, -y))
-        this.q.setFromAxisAngle(this.axis, rig.lean);
-        this.pivot.set(rig.fx, SIM.keeper.standZ, -rig.fy);
-        holder.quaternion.copy(this.q);
-        // world = shift + pivot + Q (x - pivot), the middle of the body at `mid`: position = shift + pivot - Q pivot
-        const qp = this.qp.copy(this.pivot).applyQuaternion(this.q);
-        holder.position.set(this.pivot.x + rig.shiftX - qp.x, rig.mid - SIM.keeper.standZ + this.pivot.y - qp.y, this.pivot.z - rig.shiftY - qp.z);
-      } else {
-        holder.quaternion.identity();
-        holder.position.set(0, 0, 0);
-      }
+      if (rig) this.place(i, rig, p.active && rig.live, p.keeper.side !== 0);
     });
     this.frameMs += performance.now() - t0;
     this.lastMs = this.frameMs;
@@ -111,6 +87,42 @@ export class PlayerBodies {
       this.windowFrames = 0;
     }
     this.maxMs = Math.max(this.maxMs, this.lastMs);
+  }
+
+  /** Draws everybody as a recording has them, through the very same placing as live play. */
+  applyFrame(frame: ReplayFrame, keeper: (i: number) => boolean): void {
+    frame.rigs.forEach((rig, i) => this.place(i, rig, rig.live, keeper(i)));
+  }
+
+  /** The motion skeletons the bodies were built on, in the players' order. */
+  get skeletons() {
+    return this.bodies.map((b) => b.skeleton);
+  }
+
+  private place(i: number, rig: DrawnRig, show: boolean, keeper: boolean): void {
+    const body = this.bodies[i];
+    const holder = this.holders[i];
+    if (!body || !holder) return;
+    body.root.visible = show;
+    if (!show) return;
+    body.applyPose(rig.pose);
+    // the keeper: raise the arms to a held ball, and tip him over for a dive
+    if (keeper && rig.hold > 0.001) this.raiseArms(body, rig.hold);
+    if (keeper && (rig.away || rig.lean > 0.001)) {
+      // tip about the middle of his body (where the solver has him, standing), then carry him to where the simulation has him
+      const lx = rig.leanX;
+      const ly = rig.leanY;
+      this.axis.set(-ly, 0, -lx).normalize(); // up x (the way he falls, in scene axes (x, -y))
+      this.q.setFromAxisAngle(this.axis, rig.lean);
+      this.pivot.set(rig.fx, SIM.keeper.standZ, -rig.fy);
+      holder.quaternion.copy(this.q);
+      // world = shift + pivot + Q (x - pivot), the middle of the body at `mid`: position = shift + pivot - Q pivot
+      const qp = this.qp.copy(this.pivot).applyQuaternion(this.q);
+      holder.position.set(this.pivot.x + rig.shiftX - qp.x, rig.mid - SIM.keeper.standZ + this.pivot.y - qp.y, this.pivot.z - rig.shiftY - qp.z);
+    } else {
+      holder.quaternion.identity();
+      holder.position.set(0, 0, 0);
+    }
   }
 
   /** Both arms blended `w` (0..1) of the way to holding a ball against the chest. */
