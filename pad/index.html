@@ -105,6 +105,12 @@
     }
     #overlayMsg.on { display: flex; }
 
+    /* a menu is open on the big screen: only OK and Back mean anything, and "Paused" must not cover them */
+    #menuNote { display: none; position: absolute; left: calc(14px + var(--safe-l)); right: 52%; top: calc(62px + var(--safe-t)); text-align: center; font-size: 15px; color: var(--dim); pointer-events: none; z-index: 5; }
+    body.menu #menuNote { display: block; }
+    body.menu #bThrough, body.menu #bLong, body.menu #sprintBtn, body.menu #tiltBar { visibility: hidden; }
+    body.menu #overlayMsg.paused { display: none; }
+
     /* settings */
     #settings {
       position: absolute; inset: 0; z-index: 30; display: none; background: rgba(11,15,20,0.96);
@@ -176,6 +182,7 @@
       <button id="gearBtn" class="small">&#x2699;</button>
     </div>
     <div id="motionNote"></div>
+    <div id="menuNote">Look at the big screen. The stick moves.</div>
     <span id="playerTag" class="badge">Player 1</span>
     <div id="stickZone"><div id="stickBase" class="rest"></div><div id="stickKnob" class="rest"></div></div>
     <div id="buttons">

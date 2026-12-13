@@ -85,6 +85,8 @@ let seq = 0;
 let aimSeq = 0;
 let possession: Possession = 'attack';
 const labels = new ButtonLabels();
+/** The big screen shows a menu: the stick moves the focus, Pass is OK and Shoot is Back. */
+let menuOn = false;
 let tiltValue = 0;
 let rawTilt = 0;
 let lastTiltOut = { value: 0, rawTilt: 0, lateral: 0, pitch: 0, twist: 0 };
@@ -114,6 +116,7 @@ function overlay(text: string | null): void {
   const el = $('overlayMsg');
   el.textContent = text ?? '';
   el.classList.toggle('on', text !== null);
+  el.classList.toggle('paused', text === 'Paused');
 }
 
 // ------------------------------------------------------------------ sound
@@ -316,6 +319,7 @@ function onHostMessage(m: HostMessage): void {
   switch (m.t) {
     case 'welcome':
       player = m.player;
+      setMenuOn(false); // a computer with a menu open says so right after this
       setPlayerBadges();
       overlay(null);
       if (m.reconnect && calibrated) {
@@ -342,13 +346,22 @@ function onHostMessage(m: HostMessage): void {
     case 'pause':
       overlay(m.paused ? 'Paused' : null);
       break;
+    case 'menu':
+      setMenuOn(m.on);
+      break;
   }
+}
+
+function setMenuOn(on: boolean): void {
+  menuOn = on;
+  document.body.classList.toggle('menu', on);
+  applyLabels();
 }
 
 /** The words on the buttons: the host's settled mode, but a button under a thumb keeps the words it was pressed with. */
 function applyLabels(): void {
-  $('bPass').textContent = labels.text('pass');
-  $('bShoot').textContent = labels.text('shoot');
+  $('bPass').textContent = menuOn ? 'OK' : labels.text('pass');
+  $('bShoot').textContent = menuOn ? 'Back' : labels.text('shoot');
   $('bThrough').textContent = labels.text('through');
   $('bLong').textContent = labels.text('long');
 }
@@ -776,6 +789,7 @@ function boot(): void {
         neutral: tilt.neutral,
         flatness: tilt.flatness,
         possession,
+        menu: menuOn,
         zoomMessage: zoomed,
         liftClose: settings.liftClose,
       };

@@ -69,6 +69,8 @@ export class Room {
   private nextPingAt = 0;
   private lastNow = 0;
   private lastUpdateAt = -1;
+  /** The menus are open on the big screen: told to every phone, and to one that joins. */
+  private menu = false;
 
   constructor(
     private readonly events: RoomEvents,
@@ -191,6 +193,7 @@ export class Room {
       slot.lastAimAt = this.now();
     };
     link.sendControl({ t: 'welcome', player: idx, reconnect });
+    if (this.menu) link.sendControl({ t: 'menu', on: true });
     this.events.onJoin(idx, reconnect);
   }
 
@@ -284,6 +287,13 @@ export class Room {
     if (!slot || !slot.link || slot.possession === v) return;
     slot.possession = v;
     slot.link.sendControl({ t: 'possession', v });
+  }
+
+  /** Tell the phones whether their stick and buttons drive the menus. Sent only on change. */
+  setMenu(on: boolean): void {
+    if (this.menu === on) return;
+    this.menu = on;
+    for (const s of this.slots) s.link?.sendControl({ t: 'menu', on });
   }
 
   broadcastPause(paused: boolean): void {

@@ -1,8 +1,8 @@
 /**
- * The computer page: lobby with QR, the room, the simulation loop, the scene, the debug overlay.
+ * The computer page: the room, the simulation loop, the scene, the debug overlay. The menus are src/ui/menu/ ([menu] marks where they join).
  */
-import qrcode from 'qrcode-generator';
 import { GameSound } from '../audio';
+import type { Team } from '../data/team';
 import { AWAY_TEST, HOME_TEST, teamById } from '../data/teams';
 import { KeyboardController } from '../input/keyboard';
 import { BTN, padUrl } from '../net/protocol';
@@ -20,9 +20,16 @@ import { HALF_MINUTES_OPTIONS, Match, type HalfMinutes } from '../sim/match';
 import { ModeTracker, type Holder } from '../sim/mode';
 import type { SimInput } from '../sim/world';
 import { NO_INPUT, World } from '../sim/world';
+import { Graphics } from '../ui/graphics';
+import { Front, type MatchChoice, type StageHooks } from '../ui/menu';
+import type { PhoneFact } from '../ui/menu/view';
+import type { Lesson } from '../ui/menu/lesson';
+import { Pairing } from '../ui/menu/pairing';
+import { wearing } from '../ui/menu/teams';
+import { t } from '../ui/menu/texts';
 import { BallTest } from './balltest';
 import { MatchHud } from './hud';
-import { PadNav, PauseMenu, type PauseKey } from './pause';
+import { PauseMenu } from './pause';
 
 const $ = <T extends HTMLElement>(id: string): T => {
   const el = document.getElementById(id);
@@ -35,8 +42,9 @@ const $ = <T extends HTMLElement>(id: string): T => {
 /**
  * Two modes. "match" (the default): 11 against 11 on a `Match`; the first phone (or the keyboard, with no phone) plays the home
  * team (blue), a second phone the away team (red), and the computer plays the side nobody plays. "practice": the empty pitch with
- * the two controllers, exactly as before. Chosen in the lobby or by the address: ?mode=practice or ?mode=match. For the tests the
+ * the two controllers, exactly as before. Chosen in the menus, or by the address: ?mode=practice or ?mode=match. For the tests the
  * address also takes ?seed=N (the match's seed), ?kickoff=0|1 (the team that kicks off), ?half=3|5|8 and ?difficulty=easy|normal|hard|legend.
+ * Any of these (or ?gfx=) skips the menus: only a small start card, and Enter or a stick starts (`direct`). ?menu=1 asks for the menus anyway.
  */
 type Mode = 'match' | 'practice';
 const params = new URLSearchParams(location.search);
@@ -53,13 +61,16 @@ let halfMinutes: HalfMinutes = (HALF_MINUTES_OPTIONS as readonly number[]).inclu
 let difficulty: Difficulty = (DIFFICULTIES as readonly string[]).includes(params.get('difficulty') ?? '') ? (params.get('difficulty') as Difficulty) : 'normal';
 const urlSeed = intParam('seed');
 const urlKickoff = intParam('kickoff') === 0 ? 0 : intParam('kickoff') === 1 ? 1 : null;
-/** The two teams of the match: the test teams unless the address says `?home=brazil&away=prompt-united` (any of the eight, by id). */
-const HOME_TEAM = teamById(params.get('home') ?? '') ?? HOME_TEST;
-const AWAY_TEAM = teamById(params.get('away') ?? '') ?? AWAY_TEST;
-const TEAMS = [HOME_TEAM, AWAY_TEAM] as const;
-/** What each side wears today: the away team changes when its first kit clashes. */
-const worn = resolveKits(HOME_TEAM, AWAY_TEAM);
-const KITS = [worn.home, worn.away] as const;
+/** [menu] An address with one of these goes straight to the game. */
+const direct = !params.has('menu') && ['mode', 'seed', 'kickoff', 'half', 'difficulty', 'gfx', 'home', 'away', 'ball'].some((name) => params.has(name));
+/** The two teams in the kits they wear (`kits.home` is the one drawn): the away team changes when its first kit clashes. */
+function dressed(home: Team, away: Team): readonly [Team, Team] {
+  return [home, resolveKits(home, away).awayChanged ? wearing(away, 'away') : away];
+}
+/** The two teams of the match: the test teams unless the address says `?home=brazil&away=prompt-united` (by id). [menu] The menus change them. */
+let teams: readonly [Team, Team] = dressed(teamById(params.get('home') ?? '') ?? HOME_TEST, teamById(params.get('away') ?? '') ?? AWAY_TEST);
+/** [menu] The match running is the computer's own, to look at behind the menus: nobody plays it and it counts for nothing. */
+let backdrop = false;
 
 const keyboard = new KeyboardController();
 keyboard.attach();
@@ -72,11 +83,11 @@ let manual = false;
 /** The match is held (half-time) until this time (ms). */
 let holdUntil = 0;
 let paused = false;
-/** The pause menu (Milestone 4, step 6): substitutions. Open while a person has paused a match; the human who paused it (0 or 1) drives it. */
+/** The substitutions list (Milestone 4, step 6), opened from the pause screen for the team of the human who paused. */
 let pauseMenu: PauseMenu | null = null;
 let pauseHuman = 0;
-const padNav = [new PadNav(), new PadNav()];
-let lobbyHidden = false;
+/** [menu] The menus: made in `boot`, before anything here uses them. */
+let front: Front;
 let roomCode = '';
 let pad = '';
 let stage: Stage | null = null;
@@ -87,8 +98,6 @@ let goalShow: GoalShow | null = null;
 let fps = 0;
 const dropped = [false, false];
 let hud: MatchHud;
-/** Full time was reached at this time (ms), for the pause before a kick button on the phone counts as "play again". */
-let fullTimeAt = 0;
 const prevKick = [false, false];
 /** Practice mode: the settled meaning of each controller's buttons (match mode has it in `match.control`). */
 const practiceModes = [new ModeTracker(), new ModeTracker()];
@@ -97,26 +106,18 @@ const room = new Room(
   {
     onJoin: (player, reconnect) => {
       dropped[player] = false;
-      if (reconnect && paused) {
-        paused = false;
-        pauseMenu?.close();
-        room.broadcastPause(false);
-        hud.say('', 0, performance.now());
-      }
+      if (reconnect && paused) setPaused(false);
       if (mode === 'match' && !started) rebuildMatchIfSeatsChanged();
-      else if (mode === 'match' && player === 1 && match && match.control && match.control.seats.length < 2) hud.say('Player 2 joins at the next match', 4000, performance.now());
-      renderPills();
+      if (front.closed) front.notice(mode === 'match' && player === 1 && match?.control && match.control.seats.length < 2 ? t.hud.joinsNext : t.hud.joined(player + 1), 4000);
+      front.changed();
     },
     onDrop: (player) => {
       dropped[player] = true;
       // a match waits for a phone that has a team: paused until it comes back
-      if (mode === 'match' && started && match && !match.finished && match.control && player < match.control.seats.length && !paused) {
-        paused = true;
-        room.broadcastPause(true);
-        hud.say(`Player ${player + 1} dropped. Paused until the phone is back`, 60000, performance.now());
-      }
+      if (mode === 'match' && started && match && !match.finished && match.control && player < match.control.seats.length && !paused) setPaused(true, player);
       if (mode === 'match' && !started) rebuildMatchIfSeatsChanged();
-      renderPills();
+      if (started || mode === 'practice') front.notice(t.hud.dropped(player + 1), 60000);
+      front.changed();
     },
     onFeint: (player, dir) => {
       if (goalShow?.holding) return; // a swipe during the replay is not kept for the kick-off
@@ -125,35 +126,33 @@ const room = new Room(
         if (idx >= 0) world.feint(idx, dir);
       } else world.feint(player, dir);
     },
-    onPause: (player) => setPaused(!paused, player),
-    onCalibrated: () => renderPills(),
+    onPause: (player) => {
+      if (front.lesson) front.send({ t: 'key', key: 'back', by: 0 }); // [menu] Pause on the phone skips the lesson
+      else if (paused || front.closed || front.state.screen === 'ready') setPaused(!paused, player);
+    },
+    onCalibrated: () => front.changed(),
   },
   () => performance.now(),
 );
 
 /**
- * Pauses or resumes the match (the phone's Pause button, or Escape on the computer). A person's pause during a match also opens the pause
- * menu for his team: substitutions, queued for the next stoppage. A pause the page makes by itself (a phone dropped) shows no menu.
+ * Pauses or resumes the game (the phone's Pause button, or Escape on the computer). While it is being played this also opens the pause
+ * screen; the substitutions in it are for the team of the human who paused, queued for the next stoppage.
  */
 function setPaused(on: boolean, human = 0): void {
   paused = on;
   room.broadcastPause(paused);
   if (!on) {
     pauseMenu?.close();
-    padNav[0]?.reset();
-    padNav[1]?.reset();
+    front.notice('', 0);
+    if (front.state.screen !== 'ready') front.close();
     return;
   }
-  if (mode === 'match' && started && match && !match.finished && pauseMenu) {
-    pauseHuman = Math.min(human, Math.max(0, (match.control?.seats.length ?? 1) - 1));
-    const seat = match.control?.seats[pauseHuman];
-    pauseMenu.open(seat ? (seat.team as 0 | 1) : 0);
-    const st = room.isConnected(pauseHuman) ? room.getInput(pauseHuman) : null;
-    padNav[pauseHuman]?.reset(st ? st.buttons : 0);
-  }
+  if (mode === 'match') pauseHuman = Math.min(human, Math.max(0, (match?.control?.seats.length ?? 1) - 1));
+  if (mode === 'practice' || (started && match && !match.finished)) front.paused();
 }
 
-// ------------------------------------------------------------------ lobby
+// ------------------------------------------------------------------ the room
 
 function showBanner(text: string | null): void {
   const b = $('banner');
@@ -172,57 +171,22 @@ function padOrigin(): string {
   return location.origin;
 }
 
-function renderQr(url: string): void {
-  const qr = qrcode(0, 'M');
-  qr.addData(url);
-  qr.make();
-  $('qr').innerHTML = qr.createSvgTag({ cellSize: 6, margin: 0, scalable: true });
-}
-
-function pillText(i: number, info: ControllerInfo): { text: string; cls: 'on' | 'drop' | '' } {
-  const team = mode === 'match' ? ` (${TEAMS[i]?.shortName})` : '';
-  if (info.connected) return { text: `Player ${i + 1}${team} connected`, cls: 'on' };
-  if (dropped[i]) return { text: `Player ${i + 1}${team} dropped, waiting to reconnect`, cls: 'drop' };
-  return { text: `Player ${i + 1}${team}: waiting`, cls: '' };
-}
-
-function renderPills(): void {
-  for (let i = 0; i < 2; i++) {
-    const el = $(`pill${i}`);
-    const { text, cls } = pillText(i, room.info(i));
-    el.classList.remove('on', 'drop');
-    el.textContent = text;
-    if (cls) el.classList.add(cls);
-  }
-}
-
-/** The lobby's buttons show the current mode and match options. */
-function renderLobbyChoices(): void {
-  for (const b of document.querySelectorAll<HTMLButtonElement>('#modeSeg button')) b.classList.toggle('on', b.dataset.mode === mode);
-  for (const b of document.querySelectorAll<HTMLButtonElement>('#halfSeg button')) b.classList.toggle('on', Number(b.dataset.half) === halfMinutes);
-  for (const b of document.querySelectorAll<HTMLButtonElement>('#diffSeg button')) b.classList.toggle('on', b.dataset.diff === difficulty);
-  $('matchOpts').classList.toggle('hidden', mode !== 'match');
-  $('kickoff').classList.toggle('hidden', mode !== 'match');
-  $('kickoffHint').classList.toggle('hidden', mode !== 'match');
-  $('lobby').classList.toggle('hidden', lobbyHidden);
-}
-
-async function startRoom(): Promise<void> {
-  const transport = new PeerHostTransport();
-  transport.onLink = (link) => room.handleLink(link);
-  transport.onError = (m) => showBanner(m);
-  try {
-    roomCode = await transport.open();
+/** [menu] Asks the pairing service for a room code, again and again until there is one; the menus say how it is going. */
+const pairing = new Pairing({
+  transport: () => {
+    const transport = new PeerHostTransport();
+    transport.onLink = (link) => room.handleLink(link);
+    // after the code is there a service error costs nothing: phones already linked stay linked, and the transport reconnects by itself
+    transport.onError = (m) => console.warn('pairing service:', m);
+    return transport;
+  },
+  opened: (code) => {
+    roomCode = code;
     pad = padUrl(padOrigin(), roomCode, import.meta.env.BASE_URL);
-    $('roomCode').textContent = roomCode;
-    $('padUrl').textContent = pad;
-    renderQr(pad);
-    showBanner(null);
-  } catch (err) {
-    $('roomCode').textContent = '----';
-    showBanner(`Pairing is not available: ${err instanceof Error ? err.message : String(err)}`);
-  }
-}
+  },
+  changed: () => front.roomStatus(pairing.status, roomCode, pad),
+  after: (ms, fn) => void setTimeout(fn, ms),
+});
 
 // ------------------------------------------------------------------ the match
 
@@ -231,11 +195,11 @@ function seatsNow(): { team: 0 | 1 }[] {
   return room.isReserved(1) ? [{ team: 0 }, { team: 1 }] : [{ team: 0 }];
 }
 
-/** A fresh match from the lobby's choices. The seed is the address's, or a new one each time (the host page may use a clock; the simulation never does). */
+/** A fresh match from the present choices. The seed is the address's, or a new one each time (the host page may use a clock; the simulation never does). */
 function rebuildMatch(seedOverride?: number): void {
   goalShow?.cancel();
   const seed = seedOverride ?? urlSeed ?? 1 + Math.floor(Math.random() * 0x7ffffffe);
-  match = new Match(HOME_TEAM, AWAY_TEAM, {
+  match = new Match(teams[0], teams[1], {
     seed,
     halfMinutes,
     difficulty,
@@ -246,9 +210,10 @@ function rebuildMatch(seedOverride?: number): void {
   });
   world = match.world;
   sound?.watch(match);
+  front.matchStarted(match);
+  backdrop = false;
   started = false;
   holdUntil = 0;
-  fullTimeAt = 0;
   prevKick[0] = prevKick[1] = false;
   refSeen = 0;
   subsSeen = 0;
@@ -260,48 +225,78 @@ function rebuildMatch(seedOverride?: number): void {
 }
 
 function rebuildMatchIfSeatsChanged(): void {
-  if (mode !== 'match' || started) return;
+  if (mode !== 'match' || started || backdrop) return;
   const had = match?.control?.seats.length ?? 0;
   if (had !== seatsNow().length) rebuildMatch();
 }
 
-/** Switch between the two modes (the lobby buttons; the address picks the first one). */
-function setMode(next: Mode): void {
-  if (next === mode && (next === 'practice' || match)) return;
+/** The bodies on the pitch now, so the same two teams are not built twice (the backdrop, then Quick match). */
+let bodies = '';
+function drawBodies(of: 'match' | 'practice' | 'lesson'): void {
+  const key = of === 'match' ? teams.map((x) => x.id + x.kits.home.main).join() : of;
+  if (key === bodies) return;
+  bodies = key;
+  const [blue, red] = PLAYER_LOOKS;
+  stage?.setPlayers(of === 'match' ? matchLooks(teams[0], teams[1]) : of === 'practice' ? PLAYER_LOOKS : [blue, red, { ...blue, number: 9, hair: 'curlyTop', height: 1.75 }]);
+}
+
+/** [menu] Everything stops and play is somewhere else: what every change of scene begins with. */
+function leave(next: Mode): void {
   goalShow?.cancel();
+  if (paused) {
+    paused = false;
+    room.broadcastPause(false);
+  }
+  pauseMenu?.close();
+  front.notice('', 0);
   mode = next;
   ballTest?.show(mode === 'practice');
-  const url = new URL(location.href);
-  url.searchParams.set('mode', mode);
-  history.replaceState(null, '', url);
-  paused = false;
-  pauseMenu?.close();
+  backdrop = false;
+  started = false;
   acc = 0;
-  if (mode === 'match') {
-    stage?.setPlayers(matchLooks(HOME_TEAM, AWAY_TEAM));
-    lobbyHidden = false;
-    $('overlay').classList.add('hidden');
-    hud.setTeams(HOME_TEAM, AWAY_TEAM);
-    hud.show(true);
-    rebuildMatch();
-  } else {
-    stage?.setPlayers(PLAYER_LOOKS);
-    match = null;
-    world = new World();
-    started = false;
-    lobbyHidden = false;
-    hud.show(false);
-  }
-  renderLobbyChoices();
-  renderPills();
+}
+
+/** [menu] The menus' choice: kick off now. */
+function startMatch(c: MatchChoice): void {
+  leave('match');
+  teams = [c.home, c.away];
+  halfMinutes = c.halfMinutes;
+  difficulty = c.difficulty;
+  drawBodies('match');
+  hud.setTeams(teams[0], teams[1]);
+  hud.show(true);
+  rebuildMatch();
+  kickOff();
+}
+
+/** [menu] A computer match to look at behind the menus. */
+function startBackdrop(home: Team, away: Team): void {
+  leave('match');
+  teams = dressed(home, away);
+  backdrop = true;
+  drawBodies('match');
+  hud.show(false);
+  match = new Match(home, away, { seed: urlSeed ?? 1 + Math.floor(Math.random() * 0x7ffffffe), halfMinutes: 8, difficulty: 'hard' });
+  world = match.world;
+  stage?.afterStep(world, true);
+}
+
+/** [menu] The empty pitch; with a lesson, the lesson's pitch and its helpers. */
+function startPractice(lesson?: Lesson): void {
+  leave('practice');
+  match = null;
+  world = lesson?.world ?? new World();
+  keyboard.used = !room.isReserved(0); // the arrows used in a menu do not make the keyboard a second player
+  drawBodies(lesson ? 'lesson' : 'practice');
+  hud.show(false);
+  stage?.afterStep(world, true);
 }
 
 function kickOff(): void {
-  if (mode !== 'match' || started || !match) return;
+  if (mode !== 'match' || started || backdrop || !match) return;
   started = true;
-  lobbyHidden = true;
   acc = 0;
-  $('lobby').classList.add('hidden');
+  front.close();
 }
 
 function playAgain(): void {
@@ -318,7 +313,7 @@ let subsSeen = 0;
 
 /** A shirt number for the caption: the player's place in his team's list. */
 function shirtNumber(m: Match, index: number): number | undefined {
-  return m.squads.playerOf(index)?.number ?? TEAMS[m.teamOf(index)].players[index % 11]?.number;
+  return m.squads.playerOf(index)?.number ?? teams[m.teamOf(index)].players[index % 11]?.number;
 }
 
 /**
@@ -353,6 +348,7 @@ function stepMatchOnce(inputs: (SimInput | null)[], feed: boolean, now: number):
   if (!m || m.finished) return;
   m.step([], inputs);
   sound?.step(m, now);
+  front.stepped(m);
   const ev = m.lastEvents;
   if (feed) stage?.afterStep(m.world, ev.restart === 'kickoff');
   // after a goal: the celebration, then the replay with the match held. Messages that belong to the kick-off wait for it (`afterReplay`)
@@ -361,11 +357,11 @@ function stepMatchOnce(inputs: (SimInput | null)[], feed: boolean, now: number):
   refereeCaptions(m, now);
   while (subsSeen < m.squads.book.made.length) {
     const c = m.squads.book.made[subsSeen++]!;
-    const on = TEAMS[c.team].players[c.bench]?.number;
-    const off = TEAMS[c.team].players[c.off]?.number;
-    afterReplay(() => hud.say(`Substitution ${TEAMS[c.team].shortName}: #${on ?? '?'} on for #${off ?? '?'}`, 3000, performance.now(), { priority: 1 }));
+    const on = teams[c.team].players[c.bench]?.number;
+    const off = teams[c.team].players[c.off]?.number;
+    afterReplay(() => hud.say(`Substitution ${teams[c.team].shortName}: #${on ?? '?'} on for #${off ?? '?'}`, 3000, performance.now(), { priority: 1 }));
   }
-  if (ev.goal >= 0) hud.say(`Goal ${TEAMS[ev.goal === 1 ? 1 : 0].shortName}`, 3500, now);
+  if (ev.goal >= 0) hud.say(`Goal ${teams[ev.goal === 1 ? 1 : 0].shortName}`, 3500, now);
   if (ev.halfTime) {
     afterReplay(() => {
       const t = performance.now();
@@ -375,8 +371,8 @@ function stepMatchOnce(inputs: (SimInput | null)[], feed: boolean, now: number):
   }
   if (ev.fullTime) {
     afterReplay(() => {
-      fullTimeAt = performance.now();
-      hud.say('Full time', 0, fullTimeAt);
+      front.fullTime();
+      hud.say('Full time', 0, performance.now());
     });
   }
 }
@@ -386,6 +382,12 @@ function stepMatchOnce(inputs: (SimInput | null)[], feed: boolean, now: number):
 function keyboardSlot(): number {
   for (let i = 0; i < 2; i++) if (!room.isReserved(i)) return i;
   return -1;
+}
+
+/** A phone's newest state; [menu] a button pressed in a menu and still held means nothing here until it is let go. */
+function padState(i: number): PadState | null {
+  const st = room.getInput(i);
+  return st && front.clean(i as 0 | 1, st);
 }
 
 function padToSim(s: PadState | null): SimInput | null {
@@ -399,13 +401,10 @@ function readInputs(now: number): (SimInput | null)[] {
   for (let i = 0; i < 2; i++) {
     world.setActive(i, room.isReserved(i) || i === kbSlot);
     let state: PadState | null = null;
-    if (room.isConnected(i)) state = room.getInput(i);
+    if (room.isConnected(i)) state = padState(i);
     else if (i === kbSlot) state = keyboard.read(now);
     out.push(padToSim(state));
-    if (!lobbyHidden && state && (Math.abs(state.stickX) > 25 || Math.abs(state.stickY) > 25)) {
-      lobbyHidden = true;
-      $('lobby').classList.add('hidden');
-    }
+    if (!front.closed && state && (Math.abs(state.stickX) > 25 || Math.abs(state.stickY) > 25)) front.close();
   }
   return out;
 }
@@ -415,21 +414,21 @@ const KICKS = BTN.pass | BTN.shoot | BTN.through | BTN.long;
 /**
  * Match mode: the inputs of the humans. Human 1 (home) is the first phone, or the keyboard when no phone is connected for it;
  * human 2 (away) is the second phone. A human with no controller does nothing (his player stands). Moving a stick closes the
- * lobby and kicks off, as in practice; at full time a kick button on a phone plays again.
+ * start card and kicks off, as in practice; at full time a kick button on a phone goes on to the result.
  */
 function readHumanInputs(now: number): SimInput[] {
   const seats = match?.control?.seats.length ?? 1;
   const out: SimInput[] = [];
   for (let h = 0; h < seats; h++) {
     let state: PadState | null = null;
-    if (room.isConnected(h)) state = room.getInput(h);
+    if (room.isConnected(h)) state = padState(h);
     else if (h === 0) state = keyboard.read(now);
     if (state && goalShow) state = { ...state, buttons: (state.buttons & ~KICKS) | goalShow.buttons(room.isConnected(h) ? h : 2, state.buttons & KICKS, paused) };
     const input = state ? inputFromPad(state) : { ...NO_INPUT };
     out.push(input);
     if (!started && state && (Math.abs(state.stickX) > 25 || Math.abs(state.stickY) > 25)) kickOff();
-    const kick = !!state && (state.buttons & (BTN.pass | BTN.shoot | BTN.through | BTN.long)) !== 0;
-    if (match?.finished && !goalShow?.active && kick && !prevKick[h] && now - fullTimeAt > 1500 && room.isConnected(h)) playAgain();
+    const kick = !!state && (state.buttons & KICKS) !== 0;
+    if (match?.finished && !goalShow?.active && kick && !prevKick[h] && room.isConnected(h)) front.skipToResult();
     prevKick[h] = kick;
   }
   return out;
@@ -492,6 +491,8 @@ let last = performance.now();
 let acc = 0;
 let frames = 0;
 let fpsT = last;
+/** [menu] The last frame was behind a painted screen: not drawn. */
+let wasUnseen = false;
 
 /**
  * The simulation keeps real time however slow drawing is: a slow frame is followed by as many fixed steps as it lasted, so a weak
@@ -530,14 +531,14 @@ function drawFrame(frameDt: number): void {
   if (mode === 'match' && match) {
     const seats = match.control?.seats.length ?? 0;
     if (goalShow?.active && !manual && goalShow.frame(frameDt, acc / SIM.dt, paused)) {
-      if (!goalShow.holding) hud.update(match, performance.now(), [HOME_TEAM, AWAY_TEAM]);
+      if (!goalShow.holding) hud.update(match, performance.now(), teams);
       return;
     }
     stage?.draw(world, frameDt, {
       controlled: (match.control?.snapshot() ?? []) as readonly number[],
       passTargets: Array.from({ length: seats }, (_, h) => match!.passPreview(h)),
     });
-    hud.update(match, performance.now(), [HOME_TEAM, AWAY_TEAM]);
+    if (!backdrop) hud.update(match, performance.now(), teams);
   } else {
     stage?.draw(world, frameDt);
   }
@@ -551,19 +552,43 @@ function frame(nowMs: number): void {
   if (realDt > MAX_CATCH_UP && realDt <= STALL && !paused && (mode !== 'match' || started)) noteBehind(realDt - MAX_CATCH_UP);
   last = nowMs;
   room.update();
+  front.poll(nowMs); // [menu]
   if (manual) {
     // a test drives the page (`__game.advance`), so the page neither steps nor draws by itself
     requestAnimationFrame(frame);
     return;
   }
-  if (mode === 'match') {
-    // the keyboard or a phone's stick closes the lobby and kicks off; nothing runs before that, and not while paused or held
+  // [menu] behind a painted screen nothing is simulated or drawn, except while Auto is still measuring the levels
+  const unseen = front.covers && !Graphics.current?.probingNow;
+  if (wasUnseen && !unseen) Graphics.current?.resetSample(); // the pause in drawing is not a slow frame
+  wasUnseen = unseen;
+  if (unseen) acc = 0;
+  else if (backdrop && match) {
+    // [menu] the computer's match behind the menus
+    const m = match;
+    acc += owed;
+    catchUp(() => {
+      m.step();
+      stage?.afterStep(m.world, m.lastEvents.restart === 'kickoff');
+    });
+    if (m.finished) startBackdrop(teams[0], teams[1]);
+  } else if (front.lesson) {
+    // [menu] the lesson: one person, two helpers
+    const lesson = front.lesson;
+    const you = padToSim(room.isConnected(0) ? padState(0) : keyboard.read(nowMs));
+    acc += owed;
+    catchUp(() => {
+      world.step(lesson.inputs(you));
+      lesson.after(you);
+      (practiceModes[0] as ModeTracker).update(world.ball.owner === 1 ? 'theirs' : world.ball.owner < 0 ? 'loose' : 'ours');
+      stage?.afterStep(world, lesson.moved);
+      lesson.moved = false;
+      sound?.practice(world, nowMs);
+    });
+    if (room.isConnected(0)) room.setPossession(0, (practiceModes[0] as ModeTracker).mode);
+  } else if (mode === 'match') {
+    // the keyboard or a phone's stick closes the start card and kicks off; nothing runs before that, and not while paused or held
     const humanIn = readHumanInputs(nowMs);
-    if (paused && pauseMenu?.isOpen && room.isConnected(pauseHuman)) {
-      // the phone's stick and Pass drive the pause menu (Shoot goes back)
-      const st = room.getInput(pauseHuman);
-      if (st) for (const k of (padNav[pauseHuman] as PadNav).read(st.stickX, st.stickY, st.buttons, nowMs)) pauseMenu.key(k);
-    }
     if (started && !paused && nowMs >= holdUntil && !goalShow?.holding) {
       acc += goalShow ? goalShow.pace(owed) : owed;
       catchUp(() => {
@@ -604,9 +629,9 @@ function frame(nowMs: number): void {
       room.setPossession(i, (practiceModes[i] as ModeTracker).mode);
     }
   }
-  drawFrame(frameDt);
+  if (!unseen) drawFrame(frameDt);
   sound?.setScene(goalShow?.holding ? 'replay' : 'live');
-  sound?.frame(nowMs, { playing: mode === 'match' ? started : lobbyHidden, paused, crowd: mode === 'match' });
+  sound?.frame(nowMs, { playing: mode === 'match' ? started : front.closed, paused, crowd: mode === 'match' });
 
   frames++;
   if (nowMs - fpsT >= 500) {
@@ -645,7 +670,7 @@ function ballOnScreen(): { pan: number; far: number } | null {
 
 function boot(): void {
   hud = new MatchHud();
-  sound = new GameSound({ lobby: document.getElementById('soundRow'), place: ballOnScreen });
+  sound = new GameSound({ lobby: null, place: ballOnScreen }) // [menu] its volumes are in Settings > Sound;
   pauseMenu = new PauseMenu({
     view: (team) => (match as Match).squads.view(team),
     request: (team, slot, bench) => {
@@ -655,77 +680,80 @@ function boot(): void {
     cancel: (team, slot) => {
       match?.squads.cancel(team, slot);
     },
-    close: () => setPaused(false),
-    footer: sound.row(),
+    close: () => pauseMenu?.close(), // back to the pause screen behind it
   });
-  hud.setTeams(HOME_TEAM, AWAY_TEAM);
+  hud.setTeams(teams[0], teams[1]);
   try {
-    stage = new Stage($<HTMLCanvasElement>('scene'), mode === 'match' ? matchLooks(HOME_TEAM, AWAY_TEAM) : PLAYER_LOOKS);
-    goalShow = new GoalShow(stage, (m, i, team) => ({ number: i >= 0 ? shirtNumber(m, i) : undefined, team: TEAMS[team].shortName, colour: KITS[team].main }));
+    stage = new Stage($<HTMLCanvasElement>('scene'), mode === 'match' ? matchLooks(teams[0], teams[1]) : PLAYER_LOOKS);
+    goalShow = new GoalShow(stage, (m, i, team) => ({ number: i >= 0 ? shirtNumber(m, i) : undefined, team: teams[team].shortName, colour: teams[team].kits.home.main }));
+    bodies = mode === 'match' ? teams.map((x) => x.id + x.kits.home.main).join() : 'practice';
   } catch (err) {
     stageError = err instanceof Error ? err.message : String(err);
     console.warn('3D scene could not start, the simulation and the link still run:', stageError);
     showBanner(`3D drawing is not available here (${stageError}). The link and simulation still run.`);
   }
-  if (mode === 'match') {
+  // [menu] what the menus may ask of this page
+  front = new Front(
+    {
+      startMatch,
+      startPractice: () => startPractice(),
+      startLesson: (lesson) => startPractice(lesson),
+      startBackdrop,
+      start: () => (mode === 'match' ? kickOff() : front.close()),
+      resume: () => setPaused(false),
+      substitutions: () => pauseMenu?.open((match?.control?.seats[pauseHuman]?.team ?? 0) as 0 | 1),
+      retryRoom: () => pairing.retry(),
+      phones: () => [0, 1].map((i) => ({ connected: room.isConnected(i), ready: room.info(i).calibrated, dropped: dropped[i] === true })) as [PhoneFact, PhoneFact],
+      pad: (i) => room.getInput(i),
+      phonesInMenu: (on) => room.setMenu(on),
+      now: () => ({ playing: backdrop || front?.lesson ? null : mode, match, teams, paused, canSubstitute: started && !!match && !match.finished }),
+      fps: () => fps,
+      stage: () => stage as StageHooks | null,
+      subs: pauseMenu,
+    },
+    direct ? 'ready' : 'title',
+  );
+  front.soundRow(sound.row());
+  front.boot();
+  if (direct && mode === 'match') {
     hud.show(true);
     rebuildMatch();
-    // the debug panel sits over the near side of the pitch: in a match it starts hidden (the ` key shows it)
-    $('overlay').classList.add('hidden');
+    front.render();
   }
+  // the debug panel sits over the near side of the pitch: it starts hidden (the ` key shows it), except in ?mode=practice
+  if (direct && mode === 'practice') $('overlay').classList.remove('hidden');
 
   window.addEventListener('keydown', (e) => {
     // The plan says "D", but D is also "move right" on the keyboard controller, so the toggle is the ` key.
     if (e.code === 'Backquote' && !e.repeat) $('overlay').classList.toggle('hidden');
-    // Escape pauses the match and opens the substitutions menu (match mode, after kick-off); with the menu open the arrows, Enter and Escape drive it
-    if (e.code === 'Escape' && !e.repeat) {
-      if (pauseMenu?.isOpen) pauseMenu.key('back');
-      else if (paused) setPaused(false);
-      else if (mode === 'match' && started && match && !match.finished) setPaused(true, 0);
+    // [menu] an open menu takes the keys it knows
+    if (front.key(e)) {
       e.preventDefault();
       return;
     }
-    if (pauseMenu?.isOpen) {
-      const keys: Record<string, PauseKey> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'confirm', NumpadEnter: 'confirm' };
-      const k = keys[e.code];
-      if (k) {
-        if (!e.repeat || k === 'up' || k === 'down') pauseMenu.key(k);
-        e.preventDefault();
-        return;
-      }
+    // Escape pauses the game and opens the pause screen
+    if (e.code === 'Escape' && !e.repeat) {
+      if (paused) setPaused(false);
+      else if (mode === 'practice' || (started && match && !match.finished)) setPaused(true, 0);
+      e.preventDefault();
+      return;
     }
     // Enter and Space skip the celebration and the replay (so does a fresh press of any kick button: see `readHumanInputs`)
     if ((e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space') && !e.repeat && !paused && goalShow?.skip()) {
       e.preventDefault();
       return;
     }
-    if ((e.code === 'Enter' || e.code === 'NumpadEnter') && !e.repeat && mode === 'match') {
-      if (match?.finished) playAgain();
+    if ((e.code === 'Enter' || e.code === 'NumpadEnter') && !e.repeat) {
+      if (mode === 'practice') front.close();
+      else if (match?.finished) front.skipToResult();
       else kickOff();
     }
   });
-  for (const b of document.querySelectorAll<HTMLButtonElement>('#modeSeg button')) b.addEventListener('click', () => setMode(b.dataset.mode === 'practice' ? 'practice' : 'match'));
-  for (const b of document.querySelectorAll<HTMLButtonElement>('#halfSeg button'))
-    b.addEventListener('click', () => {
-      halfMinutes = Number(b.dataset.half) as HalfMinutes;
-      renderLobbyChoices();
-      if (mode === 'match' && !started) rebuildMatch();
-    });
-  for (const b of document.querySelectorAll<HTMLButtonElement>('#diffSeg button'))
-    b.addEventListener('click', () => {
-      difficulty = (b.dataset.diff ?? 'normal') as Difficulty;
-      renderLobbyChoices();
-      if (mode === 'match' && !started) rebuildMatch();
-    });
-  $('kickoff').addEventListener('click', kickOff);
-  $('playAgain').addEventListener('click', playAgain);
-  // Keyboard play hides the lobby too, through readInputs (practice) and readHumanInputs (match).
-  renderLobbyChoices();
-  renderPills();
+  // Keyboard play closes the start card too, through readInputs (practice) and readHumanInputs (match).
   setInterval(renderOverlay, 200);
   // The frame loop stops in a hidden tab; the link keepalive must not.
   setInterval(() => room.update(), 250);
-  void startRoom();
+  pairing.start();
   requestAnimationFrame(frame);
 
   (window as unknown as { __game: unknown }).__game = {
@@ -751,8 +779,13 @@ function boot(): void {
     get stageError() {
       return stageError;
     },
+    /** [menu] Nothing but the game is on screen. */
     get lobbyHidden() {
-      return lobbyHidden;
+      return front.closed;
+    },
+    /** [menu] The front end, for the tests and the screenshots. */
+    get front() {
+      return front;
     },
     get world() {
       return world;
@@ -806,7 +839,7 @@ function boot(): void {
         if (!started && n > 0) kickOff();
         const inputs = readHumanInputs(now);
         for (let i = 0; i < n && !match.finished; i++) stepMatchOnce(inputs, opts.feed !== false, now);
-        hud.update(match, now, [HOME_TEAM, AWAY_TEAM]);
+        hud.update(match, now, teams);
       } else {
         const inputs = readInputs(now);
         for (let i = 0; i < n; i++) {

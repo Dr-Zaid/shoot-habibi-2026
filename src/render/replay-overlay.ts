@@ -3,8 +3,8 @@
  * elements made here, so index.html needs nothing. Every position is set from a number each frame, never by a CSS animation, so it always
  * agrees with the picture under it and stands still when the game is paused.
  *
- * The wipe is our own: a ball rolls across the screen and lays the mown grass down behind it; at the change the grass covers everything, and
- * then it rolls on and off the other side. With reduced motion the grass fades in and out instead.
+ * The wipe is our own: a ball rolls across the screen and pulls the coffee shop's striped awning (src/ui/menu/menu.css) behind it; at the change
+ * the cloth covers everything, and then it rolls on and off the other side. With reduced motion the cloth fades in and out instead.
  */
 
 export interface ReplayCaption {
@@ -20,20 +20,20 @@ export interface ReplayCaption {
 const STYLE = `
 .rp-wipe { position:fixed; inset:0; z-index:13; overflow:hidden; pointer-events:none; display:none; }
 .rp-turf { position:absolute; top:-2vh; bottom:-2vh; left:-24vw; width:148vw; transform-origin:0 0;
-  background:repeating-linear-gradient(90deg,#17552a 0 9.25vw,#0f4220 9.25vw 18.5vw);
-  border-left:.9vw solid #f3f6ee; border-right:.9vw solid #f3f6ee; box-shadow:0 0 0 .35vw #5ee08a; }
+  background:repeating-linear-gradient(90deg,#b4122e 0 9.25vw,#fff6e4 9.25vw 18.5vw);
+  border-left:.9vw solid #2a0b1c; border-right:.9vw solid #2a0b1c; box-shadow:0 0 0 .35vw #ffb51f; }
 .rp-ball { position:absolute; top:50%; left:0; width:22vh; height:22vh; margin:-11vh 0 0 -11vh; filter:drop-shadow(0 1.2vh 1vh rgba(0,0,0,.45)); }
 .rp-ball svg { position:absolute; inset:0; width:100%; height:100%; display:block; }
-.rp-tag { position:fixed; left:4.2vw; bottom:4.6vh; z-index:12; pointer-events:none; display:none; align-items:stretch; transform:skewX(-11deg);
-  font:700 clamp(13px,2vh,24px)/1 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; letter-spacing:.02em; color:#f3f6ee; }
-.rp-tag > span { display:flex; align-items:center; padding:.62em .85em; background:rgba(8,11,16,.74); }
-.rp-tag > span > b { transform:skewX(11deg); font-weight:700; white-space:nowrap; }
-.rp-tag .rp-word { background:#5ee08a; color:#07220f; letter-spacing:.16em; font-weight:800; }
+.rp-tag { position:fixed; left:4.2vw; bottom:4.6vh; z-index:12; pointer-events:none; display:none; align-items:stretch; overflow:hidden; border-radius:.25em;
+  font:400 clamp(16px,2.7vh,32px)/1 'Lalezar','Rubik',system-ui,sans-serif; color:#fff6e4; box-shadow:0 0 0 .14em #2a0b1c; }
+.rp-tag > span { display:flex; align-items:center; padding:.5em .7em .4em; background:#2a0b1c; }
+.rp-tag > span > b { font-weight:400; white-space:nowrap; }
+.rp-tag .rp-word { background:#ffb51f; color:#2a0b1c; }
 .rp-tag .rp-chip { width:.5em; padding:0; }
-.rp-tag .rp-min { color:#b9c4d0; font-variant-numeric:tabular-nums; }
-.rp-skip { position:fixed; right:4.2vw; bottom:4.9vh; z-index:12; pointer-events:none; display:none; color:rgba(243,246,238,.72);
-  font:600 clamp(11px,1.55vh,18px)/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; text-shadow:0 1px 3px rgba(0,0,0,.7); }
-html.replaying #hud, html.replaying #keys, html.replaying #banner { visibility:hidden; }
+.rp-tag .rp-min { color:#ffb51f; }
+.rp-skip { position:fixed; right:4.2vw; bottom:4.9vh; z-index:12; pointer-events:none; display:none; color:#fff6e4;
+  font:500 clamp(12px,1.8vh,20px)/1.6 'Rubik',system-ui,sans-serif; text-shadow:0 1px 3px rgba(0,0,0,.8); }
+html.replaying #hud, html.replaying #coach, html.replaying #banner { visibility:hidden; }
 `;
 
 /** A ball with one dark panel facing us and five round the rim. */
@@ -111,7 +111,7 @@ export class ReplayOverlay {
     const chip = part('rp-chip', '');
     chip.style.background = c.colour;
     const who = c.number === undefined ? c.team : `${c.number}  ${c.team}`;
-    this.tag.replaceChildren(part('rp-word', 'REPLAY'), chip, part('rp-who', c.ownGoal ? `${who} own goal` : who), part('rp-min', c.minute));
+    this.tag.replaceChildren(part('rp-word', 'Replay'), chip, part('rp-who', c.ownGoal ? `${who} own goal` : who), part('rp-min', c.minute));
   }
 
   /** The match display away (and the page's small print with it), or back. */

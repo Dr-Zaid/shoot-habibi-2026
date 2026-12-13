@@ -21,12 +21,15 @@
  *
  *   npm run test:e2e
  */
+import { launch } from './launch.mjs';
 import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
 import { readdirSync, existsSync, mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { menusClosed } from './menu-nav.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const PORT = Number(process.env.E2E_PORT ?? 5183);
@@ -90,16 +93,7 @@ try {
 
   const executablePath = findChromium();
   console.log(`chromium: ${executablePath}`);
-  browser = await chromium.launch({
-    executablePath,
-    headless: true,
-    args: [
-      '--use-angle=swiftshader',
-      '--enable-unsafe-swiftshader',
-      '--ignore-gpu-blocklist',
-      '--disable-features=WebRtcHideLocalIpsWithMdns',
-    ],
-  });
+  browser = await launch();
 
   const newPad = async (token, extraInit) => {
     const ctx = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 844, height: 390 }, hasTouch: true });
@@ -162,7 +156,7 @@ try {
   try {
     code = await waitFor(() => host.evaluate(() => window.__game?.roomCode || ''), 25000, 'a room code from the broker');
   } catch {
-    const banner = await host.evaluate(() => document.getElementById('banner')?.textContent ?? '');
+    const banner = await host.evaluate(() => document.getElementById('noCode')?.textContent ?? '');
     console.log('');
     console.log('BROKER NOT REACHABLE: the host page did not get a room code in 25 seconds.');
     console.log(`Page says: ${banner || '(nothing)'}`);
@@ -301,7 +295,7 @@ try {
   const hostSeesStick = (await ctl(0)).state;
   check('stick up is received by the host (stickY near +127)', hostSeesStick && hostSeesStick.stickY > 100, hostSeesStick ? `stickY=${hostSeesStick.stickY}` : 'no state');
   check('stick up moves Player 1 up the screen (+y) in window.__game', afterStick.y - before.y > 2, `dy=${(afterStick.y - before.y).toFixed(2)} m, dx=${(afterStick.x - before.x).toFixed(2)} m`);
-  check('lobby hid on the first stick movement', await host.evaluate(() => window.__game.lobbyHidden));
+  check('the start card closed on the first stick movement', await menusClosed(host));
   const jogSpeed = (await sim()).players[0].speed;
   check('neutral tilt = jog speed (about 4.5 m/s)', jogSpeed > 4.0 && jogSpeed < 5.0, jogSpeed.toFixed(2));
 
@@ -388,11 +382,15 @@ try {
   check('Pause works with a real touch tap (no click is made on the play screen)', true);
   await waitFor(() => pad1.evaluate(() => document.getElementById('overlayMsg').textContent === 'Paused'), 3000, 'Paused overlay on the phone');
   check('the phone shows "Paused"', true);
+  await waitFor(() => pad1.evaluate(() => window.__pad.state.menu && document.getElementById('bPass').textContent === 'OK' && document.getElementById('bShoot').textContent === 'Back'), 3000, 'OK and Back on the phone');
+  check('and its buttons say OK and Back while the pause screen is open', true);
   await tapSel(pad1, '#pauseBtn'); // the button must stay tappable under the overlay
   await waitFor(async () => !(await host.evaluate(() => window.__game.paused)), 5000, 'host resumed');
   check('tapping Pause again resumes', true);
   await waitFor(() => pad1.evaluate(() => document.getElementById('overlayMsg').textContent === ''), 3000, 'Paused overlay cleared');
   check('the phone clears its Paused overlay', true);
+  await waitFor(() => pad1.evaluate(() => !window.__pad.state.menu && document.getElementById('bPass').textContent === 'Pass' && document.getElementById('bShoot').textContent === 'Shoot'), 3000, 'Pass and Shoot on the phone');
+  check('and its buttons are Pass and Shoot again', true);
   const taps = await pad1.evaluate(() => window.__touchLog);
   check('on the play screen every touchstart is cancelled (so the page can never zoom)', taps.length >= 2 && taps.every((t) => t.prevented), JSON.stringify(taps.slice(0, 3)));
 
@@ -755,8 +753,8 @@ try {
   const dropT0 = Date.now();
   await waitFor(async () => !(await ctl(0)).connected, 15000, 'host notices pad 1 dropped');
   check('host notices a dropped controller', true, `${((Date.now() - dropT0) / 1000).toFixed(1)} s`);
-  const pillText = await host.evaluate(() => document.getElementById('pill0').textContent);
-  check('lobby shows the drop', /dropped/i.test(pillText), pillText);
+  const dropText = await host.evaluate(() => { const e = document.getElementById('notice'); return getComputedStyle(e).display === 'none' ? '(nothing shown)' : e.textContent; });
+  check('the screen says which player dropped', /player 1 dropped/i.test(dropText), dropText);
   const stopped = (await sim()).players[0].speed;
   check('the dropped controller\'s player stops', stopped < 0.2, stopped.toFixed(2));
 

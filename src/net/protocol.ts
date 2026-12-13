@@ -261,7 +261,9 @@ export type HostMessage =
   | { t: 'full' }
   | { t: 'ping'; id: number }
   | { t: 'possession'; v: Possession }
-  | { t: 'pause'; paused: boolean };
+  | { t: 'pause'; paused: boolean }
+  /** The stick and the buttons drive the menus on the big screen now (or the game again). A phone that does not know it keeps its play labels. */
+  | { t: 'menu'; on: boolean };
 
 export function isPadMessage(m: unknown): m is PadMessage {
   if (typeof m !== 'object' || m === null) return false;
@@ -298,6 +300,8 @@ export function isHostMessage(m: unknown): m is HostMessage {
       return o.v === 'attack' || o.v === 'defence';
     case 'pause':
       return typeof o.paused === 'boolean';
+    case 'menu':
+      return typeof o.on === 'boolean';
     default:
       return false;
   }

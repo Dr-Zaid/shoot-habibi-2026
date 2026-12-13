@@ -1,12 +1,12 @@
 /**
  * The match display of the host page: a small score and clock in the top left corner (team short names, score, match
- * minute and second), a one-line caption under it for a goal, half-time and the like, and, at full time, a small result card
- * near the top with "Play again". Everything is derived from the match's own state and drawn into the page's DOM; nothing
+ * minute and second, the cards shown), a one-line caption under it for a goal, half-time and the like, and, at full time, a small
+ * card near the top with the score, until the result screen opens (src/ui/menu/). Everything is derived from the match's own state and drawn into the page's DOM; nothing
  * here touches the simulation. The near side of the pitch (the lower part of the screen) is never covered.
  */
 import type { Team } from '../data/team';
-import { resolveKits } from '../render/kits';
 import type { Match } from '../sim/match';
+import { inkOn } from '../ui/menu/teams';
 
 const el = <T extends HTMLElement>(id: string): T => {
   const e = document.getElementById(id);
@@ -29,15 +29,17 @@ export class MatchHud {
   private lastClock = '';
   private lastAdded = '';
   private lastCaption = '';
+  private lastCards = '';
   private resultOn = false;
 
   /** Shows the two teams: short names and a chip in the kit colour each plays in. */
   setTeams(home: Team, away: Team): void {
     el('hudHome').textContent = home.shortName;
     el('hudAway').textContent = away.shortName;
-    const worn = resolveKits(home, away);
-    el('hudHomeChip').style.background = worn.home.main;
-    el('hudAwayChip').style.background = worn.away.main;
+    for (const [id, team] of [['hudHomeChip', home], ['hudAwayChip', away]] as const) {
+      el(id).style.background = team.kits.home.main;
+      el(id).style.color = inkOn(team.kits.home.main);
+    }
   }
 
   show(on: boolean): void {
@@ -90,6 +92,14 @@ export class MatchHud {
       this.lastAdded = added;
       this.added.textContent = added;
     }
+    let cards = '';
+    for (const e of match.refEvents) if (e.card === 'yellow' || e.card === 'red') cards += `${e.foulingTeam}${e.card === 'red' ? 'r' : 'y'}`;
+    if (cards !== this.lastCards) {
+      this.lastCards = cards;
+      for (const [id, team] of [['hudHomeCards', '0'], ['hudAwayCards', '1']] as const) {
+        el(id).innerHTML = [...cards.matchAll(/(\d)([yr])/g)].filter((c) => c[1] === team).map((c) => `<i class="${c[2]}c"></i>`).join('');
+      }
+    }
     if (this.captionUntil > 0 && now >= this.captionUntil) {
       this.captionUntil = 0;
       this.setCaption('');
@@ -113,7 +123,6 @@ const HudAdded = {
   make(clock: HTMLElement): HTMLElement {
     const span = document.createElement('span');
     span.id = 'hudAdded';
-    span.style.cssText = 'color:#f4c61c;margin-left:4px;';
     clock.after(span);
     return span;
   },

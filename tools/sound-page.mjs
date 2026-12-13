@@ -6,6 +6,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { clickItem } from '../tests/e2e/menu-nav.mjs';
 
 const PROJECT = join(import.meta.dirname, '..');
 if (!process.argv[2]) { console.error('usage: node tools/sound-page.mjs <output folder>'); process.exit(2); }
@@ -58,30 +59,19 @@ try {
     check((await state(page)).context === 'none', 'no audio before anybody touches the page');
     check(page.asked.length === 0 || (await page.evaluate(() => performance.getEntriesByType('paint').length)) > 0, 'the files are not asked for before the page is drawn');
     await page.screenshot({ path: join(OUT, 'lobby.png') });
-    // the pairing service may be down, so a QR code of the real size stands in for it
-    await page.evaluate(() => {
-      document.getElementById('qr').innerHTML = '<svg viewBox="0 0 10 10"><path d="M0 0h10v10H0z" fill="#000"/></svg>';
-      document.getElementById('roomCode').textContent = 'ABCD';
-      document.getElementById('padUrl').textContent = 'https://192.168.1.100:5243/pad/#ABCD';
-    });
+    // the pairing service may be down, so a made-up code stands in for it
+    await page.evaluate(() => window.__game.front.roomStatus('open', 'ABCD', 'https://192.168.1.100:5243/pad/?room=ABCD'));
     for (const height of [1000, 800, 777, 776, 720, 680]) {
       await page.setViewportSize({ width: 1280, height });
       await sleep(250);
-      const [over, without, qr] = await page.evaluate(() => {
-        const c = document.querySelector('.card'), row = document.getElementById('soundRow');
-        const over = c.scrollHeight - c.clientHeight;
-        row.style.display = 'none';
-        const without = c.scrollHeight - c.clientHeight;
-        row.style.display = '';
-        return [over, without, Math.round(document.querySelector('#qr svg').getBoundingClientRect().width)];
-      });
-      check(over <= 1 || over <= without, `the lobby card fits a ${height} px window (over by ${over} px, ${without} without the sound row; QR ${qr} px)`);
+      const box = await page.evaluate(() => { const r = document.querySelector('#menu .readyCard').getBoundingClientRect(); return [Math.round(r.top), Math.round(r.bottom), Math.round(document.querySelector('#qr svg').getBoundingClientRect().width)]; });
+      check(box[0] >= 0 && box[1] <= height && box[2] >= 140, `the start card fits a ${height} px window (${box[0]} to ${box[1]} px; QR ${box[2]} px)`);
     }
     await page.screenshot({ path: join(OUT, 'lobby-short.png') });
     await page.setViewportSize({ width: 1280, height: 800 });
 
-    await page.click('.sub'); // any click on the page
-    check(await until(page, () => window.__game.sound().context === 'running'), 'a click anywhere on the lobby starts the sound');
+    await page.click('.readyCard .logo'); // any click on the page
+    check(await until(page, () => window.__game.sound().context === 'running'), 'a click anywhere on the start card starts the sound');
     const cost = await page.evaluate(async () => { const s = await import('/src/audio/synth.ts'); const t = performance.now(); const each = []; for (const f of [() => s.makeKick(44100, 1, 0.9), () => s.makeFrame(44100, 1, 'bar'), () => s.makeNet(44100, 1)]) { const a = performance.now(); f(); each.push((performance.now() - a).toFixed(1)); } return each.join(', '); });
     console.log(`     one kick, one bar, one net are made in ${cost} ms`);
     check((await state(page)).scene === 'lobby', 'and before the kick-off the ground is only a murmur');
@@ -103,12 +93,16 @@ try {
     await page.keyboard.press('Escape');
     check(await until(page, () => window.__game.sound().scene === 'paused'), 'a pause is heard as a pause');
     await page.screenshot({ path: join(OUT, 'pause.png') });
-    await page.locator('#pauseMenu input').first().evaluate((i) => { i.value = '30'; i.dispatchEvent(new Event('input')); i.dispatchEvent(new Event('change')); });
-    await page.keyboard.press('ArrowDown'); // the menu is drawn afresh: the row must still be there, with its value
-    const after = await page.evaluate(() => ({ s: window.__game.sound().settings, row: document.querySelector('#pauseMenu .sound input')?.value, lobby: document.querySelector('#soundRow input')?.value }));
-    check(after.s.crowd === 0.3 && after.s.muted === false && after.row === '30' && after.lobby === '30', 'the pause menu sets the crowd volume (and unmutes), and the lobby shows the same');
-    await page.locator('#pauseMenu .mute').click();
-    check((await state(page)).settings.muted === true && (await page.evaluate(() => window.__game.paused)), 'its Mute button mutes and the match stays paused');
+    // the volumes are in Settings > Sound, which opens from the pause screen too
+    await clickItem(page, 'settings');
+    await clickItem(page, 'tab', 'sound');
+    await clickItem(page, 'sound:volume0', '3');
+    const after = await page.evaluate(() => ({ s: window.__game.sound().settings, shown: document.querySelectorAll('#menu [data-f="sound:volume0"] .fill').length }));
+    check(after.s.crowd === 0.3 && after.s.muted === false && after.shown === 4, 'Settings sets the crowd volume (and unmutes), and shows it');
+    await page.screenshot({ path: join(OUT, 'settings-sound.png') });
+    await clickItem(page, 'sound:on', 'off');
+    check((await state(page)).settings.muted === true && (await page.evaluate(() => window.__game.paused)), 'its switch mutes and the match stays paused');
+    await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
     check(await until(page, () => window.__game.sound().scene === 'live'), 'and back to live');
 
@@ -143,7 +137,7 @@ try {
     // (a browser without a graphics card draws about a frame a second here, so progress is waited for, never timed)
     check(await wait((x) => x.steps > from + 60 && x.context !== 'running'), 'the match runs on while sound is blocked');
     await page.screenshot({ path: join(OUT, 'click-for-sound.png') });
-    await page.mouse.click(1280 - 70, 28);
+    await page.mouse.click(640, 30);
     check(await wait((x) => x.context === 'running'), 'a click on it starts the sound');
     check(await wait((x) => x.chip === ''), 'and the chip goes away');
     check(said.every((x) => !x.broken), 'nothing broke');
@@ -152,7 +146,7 @@ try {
   {
     // sound that fails must not touch the game: half the files refused, the rest rubbish
     const page = await open(undefined, '', (p) => p.route('**/assets/sound/*.mp3', (r) => (/roar|bed/.test(r.request().url()) ? r.abort() : r.fulfill({ status: 200, contentType: 'audio/mpeg', body: 'not a sound' }))));
-    await page.click('.sub');
+    await page.click('.readyCard .logo');
     await page.evaluate(() => window.__game.kickOff());
     check(await until(page, () => window.__game.summary().steps > 120, 60000), 'with every file broken the match plays on');
     const r = await page.evaluate(() => ({ steps: window.__game.summary().steps, s: window.__game.sound() }));
@@ -163,13 +157,13 @@ try {
   {
     // a browser with no audio at all
     const page = await open(undefined, '', (p) => p.addInitScript(() => { window.AudioContext = class { constructor() { throw new Error('no audio here'); } }; }));
-    await page.click('.sub');
+    await page.click('.readyCard .logo');
     await page.evaluate(() => window.__game.kickOff());
     check((await until(page, () => window.__game.summary().steps > 120, 60000)) && page.errors.length === 0, 'with no audio device the match plays on');
     await page.context().close();
   }
   {
-    // untouched, the practice lobby must not ask for anything (the page reports by itself, as above)
+    // untouched, the practice start card must not ask for anything (the page reports by itself, as above)
     const said = [];
     const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1280, height: 800 } });
     const quiet = await context.newPage();
@@ -177,7 +171,7 @@ try {
     await quiet.addInitScript(() => setInterval(() => { const e = document.getElementById('soundChip'); if (e && window.__game) console.log('SND ' + e.classList.contains('on') + ' ' + window.__game.sound().context); }, 250));
     await quiet.goto(`${BASE}/?gfx=low&mode=practice`);
     for (let i = 0; i < 200 && said.length < 24; i++) await sleep(150);
-    check(said.length >= 24 && said.every((x) => x === 'false none'), 'the practice lobby, untouched, asks for nothing and makes no sound');
+    check(said.length >= 24 && said.every((x) => x === 'false none'), 'the practice start card, untouched, asks for nothing and makes no sound');
     await quiet.screenshot({ path: join(OUT, 'practice-lobby.png') });
     await context.close();
     const page = await open(undefined, '&mode=practice');

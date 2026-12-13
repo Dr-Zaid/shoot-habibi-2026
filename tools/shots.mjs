@@ -2,7 +2,7 @@
 // Usage: node tools/shots.mjs <output folder> [practice|match] [name tag for the match pictures]
 //   practice (the default): the practice game, as before. Starts its own dev server on port 5193, pairs a simulated iPhone 11
 //     (896 x 414), saves numbered PNGs, stops the server.
-//   match (Milestone 3, step 7): the match page, with no phone: the lobby with the mode choice, the kick-off, open play, the controlled
+//   match (Milestone 3, step 7): the match page, with no phone: the start card (the menus have their own tool: tools/menu-shots.mjs), the kick-off, open play, the controlled
 //     player's marker, a shot (the scripted keyboard counter-attack of tests/e2e/match-scenario.mjs), a goal with the score display,
 //     a goalkeeper's dive, his time on the ground and his hold, half time, full time and the debug panel with the motion time. The
 //     page is put in manual mode and moved with `__game.advance`, so full time is reached by stepping the simulation (no drawing,

@@ -3,23 +3,25 @@
  * (`node tests/e2e/match-keyboard.mjs`), on its own dev server and headless Chromium.
  *
  * Part A needs no network: the host page in match mode at Easy with a fixed seed, driven only by keyboard events.
- *   - the lobby offers Match (default) and Practice, the half length and the difficulty; nothing runs behind it (the clock counts
- *     every step); Enter kicks off;
+ *   - an address with parameters shows no menus, only the start card; nothing runs behind it (the clock counts every step); Enter kicks off;
+ *   - the menus (src/ui/menu/, `?menu=1` beside the other parameters) are walked with the keyboard and the mouse as a visitor would: title,
+ *     connect, the offer of the lesson, main menu, Practice and back, teams, match settings (half length and difficulty), Kick off;
  *   - in real time, holding a key moves the home team's controlled player and the clock and the page's score display run;
  *   - the scripted counter-attack (tests/e2e/match-scenario.mjs: pass to a teammate, control moves to him, run, shoot) is played in
  *     bounded attempts (seeds 1 to 10, one page, `__game.restart(seed)` between them) against the computer at Easy; it must pass to
  *     a teammate, shoot and score, and the score on the page's display (#hudScore) must read 1 - 0 for the home team;
- *   - the match page is played to full time (stepping the simulation without drawing), where the result card and "Play again" appear,
- *     and Play again starts a new match at 0 - 0.
+ *   - the match page is played to full time (stepping the simulation without drawing), where the small card with the score appears, then
+ *     the result screen with the same score, and its Rematch starts a new match at 0 - 0.
  * Part B needs the public PeerJS broker (exit code 2 if it cannot be reached, as in the pairing test; part A is reported either way):
  *   - a simulated phone (the pairing test's pad, touch and a faked motion sensor) becomes Player 1, the home team's human; its stick
- *     closes the lobby and kicks off and moves a home player; with a second phone joining before kick-off, that one is Player 2, the
+ *     closes the start card and kicks off and moves a home player; with a second phone joining before kick-off, that one is Player 2, the
  *     away team's human, and moves an away player.
  *
  * Hooks into the host page, listed so nothing is hidden (all in window.__game, src/host/main.ts): `manual` (stop the page stepping and
  * drawing by itself: a headless browser is slower than real time), `advance(n)` (read the keyboard once, run n 60 Hz steps), `restart(seed)`,
  * `summary()`, `match`, and the placing calls named in tests/e2e/match-scenario.mjs. The address takes ?seed= ?kickoff=0 ?difficulty=.
  */
+import { launch } from './launch.mjs';
 import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
 import { readdirSync, existsSync } from 'node:fs';
@@ -27,6 +29,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { keySet, playCounterAttack } from './match-scenario.mjs';
+import { choiceText, clickItem, menusClosed, pressKey, screenOf, waitScreen } from './menu-nav.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const PORT = Number(process.env.E2E_PORT ?? 5183);
@@ -82,11 +85,7 @@ try {
   await server.listen();
   console.log(`dev server on ${BASE}`);
   const executablePath = findChromium();
-  browser = await chromium.launch({
-    executablePath,
-    headless: true,
-    args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--disable-features=WebRtcHideLocalIpsWithMdns'],
-  });
+  browser = await launch();
 
   // ================================================================ part A: the keyboard
   const ctx = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1280, height: 720 } });
@@ -100,33 +99,59 @@ try {
 
   check('the host page opens in Match mode by default', (await g(() => window.__game.mode)) === 'match');
   check('3D scene started (WebGL)', (await g(() => window.__game.stageError)) === '', await g(() => window.__game.stageError));
-  const lobby = await g(() => ({
-    modes: [...document.querySelectorAll('#modeSeg button')].map((b) => `${b.textContent}${b.classList.contains('on') ? '*' : ''}`),
-    halves: [...document.querySelectorAll('#halfSeg button')].map((b) => `${b.textContent}${b.classList.contains('on') ? '*' : ''}`),
-    diffs: [...document.querySelectorAll('#diffSeg button')].map((b) => `${b.textContent}${b.classList.contains('on') ? '*' : ''}`),
-    shown: !document.getElementById('lobby').classList.contains('hidden'),
-  }));
-  check('the lobby offers Match (selected) and Practice', lobby.shown && lobby.modes.join() === 'Match*,Practice', lobby.modes.join());
-  check('the lobby offers 3, 5 (selected) and 8 minute halves', lobby.halves.join() === '3 min,5 min*,8 min', lobby.halves.join());
-  check('the lobby offers Easy (from the address), Normal, Hard and Legend', lobby.diffs.join() === 'Easy*,Normal,Hard,Legend', lobby.diffs.join());
+  check('an address with parameters shows only the start card, not the menus', (await screenOf(host)) === 'ready' && (await host.isVisible('#menu button[data-f="start"]')), await screenOf(host));
   await sleep(1200);
-  check('nothing runs behind the lobby: the clock has not moved', (await sum()).steps === 0);
+  check('nothing runs behind the start card: the clock has not moved', (await sum()).steps === 0);
 
-  // the lobby's own buttons: the half length and the mode switch rebuild the match before kick-off
-  await host.click('#halfSeg button[data-half="3"]');
-  check('choosing 3 minute halves rebuilds the match (3 minute halves)', (await g(() => window.__game.match.halfMinutes)) === 3);
-  await host.click('#halfSeg button[data-half="5"]');
-  await host.click('#modePractice');
-  check('the Practice button switches to the practice game (the empty pitch, two bodies)', (await g(() => window.__game.mode === 'practice' && window.__game.match === null && window.__game.world.players.length)) === 2);
-  await host.click('#modeMatch');
-  check('the Match button switches back (22 players)', (await g(() => window.__game.mode === 'match' && window.__game.world.players.length)) === 22);
+  // ---- the menus, on their own page: the way of a first visit, with the keyboard and the mouse
+  {
+    const menu = await (await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1280, height: 720 } })).newPage();
+    menu.on('pageerror', (e) => console.log(`[menu] pageerror: ${e.message}`));
+    await menu.goto(`${BASE}/?menu=1&seed=1&kickoff=0&gfx=minimum`);
+    await waitScreen(menu, 'title', 20000);
+    const m = (fn, arg) => menu.evaluate(fn, arg);
+    check('the menus open on the title, over a match of the computer against itself', await m(() => window.__game.match !== null && window.__game.match.control === null && !window.__game.started));
+    await pressKey(menu, 'Enter', 'connect');
+    check('a first visit goes on to connecting a phone, with the keyboard offered', (await menu.textContent('#menu button[data-f="play"]')).includes('Play with the keyboard'));
+    await pressKey(menu, 'Enter', 'welcome');
+    await clickItem(menu, 'skip');
+    await waitScreen(menu, 'main');
+    const modes = await m(() => ['quick', 'exhibition', 'cup', 'practice'].map((id) => document.querySelector(`#menu button[data-f="${id}"]`)?.querySelector('b')?.textContent));
+    check('the main menu offers Quick match, Exhibition, Cup and Practice', modes.join() === 'Quick match,Exhibition,Cup,Practice', modes.join());
+    check('and the focus is on Quick match', await m(() => document.querySelector('#menu button.f')?.dataset.f === 'quick'));
+    await clickItem(menu, 'practice');
+    await waitScreen(menu, 'none');
+    check('Practice switches to the practice game (the empty pitch, two bodies)', (await m(() => window.__game.mode === 'practice' && window.__game.match === null && window.__game.world.players.length)) === 2);
+    await pressKey(menu, 'Escape', 'pause');
+    check('Escape pauses it', await m(() => window.__game.paused));
+    await clickItem(menu, 'quit');
+    await waitScreen(menu, 'main');
+    check('Quit to menu goes back to the main menu, with the computer\'s match behind it again (22 players)', (await m(() => window.__game.mode === 'match' && !window.__game.paused && window.__game.world.players.length)) === 22);
+    await clickItem(menu, 'exhibition');
+    await waitScreen(menu, 'teams');
+    await menu.keyboard.press('Enter');
+    await pressKey(menu, 'Enter', 'setup');
+    const halves = await choiceText(menu, 'half');
+    check('the match settings offer 3, 5 (selected) and 8 minute halves', halves === '3 min,5 min*,8 min', halves);
+    const diffs = await choiceText(menu, 'difficulty');
+    check('and Easy (selected for a new player), Normal, Hard and Legend', diffs === 'Easy*,Normal,Hard,Legend', diffs);
+    await clickItem(menu, 'half', '3');
+    await clickItem(menu, 'difficulty', 'hard');
+    await clickItem(menu, 'kickOff');
+    await waitScreen(menu, 'none');
+    const made = await m(() => ({ half: window.__game.match.halfMinutes, diff: window.__game.match.difficulty, started: window.__game.started, humans: window.__game.match.control.seats.length, players: window.__game.world.players.length }));
+    check('Kick off starts a match with those choices (3 minute halves, Hard, one human, 22 players)', made.half === 3 && made.diff === 'hard' && made.started && made.humans === 1 && made.players === 22, JSON.stringify(made));
+    check('and the menus are gone', await menusClosed(menu));
+    await menu.context().close();
+  }
+
   // a fresh match with the address's seed, for the real-time smoke check
   await g(() => { window.__game.restart(1); window.__game.manual = false; });
 
   // Enter kicks off; then, in real time, holding D moves the home team's controlled player to the right
   await host.keyboard.press('Enter');
   await waitFor(() => g(() => window.__game.started), 3000, 'kick-off by Enter');
-  check('Enter kicks off and the lobby closes', await g(() => document.getElementById('lobby').classList.contains('hidden')));
+  check('Enter kicks off and the start card closes', await menusClosed(host));
   const s0 = await sum();
   const x0 = await g((i) => window.__game.match.world.players[i].x, s0.controlled[0]);
   check('the keyboard is the home team\'s human: he controls a home player (index below 11)', s0.controlled.length === 1 && s0.controlled[0] < 11, JSON.stringify(s0.controlled));
@@ -213,12 +238,17 @@ try {
   const fin = await sum();
   check('the match reaches full time (state fullTime, 90:00 on the clock)', fin.finished && fin.state === 'fullTime' && fin.clock.minute === 90, JSON.stringify(fin.clock));
   await g(() => window.__game.advance(1, { draw: 2 }));
-  const card = await g(() => ({ on: document.getElementById('result').classList.contains('on'), text: document.getElementById('resultScore').textContent, top: document.getElementById('result').getBoundingClientRect().bottom }));
+  const card = await g(() => ({ on: document.getElementById('result').classList.contains('on') && getComputedStyle(document.getElementById('result')).display !== 'none', text: document.getElementById('resultScore').textContent, top: document.getElementById('result').getBoundingClientRect().bottom }));
   check('full time shows the result card with the score', card.on && /^HOM \d+ - \d+ AWY$/.test(card.text), card.text);
-  check('the result card stays in the top third of the screen (the near side stays clear)', card.top < 720 / 3 + 40, `bottom at ${card.top.toFixed(0)} px of 720`);
-  await host.click('#playAgain');
+  check('the result card stays in the top third of the screen (the near side stays clear)', card.top > 0 && card.top < 720 / 3 + 40, `bottom at ${card.top.toFixed(0)} px of 720`);
+  await waitScreen(host, 'result', 8000);
+  const final = await g(() => ({ score: document.getElementById('finalScore').textContent, stats: [...document.querySelectorAll('#menu .stat span')].map((e) => e.textContent).join() }));
+  check('a moment later the result screen opens with the same score and the numbers of the match', card.text.includes(final.score) && final.stats === 'Shots,On target,Possession,Passes completed,Cards', `${final.score} ${final.stats}`);
+  await clickItem(host, 'rematch');
   const again = await sum();
-  check('Play again starts a new match at 0 - 0 with the clock at 00:00', again.started && !again.finished && again.score.join('-') === '0-0' && again.steps === 0, JSON.stringify(again.score));
+  const same = await g(() => ({ teams: window.__game.match.teams.map((t) => t.shortName).join(), diff: window.__game.match.difficulty }));
+  check('Rematch is the same match again: the same teams and difficulty', same.teams === 'HOM,AWY' && same.diff === 'easy', JSON.stringify(same));
+  check('Rematch starts a new match at 0 - 0 with the clock at 00:00', again.started && !again.finished && again.score.join('-') === '0-0' && again.steps === 0, JSON.stringify(again.score));
   await g(() => { window.__game.manual = true; });
 
   // ================================================================ part B: a phone
@@ -270,16 +300,17 @@ try {
   const sumB = () => hostB.evaluate(() => window.__game.summary());
 
   const pad1 = await connect('tok-match-1');
-  check('phone 1 is Player 1, shown for the home team in the lobby', (await hostB.evaluate(() => document.getElementById('pill0').textContent)).includes('Player 1 (HOM) connected'), await hostB.evaluate(() => document.getElementById('pill0').textContent));
+  const pill = await waitFor(() => hostB.evaluate(() => { const x = document.getElementById('pill0').textContent; return x.includes('You are in!') && x; }), 5000, 'the phone shown as ready');
+  check('phone 1 is Player 1, shown for the home team on the start card', pill.includes('Player 1 (HOM)') && pill.includes('You are in!'), pill);
   check('with one phone the match has one human (the computer plays the away team)', (await hostB.evaluate(() => window.__game.match.control.seats.length)) === 1);
-  check('nothing has started yet (the phone waiting in the lobby does not kick off)', !(await sumB()).started);
-  // the stick: up and right; it closes the lobby and kicks off
+  check('nothing has started yet (the phone waiting at the start card does not kick off)', !(await sumB()).started);
+  // the stick: up and right; it closes the start card and kicks off
   const before = await hostB.evaluate(() => { const m = window.__game.match; const p = m.world.players[m.controlled(0)]; return { i: m.controlled(0), x: p.x, y: p.y }; });
   await pad1.mouse.move(150, 250);
   await pad1.mouse.down();
   await pad1.mouse.move(185, 215, { steps: 4 });
   await waitFor(async () => (await sumB()).started, 5000, 'kick-off by the phone\'s stick');
-  check('the phone\'s stick closes the lobby and kicks off', await hostB.evaluate(() => document.getElementById('lobby').classList.contains('hidden')));
+  check('the phone\'s stick closes the start card and kicks off', await menusClosed(hostB));
   await waitFor(async () => (await sumB()).steps > 120, 60000, 'steps after the phone kick-off');
   const after = await hostB.evaluate((i) => { const p = window.__game.match.world.players[i]; return { x: p.x, y: p.y, team: window.__game.match.teamOf(i), human: window.__game.match.control.humanOf(i) }; }, before.i);
   await pad1.mouse.up();
