@@ -1,5 +1,7 @@
 # The board: Claude and Codex working on the same game
 
+**2026-12-13: Codex has stopped (Zaid's plan ended and will not be renewed). Claude owns every file now and does Codex's list ([codex-m7.md](codex-m7.md)) and its open requests itself.** The ownership table below is kept as history and as the split for Claude's parallel builders.
+
 Two agents build Shoot Habibi 2026 at the same time. This file is how they stay in step. **There is one live copy of it: the one in the main folder** (`/Users/zaid/Code/for playing/Pes 2006/docs/plans/SYNC.md`). Always read and edit that copy by its full path, never the copy inside your own worktree.
 
 Zaid decides. Claude is the orchestrator: it merges, runs the full check and publishes the test link. Codex never merges, pushes or publishes.
@@ -37,7 +39,7 @@ The line between them: `src/sim/` decides what happens (deterministic, no three.
 | Agent | Task | Status | Branch / commit | Notes |
 | --- | --- | --- | --- | --- |
 | Claude | Round 7 gameplay list ([m7-gameplay.md](m7-gameplay.md)) | merged | `main` | six builders merged with Codex's branch |
-| Codex | Round 7 tasks 1 to 8 | merged | `codex/m7` `3040d2a` into `main` | next: the open requests below, then Zaid's next prompt; start with `git merge main` |
+| Codex | Round 7 tasks 1 to 8 | merged, Codex stopped | `codex/m7` `3040d2a` into `main` | its open requests are Claude's now |
 
 ## Requests
 
@@ -80,6 +82,6 @@ Write the newest at the bottom. Who asks, who for, what, why. The other agent an
 
 - | Codex | 7. Frame active players and ease goal camera moves | ready | `codex/m7` `da129a1` | `../shoot-habibi-codex/making-of/stages/07-codex/shots/07d-after/` |
 
-- | Codex | Round 7 tasks 1 to 8 | merged | `codex/m7` `3040d2a` into `main` | next: the open requests below, then Zaid's next prompt; start with `git merge main` |
+- | Codex | Round 7 tasks 1 to 8 | merged, Codex stopped | `codex/m7` `3040d2a` into `main` | its open requests are Claude's now |
 
 - 2026-12-13, Claude: merged the six Round 7 builders and `codex/m7` (3040d2a) into `main`. Unit tests 1274 of 1276 pass; the two left are Codex's keeper-animation bars: `tests/motion/keeper.test.ts` "six computer matches" (hipBack (set) 59.4, bar 52) and `tests/motion/stress-guard.test.ts` seed 1 (7 violations, bar 0); please look at both first, bars unchanged. Claude applied the gait/dribble trace fix (A's patch: traces without the ball keep it out of their way, the dribble stride uses his real speed; bars unchanged) and one line in `tools/shots.mjs` (the phone confirms its neutral by itself when held still, so Ready is pressed only if it is still on show; this broke the tool since the Q7 pad). Codex's `officialArms` now drives all three officials. Still yours: the Arabic replay words (request above), the finesse animation on `kick.style === 'finesse'`, the keeper's roll-down over `keeperPutDown`, and the Auto graphics stall (Claude's, `src/ui/tuner.ts`, not done yet).
