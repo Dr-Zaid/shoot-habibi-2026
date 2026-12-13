@@ -22,3 +22,9 @@ Reviewed headless captures in `making-of/stages/07-codex/shots/03c-after/`. Fram
 Matched turf and player light decay at midfield, varied the cut and sheen, rotated boot shadows along the sole and adjusted haze, leather and skin. Reviewed four angles at Minimum, Medium and Ultra.
 
 Reviewed headless captures in `making-of/stages/07-codex/shots/04-after/`. Frame ms on M1 Max at 1440×810, DPR 1, uncapped, Minimum through Ultra in order — 3.50 / 2.99 / 3.78 / 4.09 / 4.56. Fast verification including timing, production build and chunk budgets passed.
+
+## 5. Vary jawlines, expression, hand proportions and kit folds · 2026-12-13
+
+Local jaw shaping, exertion and focus, keeper expression, hair highlights, skin shading, wrist shape, glove padding, sock ribbing and boot finish. Close shirts follow shoulder rotation. Checked face, lineup, sprint, keeper and match views.
+
+Reviewed headless captures in `making-of/stages/07-codex/shots/05-after/`. Frame ms on M1 Max at 1440×810, DPR 1, uncapped, Minimum through Ultra in order — 3.44 / 2.95 / 3.57 / 4.19 / 4.23. Fast verification including timing, production build and chunk budgets passed.

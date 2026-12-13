@@ -157,7 +157,7 @@ export function fleshRows(ref: Skeleton, bind: Float64Array, skel: Skeleton): Fl
     else if (main === J.spine || (main === J.chest && helperOf < 0)) s = [k * (1 + (b - 1) * 1.3), k * b, k];
     else if (main === J.neck) s = [k * (1 + (b - 1) * 0.9), k * (1 + (b - 1) * 0.9), k];
     else if (j === J.ankleL || j === J.ankleR || j === J.toeL || j === J.toeR) s = [k, k, k];
-    else if (j === J.wristL || j === J.wristR) s = [k * (1 + (b - 1) * 0.5), k * (1 + (b - 1) * 0.5), k];
+    else if (j === J.wristL || j === J.wristR) s = [k * (0.97 + (b - 1) * 0.6), k * (1.035 + (b - 1) * 0.75), k];
     for (let a = 0; a < 3; a++) inv2[a] = -at.rot[j * 4 + a]!;
     inv2[3] = at.rot[j * 4 + 3]!;
     for (let c = 0; c < 4; c++) {

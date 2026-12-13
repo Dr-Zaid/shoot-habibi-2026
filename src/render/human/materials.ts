@@ -196,12 +196,16 @@ const DRESS = `
       base = mix( base, vNumTone, numberHere );
       numberHere = max( numberHere, edge );
     }
+    if ( vPart == 6 ) base *= .95 + .05*cos(uv.x*640.)*(1.-smoothstep(.001,.006,fwidth(uv.x)));
+    if ( vPart == 7 ) base *= .93 + .12 * zone.g;
     if ( vPart == 9 ) base *= 0.35;
     float glove = 0.0;
     if ( vPart == 8 ) {
       float w = max( fwidth( vSpot.x ), 0.004 );
       glove = smoothstep( 0.435 - w, 0.435 + w, vSpot.x );
       base = mix( base, vTrimTone, glove );
+      float pad = smoothstep(.48, .5, vSpot.x) * (1. - smoothstep(.54, .57, vSpot.x));
+      base = mix(base, vMain, .35 * pad * glove);
       // the strap round the wrist
       base = mix( base, vMain * 0.45, glove * smoothstep( 0.475 + w, 0.475 - w, vSpot.x ) );
     }
@@ -281,7 +285,7 @@ uniform mat4 projectionMatrix;\nuniform int who;\n${ROWS}${PAINT_SKIN}${shader.f
     f = swap(f, '#include <aomap_fragment>', `
       float open = vPoint.r;
       // a crease in skin goes dark red, not black
-      vec3 crease = pow( vec3( open ), vec3( 0.9, 1.08, 1.14 ) );
+      vec3 crease = pow( vec3( open ), vec3( 0.85, 1.1, 1.16 ) );
       reflectedLight.indirectDiffuse *= crease;
       reflectedLight.directDiffuse *= mix( vec3( 1.0 ), crease, 0.55 );
       reflectedLight.indirectSpecular *= open * open;
@@ -387,7 +391,7 @@ export function hairMaterial(w: Wardrobe, colour: string, pass: HairPass): THREE
       float head = step( 0.5, vPoint.b );
       strandLight = sampledDiffuseColor.r;
       strandShine = head * vPoint.r;
-      diffuseColor.rgb = hairTone * mix( 0.85, 0.5 + 1.1 * strandLight, head ) * vPoint.r;
+      diffuseColor.rgb = hairTone * mix( 0.85, 0.44 + 1.24 * strandLight, head ) * vPoint.r;
       diffuseColor.a = sampledDiffuseColor.a * mix( vPoint.g, 1.0, head );
     `);
     f = swap(f, '#include <roughnessmap_fragment>', 'float roughnessFactor = 0.8;');
@@ -459,15 +463,19 @@ export function pileMaterial(w: Wardrobe, colour: string, curly: boolean, layers
   return m;
 }
 
-export function kitMaterial(w: Wardrobe, who: number): THREE.MeshStandardMaterial {
+export function kitMaterial(w: Wardrobe, who: number, pull = { value: 0 }): THREE.MeshStandardMaterial {
   const p = w.cast.pictures;
   const m = new THREE.MeshStandardMaterial({ normalMap: p.kitForm, normalScale: new THREE.Vector2(1, 1), roughness: 1, envMap: w.cast.env, envMapIntensity: 0.6, side: THREE.DoubleSide });
   m.onBeforeCompile = (shader) => {
     dressUniforms(shader, w);
-    Object.assign(shader.uniforms, { who: { value: who }, kitKnit: { value: p.knit } });
-    shader.vertexShader = swap(`attribute vec2 spot;\nattribute vec4 info;\nuniform int who;\nvarying float vOpen;\n#define BACK_LEFT ${backLeft(w)}\n${ROWS}${DRESS_VERTEX}${shader.vertexShader}`, '#include <begin_vertex>', `
+    Object.assign(shader.uniforms, { pull, who: { value: who }, kitKnit: { value: p.knit } });
+    shader.vertexShader = swap(`uniform float pull;\nattribute vec2 spot;\nattribute vec4 info;\nuniform int who;\nvarying float vOpen;\n#define BACK_LEFT ${backLeft(w)}\n${ROWS}${DRESS_VERTEX}${shader.vertexShader}`, '#include <begin_vertex>', `
       #include <begin_vertex>
       dressPoint( who, int( info.x + 0.5 ), uv, spot );
+      if (vPart == 3) {
+        float waist = 1.0 - smoothstep(.03, .18, abs(spot.y - .11));
+        transformed += normal * waist * (.003 + .003 * sin(spot.x * 45. + spot.y * 52. + pull * 3.));
+      }
       vOpen = info.z / 255.0;
     `);
     let f = `uniform float farLight, farPixels;
