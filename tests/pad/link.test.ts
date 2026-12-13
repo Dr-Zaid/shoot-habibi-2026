@@ -51,7 +51,7 @@ describe('what the computer tells the phone', () => {
   it('everything once, then only what changed, and nothing to a phone that is not there', () => {
     const { sent, look } = setup();
     look(facts());
-    expect(sent).toEqual([{ p: 0, m: { t: 'hud', colour: '#112233', number: 9, name: 'Nine', stamina: 100, link: 3, menu: false } }]);
+    expect(sent).toEqual([{ p: 0, m: { t: 'hud', colour: '#112233', number: 9, name: 'Nine', stamina: 100, link: 3, menu: false, lang: 'en' } }]);
     look(facts());
     look(facts({ stamina: 0.99 }));
     expect(sent.length).toBe(1);

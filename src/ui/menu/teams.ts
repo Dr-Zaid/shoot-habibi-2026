@@ -6,6 +6,7 @@ import { resolveKits } from '../../render/kits';
 import type { Kit, Team, TeamPlayer } from '../../data/team';
 import * as files from '../../data/teams';
 import type { KitSide } from './options';
+import { t as words } from './texts';
 
 /** Fields newer team files may bring along. All optional, so an older file still works. */
 export type MenuTeam = Team & { character?: string; tagline?: string; style?: unknown };
@@ -48,13 +49,14 @@ export function marksFor(rating: number): number {
 }
 
 /** One line about how the team plays. Its own words when the file has them, else a true one from the bars. */
-export function characterLine(t: MenuTeam): string {
-  const own = t.character ?? t.tagline;
+export function characterLine(team: MenuTeam): string {
+  // the team file's own line is English; another language has its own for each team (texts-ar.ts `teamLines`)
+  const own = words.teamLines[team.id] ?? team.character ?? team.tagline;
   if (typeof own === 'string' && own.trim() !== '') return own;
-  const b = teamBars(t);
+  const b = teamBars(team);
   const best = Math.max(b.attack, b.midfield, b.defence);
-  if (best === b.attack) return 'Best going forward.';
-  return best === b.midfield ? 'Strongest in midfield.' : 'Hard to score against.';
+  if (best === b.attack) return words.teams.lines.attack;
+  return best === b.midfield ? words.teams.lines.midfield : words.teams.lines.defence;
 }
 
 // ------------------------------------------------------------------ colours

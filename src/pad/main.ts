@@ -17,10 +17,11 @@ import { TiltProcessor, landscapeSideFromAngle } from '../input/tilt';
 import type { Sensitivity } from '../input/tilt';
 import { ICONS } from './icons';
 import { Joiner } from './joiner';
-import type { JoinState, Trouble } from './joiner';
+import type { JoinState } from './joiner';
 import { PadAudio } from './sound';
 import type { PadSound } from './sound';
 import { isZoomed, setupZoomGuard } from './zoom';
+import { LANG_KEY, W, applyStatic, setPadLang, startLang } from './words';
 
 type MotionState = 'pending' | 'granted' | 'denied' | 'unsupported';
 
@@ -44,8 +45,6 @@ const BEAT_SKIP_MS = 12;
 /** A moving stick sends at once, but not more often than this: some phones report a thumb 240 times a second. */
 const STICK_GAP_MS = 7;
 const TILT_PICTURE_MS = 3000;
-/** The second meaning of Help, under its word. */
-const HELP_HINT = 'hold: keeper comes out';
 
 const $ = <T extends HTMLElement>(id: string): T => {
   const el = document.getElementById(id);
@@ -110,6 +109,7 @@ let inPlay = false;
 let menu = false;
 /** The computer says the match is paused. */
 let paused = false;
+let pausedLine = '';
 let seq = 0;
 let aimSeq = 0;
 let possession: Possession = 'attack';
@@ -170,7 +170,8 @@ function welcomePlayer(n: number): void {
   // until the computer says more: the colours of the two test teams, and "Player 1"
   setTeamColour(n === 0 ? '#3b82f6' : '#ef4444');
   $('shirt').textContent = String(n + 1);
-  $('who').textContent = `Player ${n + 1}`;
+  whoNamed = false;
+  $('who').textContent = W.play.player(n + 1);
   $('calNumber').textContent = String(n + 1);
 }
 
@@ -178,7 +179,11 @@ function welcomePlayer(n: number): void {
 function onHud(m: HudMessage): void {
   if (m.colour) setTeamColour(m.colour);
   if (m.number !== undefined) $('shirt').textContent = String(m.number);
-  if (m.name !== undefined) $('who').textContent = m.name || `Player ${player + 1}`;
+  if (m.lang) changeLang(m.lang);
+  if (m.name !== undefined) {
+    whoNamed = m.name !== '';
+    $('who').textContent = m.name || W.play.player(player + 1);
+  }
   if (m.stamina !== undefined) {
     const s = Math.min(100, Math.max(0, m.stamina));
     $('staminaFill').style.transform = `scaleX(${s / 100})`;
@@ -191,11 +196,12 @@ function onHud(m: HudMessage): void {
   if (m.note !== undefined) note(m.note);
 }
 
-const MOMENT_WORDS: Record<Moment, string> = { goal: 'Goal!', yellow: 'Yellow card', red: 'Red card', half: 'Half time', full: 'Full time' };
+/** The name above the stamina is the player's own (from the computer), not the "Player 1" this page makes up. */
+let whoNamed = false;
 let momentTimer: number | undefined;
 function showMoment(kind: Moment, line = ''): void {
   const el = $('moment');
-  $('momentWord').textContent = MOMENT_WORDS[kind];
+  $('momentWord').textContent = W.moments[kind];
   $('momentLine').textContent = line;
   el.className = '';
   void el.offsetWidth; // start the animation again
@@ -483,10 +489,10 @@ function draw(): void {
     const word = menu ? (n === 'pass' ? 'OK' : 'Back') : labels.text(n);
     if (drawn.words[n] !== word) {
       drawn.words[n] = word;
-      p.word.textContent = word;
+      p.word.textContent = W.buttons[word] ?? word;
       p.icon.innerHTML = ICONS[word] ?? '';
       // Help held for half a second also brings the keeper off his line (CONTROL.keeperOutHold): the button says so
-      p.el.dataset.hint = word === 'Help' ? HELP_HINT : '';
+      p.el.dataset.hint = word === 'Help' ? W.play.helpHint : '';
     }
     p.el.classList.toggle('defence', !menu && labels.modeOf(n) === 'defence');
     p.el.classList.toggle('slide', word === 'Slide');
@@ -555,16 +561,13 @@ function updateLandscapeSide(): void {
   tilt.landscapeSide = landscapeSideFromAngle(angle);
 }
 
+function motionText(): string {
+  return motion === 'denied' ? W.motion.denied : motion === 'unsupported' ? W.motion.unsupported : '';
+}
+
 function setMotion(s: MotionState): void {
   motion = s;
-  let text = '';
-  if (s === 'denied') {
-    text =
-      'Tilt is off because motion was not allowed. Everything else works, and sprint has its own button. To allow it: close this tab and scan again, or clear this site in Settings > Safari > Advanced > Website Data.';
-  } else if (s === 'unsupported') {
-    text = 'This phone gives no tilt, so sprint has its own button.';
-  }
-  $('motionHelp').textContent = text;
+  $('motionHelp').textContent = motionText();
   applyTiltMode();
   refreshSettings();
   if (document.body.dataset.screen === 'calibrate') startSteady();
@@ -581,15 +584,12 @@ function applyTiltMode(): void {
 
 // ------------------------------------------------------------------ joining
 
-const TROUBLE: Record<Trouble, string> = {
-  service: 'The pairing service is not answering right now. Wait a few seconds and try again, it usually works.',
-  room: 'That game is not open any more. Check the letters on the big screen, or scan the code again.',
-  silent: 'The computer did not answer. Is the game still open on it? Then try again, it usually works.',
-};
-
-function connectMsg(text: string, warn = false): void {
+/** What the message on the first screen says, kept as a way to say it so a change of language can say it again. */
+let connectSay: (() => string) | null = null;
+function connectMsg(text: () => string, warn = false): void {
+  connectSay = text;
   const el = $('connectMsg');
-  el.textContent = text;
+  el.textContent = text();
   el.classList.toggle('warn', warn);
 }
 
@@ -610,7 +610,7 @@ async function connectFlow(permission: Promise<'granted' | 'denied'> | null): Pr
   const typed = $<HTMLInputElement>('roomInput');
   if ($('roomRow').style.display === 'block') room = normaliseRoomCode(typed.value);
   if (!isValidRoomCode(room)) {
-    connectMsg('Type the 4 letters from the big screen.', true);
+    connectMsg(() => W.connect.typeLetters, true);
     return;
   }
   typed.blur();
@@ -628,6 +628,13 @@ async function connectFlow(permission: Promise<'granted' | 'denied'> | null): Pr
   }, 1500);
 }
 
+let lostGone = false;
+function showLost(): void {
+  $('lostHead').textContent = lostGone ? W.play.goneHead : W.play.lostHead;
+  $('lostText').textContent = lostGone ? W.play.goneBody : W.play.lostBody;
+  $('retryBtn').textContent = lostGone ? W.play.join : W.connect.tryAgain;
+}
+
 function onJoinState(s: JoinState): void {
   const btn = $<HTMLButtonElement>('connectBtn');
   btn.disabled = s.s === 'looking' || s.s === 'live';
@@ -638,17 +645,14 @@ function onJoinState(s: JoinState): void {
   // the computer started a new game with a new code: say so, and let him type the new letters (finding 2)
   const gone = lost && s.gone === true;
   $('lostCard').classList.toggle('gone', gone);
-  $('lostHead').textContent = gone ? 'The computer started a new game' : 'Lost the computer';
-  $('lostText').textContent = gone
-    ? 'Scan the new code on the big screen with your camera, or type its 4 letters here:'
-    : 'Your place is kept. This page keeps trying by itself.';
-  $('retryBtn').textContent = gone ? 'Join' : 'Try again';
+  lostGone = gone;
+  showLost();
   if (lost) closeSettings(false);
   if (lost) $('link').dataset.bars = '0';
-  if (s.s === 'looking') connectMsg(s.slow ? 'Still looking. The first time can take a little longer.' : 'Looking for the computer...');
+  if (s.s === 'looking') connectMsg(() => (s.slow ? W.connect.lookingSlow : W.connect.looking));
   if (s.s === 'failed') {
-    btn.textContent = 'Try again';
-    connectMsg(TROUBLE[s.why], true);
+    btn.textContent = W.connect.tryAgain;
+    connectMsg(() => W.connect.trouble[s.why], true);
     // a wrong code can be typed afresh
     if (s.why === 'room') $('roomRow').style.display = 'block';
   }
@@ -682,7 +686,8 @@ function onHostMessage(m: HostMessage): void {
       break;
     case 'pause':
       paused = m.paused;
-      overlay(m.paused ? 'Paused' : null, m.line ?? '');
+      pausedLine = m.line ?? '';
+      overlay(m.paused ? W.play.paused : null, pausedLine);
       break;
     case 'hud':
       onHud(m);
@@ -711,12 +716,16 @@ function startSteady(): void {
   setSteady(0);
   const tilts = usesTilt();
   $('calibrate').classList.toggle('no-tilt', !tilts);
-  $('calTitle').textContent = tilts ? 'Hold it the way you like to play' : 'Ready to play?';
-  calMsg(tilts ? 'Keep still for a moment' : 'This phone plays without tilt. Sprint has its own button.');
+  calTitleKey = tilts ? 'hold' : 'readyQ';
+  $('calTitle').textContent = W.calibrate[calTitleKey];
+  calMsg(tilts ? 'still' : 'noTilt');
 }
 
-function calMsg(text: string, warn = false): void {
-  $('calMsg').textContent = text;
+let calTitleKey: 'hold' | 'readyQ' = 'hold';
+let calKey: 'still' | 'noTilt' | 'upright' = 'still';
+function calMsg(key: typeof calKey, warn = false): void {
+  calKey = key;
+  $('calMsg').textContent = W.calibrate[key];
   $('calMsg').classList.toggle('warn', warn);
 }
 
@@ -733,19 +742,19 @@ function watchSteady(angle: number): void {
   if (angle > tilt.config.maxNeutral) {
     steady.reset();
     setSteady(0);
-    calMsg('A little more upright, so there is room to tilt', true);
+    calMsg('upright', true);
     return;
   }
   const share = steady.update(angle, performance.now());
   if (Math.abs(share - steadyShare) > 0.01 || share === 1) setSteady(share);
-  if (share > 0.1) calMsg('Keep still for a moment');
+  if (share > 0.1) calMsg('still');
   if (share === 1) onSetTap();
 }
 
 function onSetTap(): void {
   if (settings.tiltOn && motion === 'granted' && tilt.ready) {
     if (!tilt.setNeutral().ok) {
-      calMsg('A little more upright, so there is room to tilt', true);
+      calMsg('upright', true);
       steady.reset();
       return;
     }
@@ -818,7 +827,7 @@ function setupSettings(): void {
         b.classList.toggle('on', off ? b.dataset.v === 'off' : b.dataset.v === s.get());
         b.disabled = off && b.dataset.v === 'on';
       }
-    $('tiltWhy').textContent = noTilt ? (motion === 'denied' ? '(motion not allowed)' : '(this phone gives no tilt)') : '';
+    $('tiltWhy').textContent = noTilt ? (motion === 'denied' ? W.motion.whyDenied : W.motion.whyNone) : '';
     tilt.sensitivity = settings.sensitivity;
     audio.on = settings.sound;
     applyTiltMode();
@@ -879,17 +888,60 @@ function setupTouch(): void {
   });
 }
 
+// ------------------------------------------------------------------ language
+
+/** The phone starts in the language it kept, else its browser's; the computer's own (in its hud) overrides it and is kept for next time. */
+function initLang(): void {
+  let stored: string | null = null;
+  try {
+    stored = localStorage.getItem(LANG_KEY);
+  } catch {
+    // no storage: the browser's language, every visit
+  }
+  setPadLang(startLang(stored, navigator.languages));
+  applyStatic();
+  refreshWords();
+}
+
+function changeLang(lang: 'en' | 'ar'): void {
+  if (!setPadLang(lang)) return;
+  try {
+    localStorage.setItem(LANG_KEY, lang);
+  } catch {
+    // not kept: the computer says it again on the next visit
+  }
+  applyStatic();
+  refreshWords();
+}
+
+/** Everything the page wrote with words of its own is written again in the language now in use. */
+function refreshWords(): void {
+  if (!whoNamed) $('who').textContent = W.play.player(player + 1);
+  if (isValidRoomCode(room)) $('roomLabel').textContent = W.connect.room(room);
+  if (connectSay) connectMsg(connectSay, $('connectMsg').classList.contains('warn'));
+  else $('connectMsg').textContent = W.connect.intro;
+  $('motionHelp').textContent = motionText();
+  $('calTitle').textContent = W.calibrate[calTitleKey];
+  $('calMsg').textContent = W.calibrate[calKey];
+  showLost();
+  if (paused) overlay(W.play.paused, pausedLine);
+  drawn.words = {};
+  refreshSettings();
+  redraw();
+}
+
 function boot(): void {
   setupZoomGuard(() => inPlay);
   document.body.dataset.screen = 'connect';
 
-  if (isValidRoomCode(room)) $('roomLabel').textContent = `Room ${room}`;
+  initLang();
+  if (isValidRoomCode(room)) $('roomLabel').textContent = W.connect.room(room);
   else $('roomRow').style.display = 'block';
 
   joiner.onState = onJoinState;
   joiner.onMessage = onHostMessage;
   if (typeof (window as unknown as { DeviceMotionEvent?: MotionApi }).DeviceMotionEvent?.requestPermission === 'function')
-    connectMsg('Your phone will ask about motion. Say yes: tilting is how you sprint.');
+    connectMsg(() => W.connect.motionAsk);
   // Play stays a plain `click`: the motion permission call must be made synchronously inside this handler,
   // and it is the handler that is proven on the iPhone. The earlier screens do not cancel touchstart, so click works.
   $('connectBtn').addEventListener('click', onConnectTap);
@@ -904,7 +956,7 @@ function boot(): void {
     const typed = normaliseRoomCode($<HTMLInputElement>('newRoomInput').value);
     if ($('lostCard').classList.contains('gone') && isValidRoomCode(typed)) {
       room = typed;
-      $('roomLabel').textContent = `Room ${room}`;
+      $('roomLabel').textContent = W.connect.room(room);
       try {
         history.replaceState(null, '', `${location.pathname}?room=${room}`);
       } catch {

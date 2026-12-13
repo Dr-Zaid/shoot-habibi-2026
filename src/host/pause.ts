@@ -11,6 +11,7 @@
  */
 import { BTN } from '../net/protocol';
 import type { MenuPlayer, MenuView } from '../sim/rules/squads';
+import { t } from '../ui/menu/texts';
 
 export type PauseKey = 'up' | 'down' | 'left' | 'right' | 'confirm' | 'back';
 
@@ -31,9 +32,8 @@ export function fits(slot: number, bench: MenuPlayer): boolean {
 
 /** "Changes 1 of 5 · windows 1 of 3 · 2 waiting for the next stoppage": where the limits stand. */
 export function limitsText(v: MenuView): string {
-  const waiting = v.queued > 0 ? ` · ${v.queued} waiting for the next stoppage` : '';
   // (the simulation makes the half-time changes on the step the half ends; a change chosen later, on the half-time card, waits for a stoppage)
-  return `Changes ${v.changesMade} of 5 · stoppages used ${v.windowsUsed} of 3${waiting}`;
+  return t.subs.limits(v.changesMade, v.windowsUsed, v.queued);
 }
 
 /** The ratings that matter for a position, for the one line of text beside each man. */
@@ -47,7 +47,7 @@ export function keyRatings(p: MenuPlayer): string {
         : p.position === 'ST'
           ? [['shoot', r.shooting], ['power', r.shotPower], ['pace', r.pace]]
           : [['pass', r.passing], ['dribble', r.dribbling], ['pace', r.pace]];
-  return pick.map(([k, v]) => `${k} ${v}`).join('  ');
+  return pick.map(([k, v]) => `${t.subs.ratings[k] ?? k} ${v}`).join('  ');
 }
 
 export class PauseModel {
@@ -123,13 +123,13 @@ export class PauseModel {
       const p = this.view.onPitch[this.row];
       if (!p) return { type: 'none' };
       if (p.queued) {
-        this.message = `Change for #${p.number} taken back`;
+        this.message = t.subs.takenBack(p.number);
         return { type: 'cancel', slot: p.slot };
       }
       this.out = p.slot;
       this.column = 'bench';
       this.row = this.firstBench();
-      this.message = `Who comes on for #${p.number} ${p.name}?`;
+      this.message = t.subs.whoOn(p.number, p.name);
       return { type: 'none' };
     }
     const b = this.view.bench[this.row];
@@ -137,19 +137,19 @@ export class PauseModel {
     if (this.out < 0) {
       this.column = 'pitch';
       this.row = 0;
-      this.message = 'Choose the man who goes off first';
+      this.message = t.subs.chooseOffFirst;
       return { type: 'none' };
     }
     if (b.unavailable) {
-      this.message = `#${b.number} cannot come on`;
+      this.message = t.subs.cannotOn(b.number);
       return { type: 'none' };
     }
     if (b.queued) {
-      this.message = `#${b.number} is already waiting to come on`;
+      this.message = t.subs.alreadyOn(b.number);
       return { type: 'none' };
     }
     if (!fits(this.out, b)) {
-      this.message = this.out === 0 ? 'Only the bench keeper can replace the keeper' : 'The bench keeper can only replace the keeper';
+      this.message = this.out === 0 ? t.subs.onlyKeeper : t.subs.keeperOnly;
       return { type: 'none' };
     }
     const action: PauseAction = { type: 'queue', slot: this.out, bench: b.roster };
@@ -162,7 +162,7 @@ export class PauseModel {
   /** The mouse: a click on a row moves the cursor there and chooses it. */
   pick(column: PauseColumn, row: number): PauseAction {
     if (column === 'bench' && this.out < 0) {
-      this.message = 'Choose the man who goes off first';
+      this.message = t.subs.chooseOffFirst;
       return { type: 'none' };
     }
     this.column = column;
@@ -225,16 +225,6 @@ export interface PauseHost {
   footer?: HTMLElement;
 }
 
-const REASONS: Record<string, string> = {
-  changes: 'No changes left (five at most)',
-  windows: 'No stoppage left for a change (three at most)',
-  duplicate: 'That change is already waiting',
-  notOnPitch: 'He is not on the pitch',
-  notOnBench: 'He cannot come on',
-  sentOff: 'A man sent off cannot be replaced',
-  goalkeeper: 'Only the bench keeper can replace the keeper',
-};
-
 export class PauseMenu {
   private root: HTMLElement | null = null;
   private model: PauseModel | null = null;
@@ -249,7 +239,7 @@ export class PauseMenu {
   open(team: 0 | 1): void {
     this.team = team;
     this.model = new PauseModel(this.host.view(team));
-    this.model.message = 'Choose the man who goes off';
+    this.model.message = t.subs.chooseOff;
     this.render();
   }
 
@@ -274,7 +264,7 @@ export class PauseMenu {
     }
     if (a.type === 'queue') {
       const r = this.host.request(this.team, a.slot, a.bench);
-      m.notify(r.ok ? 'Change queued: it is made at the next stoppage' : (REASONS[r.reason] ?? r.reason));
+      m.notify(r.ok ? t.subs.queued : (t.subs.reasons[r.reason] ?? r.reason));
     } else if (a.type === 'cancel') this.host.cancel(this.team, a.slot);
     m.setView(this.host.view(this.team));
     this.render();
@@ -293,14 +283,14 @@ export class PauseMenu {
       d.append(e);
     };
     part('no', String(p.number));
-    part('pos', p.position);
+    part('pos', t.subs.positions[p.position] ?? p.position);
     part('name', p.name);
-    part('rate', p.queued ? (column === 'pitch' ? 'off at the next stoppage' : 'on at the next stoppage') : p.unavailable ? 'not available' : keyRatings(p));
+    part('rate', p.queued ? (column === 'pitch' ? t.subs.offNext : t.subs.onNext) : p.unavailable ? t.subs.unavailable : keyRatings(p));
     if (column === 'pitch') {
       const bar = document.createElement('i');
       bar.className = `stam${p.stamina < 0.3 ? ' low' : ''}`;
       bar.style.setProperty('--s', `${Math.round(p.stamina * 100)}%`);
-      bar.title = `Stamina ${Math.round(p.stamina * 100)}%`;
+      bar.title = t.subs.stamina(Math.round(p.stamina * 100));
       d.append(bar);
     }
     d.addEventListener('click', () => this.act(m.pick(column, i)));
@@ -327,12 +317,12 @@ export class PauseMenu {
       return c;
     };
     const cols = make('div', 'cols');
-    cols.append(column('On the pitch', m.view.onPitch, 'pitch'), column('Bench', m.view.bench, 'bench'));
-    const back = make('button', 'done', 'Back to pause');
+    cols.append(column(t.subs.onPitch, m.view.onPitch, 'pitch'), column(t.subs.bench, m.view.bench, 'bench'));
+    const back = make('button', 'done', t.subs.back);
     back.addEventListener('click', () => this.host.close());
     const head = make('header', '');
-    head.append(make('h1', '', 'Substitutions'), make('p', 'limits', limitsText(m.view)), back);
-    this.root.replaceChildren(head, make('p', 'msg', m.message), cols, make('p', 'hint', 'Arrows move, Enter chooses, Esc goes back. On the phone: stick, OK and Back.'));
+    head.append(make('h1', '', t.subs.heading), make('p', 'limits', limitsText(m.view)), back);
+    this.root.replaceChildren(head, make('p', 'msg', m.message), cols, make('p', 'hint', t.subs.hint));
     if (this.host.footer) this.root.append(this.host.footer);
   }
 }

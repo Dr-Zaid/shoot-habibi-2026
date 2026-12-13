@@ -1,6 +1,9 @@
 /* The phone page. Dark and calm: it is used without looking at it. The palette is the menus' own (pomegranate, saffron, milk, kohl, mint). */
 @font-face { font-family: 'Lalezar'; src: url('../../pad/fonts/lalezar.woff2') format('woff2'); font-display: block; }
 @font-face { font-family: 'Rubik'; src: url('../../pad/fonts/rubik.woff2') format('woff2'); font-weight: 400 800; font-display: block; }
+/* The Arabic letters: the menus' own files (src/ui/menu/fonts/LICENCE.md), fetched only when an Arabic letter is drawn. */
+@font-face { font-family: 'Lalezar'; src: url('../ui/menu/fonts/lalezar-arabic.woff2') format('woff2'); font-display: block; unicode-range: U+0600-06FF, U+0750-077F, U+FB50-FDFF, U+FE70-FEFF, U+200C-200F, U+25CC; }
+@font-face { font-family: 'Rubik'; src: url('../ui/menu/fonts/rubik-arabic.woff2') format('woff2'); font-weight: 400 800; font-display: block; unicode-range: U+0600-06FF, U+0750-077F, U+FB50-FDFF, U+FE70-FEFF, U+200C-200F, U+25CC; }
 
 :root {
   --red: #B4122E;
@@ -275,3 +278,12 @@ body[data-screen='connect'] #note, body.menu #note { display: none; }
 #tiltWhy { font: 500 12px/1.2 'Rubik', sans-serif; opacity: .8; }
 /* Help's second meaning, under its word (the keeper comes off his line while it is held) */
 .btn[data-hint]:not([data-hint=''])::after { content: attr(data-hint); display: block; margin-top: 2px; font: 600 clamp(10px, 3vh, 13px)/1.1 'Rubik', sans-serif; text-align: center; opacity: .85; }
+
+/*
+ * Arabic (`html[data-dir=rtl]`, set by src/pad/words.ts): the words read right to left. The pad itself (stick, buttons, tilt bar) is a physical
+ * thing and is never mirrored, so the direction is set only on the pieces that hold sentences.
+ */
+html[data-dir='rtl'] :is(#rotate, #connect, #calibrate, #full, #lostCard, #lostChip, #zoomMsg, #note, #overlayMsg, #overlayLine, #moment .say, #tiltShow .say, #settings) { direction: rtl; }
+html[data-dir='rtl'] #settings .seg { direction: rtl; }
+html[data-dir='rtl'] .title, html[data-dir='rtl'] #roomLabel { unicode-bidi: isolate; }
+html[data-dir='rtl'] .title { direction: ltr; }

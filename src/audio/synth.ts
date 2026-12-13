@@ -145,3 +145,42 @@ export function makeNet(rate: number, take: number): Float32Array {
   }
   return finish(out, rate);
 }
+
+/** The three sounds of the menus. They are made here like the ball's, so they cost no download, and are soft: a menu is used all the time. */
+export type UiSound = 'move' | 'ok' | 'back';
+
+/** A soft bell note: a sine with a quick attack, one octave of overtone and a short fall. */
+function chime(out: Float32Array, rate: number, at: number, freq: number, level: number, fall: number): void {
+  const start = Math.round(at * rate);
+  for (let i = start; i < out.length; i++) {
+    const t = (i - start) / rate;
+    const attack = Math.min(1, t / 0.004);
+    const w = 2 * Math.PI * freq * t;
+    (out[i] as number) += level * attack * Math.exp(-t / fall) * (Math.sin(w) + 0.22 * Math.sin(2 * w));
+  }
+}
+
+/**
+ * A move: one very short, round tick (a wooden bead set down on a table), a little higher than a keyboard's click so it reads as a choice
+ * and not a typing mistake. An OK: two notes going up, a fifth apart. A Back: two notes going down, closer together and a little duller,
+ * so a player can tell by ear which way he went.
+ */
+export function makeUi(rate: number, kind: UiSound): Float32Array {
+  if (kind === 'move') {
+    const out = new Float32Array(Math.round(0.07 * rate));
+    chime(out, rate, 0, 1180, 1, 0.012);
+    const rnd = noise(7000);
+    const shade = dull(2400, rate);
+    for (let i = 0; i < out.length; i++) (out[i] as number) += 0.18 * shade(rnd()) * Math.exp(-(i / rate) / 0.004);
+    return finish(out, rate, 0.8);
+  }
+  const out = new Float32Array(Math.round((kind === 'ok' ? 0.2 : 0.17) * rate));
+  if (kind === 'ok') {
+    chime(out, rate, 0, 660, 0.8, 0.05);
+    chime(out, rate, 0.075, 990, 1, 0.07);
+  } else {
+    chime(out, rate, 0, 560, 0.9, 0.045);
+    chime(out, rate, 0.07, 420, 0.8, 0.06);
+  }
+  return finish(out, rate, 0.8);
+}

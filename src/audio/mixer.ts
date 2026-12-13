@@ -9,8 +9,8 @@ import type { Cue } from './ear';
 import { whistleRank } from './ear';
 import { bedGains } from './excitement';
 import { FILES, LOOP_FROM } from './files';
-import { Picker, WHISTLES, frameVoice, fromDb, kickVoice, netVoice, reactionParts, tapVoice, volumeGain, type Voice } from './mapping';
-import { makeFrame, makeKick, makeNet, makeTap } from './synth';
+import { Picker, UI_GAINS, WHISTLES, frameVoice, fromDb, kickVoice, netVoice, reactionParts, tapVoice, volumeGain, type Voice } from './mapping';
+import { makeFrame, makeKick, makeNet, makeTap, makeUi, type UiSound } from './synth';
 
 export type Scene = 'lobby' | 'live' | 'replay' | 'paused';
 
@@ -47,6 +47,8 @@ export class Mixer {
   private readonly matchVolume: GainNode;
   private readonly crowdScene: GainNode;
   private readonly matchScene: GainNode;
+  /** The menu sounds: on the match volume and the mute, but outside the scenes, so a pause (which silences the match) does not silence its own menu. */
+  private readonly uiBus: GainNode;
   private readonly master: GainNode;
   private readonly buffers = new Map<string, AudioBuffer>();
   private readonly beds = new Map<string, GainNode>();
@@ -71,6 +73,7 @@ export class Mixer {
     this.matchVolume = gain(0);
     this.crowdScene = gain(0);
     this.matchScene = gain();
+    this.uiBus = gain();
     this.master = gain();
     const squeeze = ctx.createDynamicsCompressor();
     squeeze.threshold.value = -15;
@@ -84,6 +87,7 @@ export class Mixer {
     ceiling.curve = ceilingCurve();
     this.crowdScene.connect(this.crowdVolume).connect(this.master);
     this.matchScene.connect(this.matchVolume).connect(this.master);
+    this.uiBus.connect(this.matchVolume);
     this.master.connect(squeeze).connect(makeUp).connect(ceiling).connect(ctx.destination);
     this.makeSounds(later);
   }
@@ -101,6 +105,7 @@ export class Mixer {
       put(`pass-${i}`, () => makeKick(rate, i, 0.15));
       put(`strike-${i}`, () => makeKick(rate, i + 10, 0.9));
     }
+    for (const kind of ['move', 'ok', 'back'] as const) put(`ui-${kind}`, () => makeUi(rate, kind));
     for (let i = 0; i < 3; i++) {
       put(`tap-${i}`, () => makeTap(rate, i));
       put(`post-${i}`, () => makeFrame(rate, i, 'post'));
@@ -158,6 +163,11 @@ export class Mixer {
     this.crowdVolume.gain.setTargetAtTime(volumeGain(crowd), at, 0.06);
     this.matchVolume.gain.setTargetAtTime(volumeGain(match), at, 0.06);
     this.master.gain.setTargetAtTime(muted ? 0 : 1, at, 0.03);
+  }
+
+  /** A menu sound (a move, an OK, a Back), now. */
+  ui(kind: UiSound, at = this.ctx.currentTime): void {
+    this.play(`ui-${kind}`, { at, gain: UI_GAINS[kind], pan: 0, rate: 1, to: this.uiBus });
   }
 
   /** Plays what the ear heard, at time `at`. */

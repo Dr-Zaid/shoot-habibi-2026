@@ -71,6 +71,6 @@ export function lineup(v: View): string {
   return (
     `<div class="shade"></div><div class="lineup"><div class="lineHead">${heading(t.lineup.heading)}<div class="row">${button(v, 'side0', esc(home.name), v.s.side === 0 ? 'on' : '')}${button(v, 'side1', esc(away.name), v.s.side === 1 ? 'on' : '')}</div></div>` +
     `<div class="pitch" data-k="${esc(team.id)}${v.s.side}"><svg viewBox="0 0 105 68" preserveAspectRatio="none" aria-hidden="true"><g fill="none" stroke="#fff6e4" stroke-opacity=".5" stroke-width=".4"><path d="M1 1H104V67H1Z M52.5 1V67"/><circle cx="52.5" cy="34" r="9.15"/><path d="M1 13.8H17.5V54.2H1 M104 13.8H87.5V54.2H104 M1 24.8H6.5V43.2H1 M104 24.8H98.5V43.2H104"/></g></svg>${men}</div>` +
-    `<div class="benchRow"><b>${t.lineup.bench}</b>${team.players.slice(11).map((m) => `<span><i>${m.number}</i>${esc(m.name)}</span>`).join('')}</div><div class="foot">${button(v, 'back', t.lineup.back)}</div></div>${helpLine(v)}`
+    `<div class="benchRow"><b>${t.lineup.bench}</b>${team.players.slice(11).map((m) => `<span><i>${m.number}</i><bdi>${esc(m.name)}</bdi></span>`).join('')}</div><div class="foot">${button(v, 'back', t.lineup.back)}</div></div>${helpLine(v)}`
   );
 }

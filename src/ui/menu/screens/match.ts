@@ -2,6 +2,7 @@
 import { resolveKits } from '../../../render/kits';
 import { crest, key, marks, painting, phone, shirt } from '../art';
 import { cx, esc } from '../html';
+import { getLang } from '../../lang';
 import { LESSON_STEPS } from '../lesson';
 import type { SideNumbers } from '../stats';
 import { inkOn, type MenuTeam } from '../teams';
@@ -66,7 +67,7 @@ export function result(v: View): string {
   return (
     `<div class="shade"></div><div class="resultBox"><div class="final">${side(m.home, 0)}<div class="sc"><em>${m.after ? esc(m.after) : r.heading}</em><b id="finalScore">${m.score[0]} - ${m.score[1]}</b></div>${side(m.away, 1)}</div>` +
     `<div class="under2">${goals(0)}<div class="stats" style="--a:${m.home.kits.home.main};--b:${m.away.kits.home.main}">${stat(r.shots, (s) => s.shots)}${stat(r.onTarget, (s) => s.onTarget)}${stat(r.possession, (s) => s.possession, '%')}${stat(r.passes, (s) => s.passesDone)}<div class="stat flat">${cards(a)}<span>${r.cards}</span>${cards(b)}</div></div>${goals(1)}</div>` +
-    (best ? `<div class="best">${shirt(best.keeper ? keeperKit(m.home, m.away, best.team) : bestTeam.kits.home, best.number)}<div><em>${r.best}</em><b>${esc(best.name)}</b><span>${facts.join(', ')}</span></div></div>` : '') +
+    (best ? `<div class="best">${shirt(best.keeper ? keeperKit(m.home, m.away, best.team) : bestTeam.kits.home, best.number)}<div><em>${r.best}</em><b>${esc(best.name)}</b><span>${facts.join(getLang() === 'ar' ? '، ' : ', ')}</span></div></div>` : '') +
     `<div class="row">${v.f.cupMatch ? button(v, 'toCup', r.toCup, 'big') : `${button(v, 'rematch', r.rematch, 'big')}${button(v, 'changeTeams', r.changeTeams, 'big')}${button(v, 'menu', r.menu, 'big')}`}</div></div>${helpLine(v)}`
   );
 }

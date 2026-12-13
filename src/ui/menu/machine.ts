@@ -7,6 +7,7 @@
  * item is a choice. Confirm presses the item (a choice goes to its next value), back goes to the screen before.
  */
 import type { PauseKey } from '../../host/pause';
+import { isRtl } from '../lang';
 import { CHOICES, choiceValue, isChoice, withChoice, type ChoiceId, type Options } from './options';
 
 export type Screen =
@@ -133,7 +134,9 @@ export type Effect =
   | { e: 'bench' }
   | { e: 'cup'; id: string }
   | { e: 'move' }
-  | { e: 'accept' };
+  | { e: 'accept' }
+  /** A step back (a screen closes, a ready team is taken back): the Back sound. */
+  | { e: 'back' };
 
 export interface Step {
   state: MenuState;
@@ -166,7 +169,7 @@ const lesson = (f: Facts): Row[] => (f.playing === 'match' ? [] : each('lesson')
 function settingsRows(tab: SettingsTab, f: Facts): Row[] {
   switch (tab) {
     case 'match':
-      return [[c('half')], [c('difficulty')]];
+      return [[c('lang')], [c('half')], [c('difficulty')]];
     case 'controls':
       return [[c('hints')], [b('controls')], ...lesson(f)];
     case 'picture':
@@ -295,19 +298,21 @@ export function reduce(state: MenuState, ev: MenuEvent, f: Facts): Step {
       case 'none':
         return; // nothing behind these: a stray press must not throw a result away or leave the menus
       case 'pause':
-        effects.push({ e: 'resume' });
+        effects.push({ e: 'back' }, { e: 'resume' });
         enter('none', []);
         return;
       case 'lesson':
         option({ learned: true });
-        effects.push({ e: 'lessonEnd' });
+        effects.push({ e: 'back' }, { e: 'lessonEnd' });
         enter('main', []);
         return;
       case 'welcome':
         option({ learned: true });
+        effects.push({ e: 'back' });
         enter('main', []);
         return;
       default: {
+        effects.push({ e: 'back' });
         const last = s.trail.at(-1);
         if (!last) return enter('main', []);
         s = { ...s, screen: last.screen, trail: s.trail.slice(0, -1), armed: null, focus: last.focus };
@@ -332,7 +337,8 @@ export function reduce(state: MenuState, ev: MenuEvent, f: Facts): Step {
   };
 
   const press = (id: string, by: 0 | 1): void => {
-    effects.push({ e: 'accept' });
+    // Back and Skip say their own sound in `goBack`
+    if (id !== 'back' && id !== 'skip') effects.push({ e: 'accept' });
     switch (id) {
       case 'play':
         if (s.trail.at(-1)?.screen === 'main') goBack();
@@ -448,8 +454,10 @@ export function reduce(state: MenuState, ev: MenuEvent, f: Facts): Step {
   const teamKey = (key: NavKey, by: 0 | 1): void => {
     const side = pickSide(s.pick, f, by);
     if (key === 'back') {
-      if (f.phones[1] ? s.pick.ready[side] : s.pick.ready[0]) s = { ...s, pick: { ...s.pick, ready: f.phones[1] ? (side === 0 ? [false, s.pick.ready[1]] : [s.pick.ready[0], false]) : [false, false] } };
-      else goBack();
+      if (f.phones[1] ? s.pick.ready[side] : s.pick.ready[0]) {
+        s = { ...s, pick: { ...s.pick, ready: f.phones[1] ? (side === 0 ? [false, s.pick.ready[1]] : [s.pick.ready[0], false]) : [false, false] } };
+        effects.push({ e: 'back' });
+      } else goBack();
       return;
     }
     if (s.pick.ready[side]) return;
@@ -544,7 +552,10 @@ export function reduce(state: MenuState, ev: MenuEvent, f: Facts): Step {
         // straight up or down: the item at the same share of the row
         if (next) s = { ...s, armed: null, focus: next[Math.min(next.length - 1, Math.round((col / Math.max(1, rows[r]!.length - 1)) * (next.length - 1)))]!.id };
       } else {
-        const d = ev.key === 'right' ? 1 : -1;
+        // Arabic draws a row from the right: the arrow that points right goes to the item on the right, which is the one before. The volume
+        // bars and the cup (a bracket and a strip of crests, drawn left to right in both languages) are not mirrored.
+        const mirrored = isRtl(s.options.lang) && s.screen !== 'cup' && !(item.kind === 'choice' && (item.values?.length ?? 0) > 6);
+        const d = (ev.key === 'right' ? 1 : -1) * (mirrored ? -1 : 1);
         if (item.kind === 'choice') {
           const v = item.values ?? [];
           const to = v[v.indexOf(valueOf(s, f, item.id)) + d];

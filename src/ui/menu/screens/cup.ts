@@ -156,7 +156,7 @@ export function cupBracket(v: View, f: CupFacts): string {
   youId = f.you.id;
   const n = f.next;
   const o = v.s.options;
-  const heads = ct.rounds.map((name, r) => `<b class="colHead" style="left:${COL_X[r]}rem">${r === 2 ? name : `${name}s`}</b>`).join('');
+  const heads = ct.roundHeads.map((name, r) => `<b class="colHead" style="left:${COL_X[r]}rem">${name}</b>`).join('');
   const champ = f.ties.find((x) => x.round === 2)?.result ? f.ties.find((x) => x.round === 2)! : null;
   const winner = champ?.result ? (champ.result.winner === 0 ? champ.home : champ.away) : null;
   const bracket = `<div class="bkt">${heads}<div class="bktPot${winner ? ' won' : ''}">${trophyPic(v)}</div>${lines(f.ties)}${f.ties.map((tie) => tieBox(v, tie)).join('')}</div>`;

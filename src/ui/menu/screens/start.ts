@@ -27,7 +27,7 @@ export function shortAddress(url: string): string {
 /** The code to scan. Never blank and never an endless wait: without a code it says what is wrong and what to do. */
 export function codeCard(v: View, retry = ''): string {
   if (v.f.room === 'open')
-    return `<div class="code"><div id="qr">${v.room.qr}</div><div class="letters"><span>${t.connect.code}</span><b id="roomCode">${esc(v.room.code)}</b></div><p class="addr" id="padAddress">${t.connect.orType} <b>${esc(shortAddress(v.room.url))}</b> ${t.connect.andCode}</p></div>`;
+    return `<div class="code"><div id="qr">${v.room.qr}</div><div class="letters"><span>${t.connect.code}</span><b id="roomCode">${esc(v.room.code)}</b></div><p class="addr" id="padAddress">${t.connect.orType} <b><bdi dir="ltr">${esc(shortAddress(v.room.url))}</bdi></b> ${t.connect.andCode}</p></div>`;
   if (v.f.room === 'searching') return `<div class="code none"><p class="wait">${t.connect.searching}<span class="dots"><i class="nq"></i><i class="nq"></i><i class="nq"></i></span></p></div>`;
   return `<div class="code none" id="noCode"><h2>${t.connect.slowHead}</h2><p>${t.connect.slow}</p>${retry}</div>`;
 }
