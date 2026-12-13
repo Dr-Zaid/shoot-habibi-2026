@@ -556,7 +556,7 @@ export class Squad {
     for (let i = 0; i < this.men.length; i++) {
       const man = this.men[i]!;
       size[i] = -1;
-      if (!man.root.visible || !man.root.parent?.parent) continue;
+      if (!man.root.visible || !inScene(man.root)) continue;
       const m = man.bones[0]!.matrixWorld.elements;
       this.reach.center.set(m[12]!, m[13]!, m[14]!);
       if (!this.frustum.intersectsSphere(this.reach)) continue;
@@ -718,6 +718,12 @@ export class Squad {
   }
 }
 const SCRATCH = new Float64Array(64);
+/** True when the object hangs in a scene, however deep (the match puts each man in a holder, the review page straight in the scene). */
+function inScene(o: THREE.Object3D): boolean {
+  let top = o;
+  while (top.parent) top = top.parent;
+  return (top as THREE.Scene).isScene === true;
+}
 
 // ------------------------------------------------------------------------------------------------ small geometry helpers
 
