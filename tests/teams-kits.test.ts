@@ -3,7 +3,7 @@ import { KIT_PATTERNS, type Kit } from '../src/data/team';
 import { AWAY_TEST, HOME_TEST, TEAMS } from '../src/data/teams';
 import { HEIGHT_RANGE, SKIN_TONES } from '../src/render/character';
 import {
-  CLASH_DISTANCE, KEEPER_KITS, PATTERN_COVERAGE, colourDistance, contrastRatio, kitDistance, kitsClash, matchLooks, mixColours, paintShirtPattern, patternAmount, resolveKits,
+  CLASH_DISTANCE, KEEPER_KITS, PATTERN_COVERAGE, colourDistance, contrastRatio, deltaE2000, kitDistance, kitsClash, matchLooks, mixColours, paintShirtPattern, patternAmount, resolveKits,
 } from '../src/render/kits';
 
 const ALL = [...TEAMS, HOME_TEST, AWAY_TEST];
@@ -18,10 +18,10 @@ describe('the clash rule', () => {
     expect(mixColours('#000000', '#ffffff', 1)).toBe('#ffffff');
   });
 
-  it('every ordered pair of the eight, a team against itself included, ends in kits that do not clash', () => {
+  it('every ordered pair of the eight and the two test teams, a team against itself included, ends in kits that do not clash', () => {
     let changed = 0;
-    for (const home of TEAMS) {
-      for (const away of TEAMS) {
+    for (const home of ALL) {
+      for (const away of ALL) {
         const k = resolveKits(home, away);
         expect(k.home).toBe(home.kits.home);
         expect(k.away === away.kits.home || k.away === away.kits.away).toBe(true);
@@ -31,7 +31,37 @@ describe('the clash rule', () => {
       }
     }
     expect(changed).toBeGreaterThan(0); // the rule has something to do
-    expect(changed).toBeLessThan(40);
+    expect(changed).toBeLessThan(50);
+  });
+
+  it('counts a pattern and its second colour, not only the main colour', () => {
+    const team = (id: string) => ALL.find((t) => t.id === id)!;
+    // purple with teal chevrons melts into the blue of the plain test shirt at match distance: Prompt United changes
+    expect(kitsClash(HOME_TEST.kits.home, team('prompt-united').kits.home)).toBe(true);
+    expect(resolveKits(HOME_TEST, team('prompt-united')).awayChanged).toBe(true);
+    // navy and sky stripes against the same plain blue
+    expect(kitsClash(HOME_TEST.kits.home, team('deep-learning-rovers').kits.home)).toBe(true);
+    // a yellow keeper is lost among Spain's yellow hoops, though the mix of that shirt is orange
+    const yellowKeeper = keeperKit(KEEPER_KITS[0]!);
+    expect(kitsClash(yellowKeeper, team('spain').kits.home)).toBe(true);
+    for (const other of ALL) {
+      const k = resolveKits(team('spain'), other);
+      expect(k.homeKeeper, `spain v ${other.id}`).not.toBe(KEEPER_KITS[0]);
+    }
+  });
+
+  it('no keeper wears a colour that any outfield shirt of the match shows, pattern included', () => {
+    for (const home of ALL) {
+      for (const away of ALL) {
+        const k = resolveKits(home, away);
+        for (const keeper of [k.homeKeeper, k.awayKeeper]) {
+          for (const kit of [k.home, k.away]) {
+            const shows = kit.pattern === 'plain' || PATTERN_COVERAGE[kit.pattern] < 0.15 ? [kit.main] : [kit.main, kit.second];
+            for (const c of shows) expect(deltaE2000(keeper.shirt, c), `${home.id} v ${away.id}: keeper ${keeper.shirt} v ${c}`).toBeGreaterThanOrEqual(14);
+          }
+        }
+      }
+    }
   });
 
   it('keeps the first kit when it does not clash, and changes only when it does', () => {

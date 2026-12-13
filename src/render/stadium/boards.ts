@@ -13,18 +13,33 @@ function picture(): THREE.Texture {
   return tex;
 }
 
+/** Where (|x|, m) the boards start to step back towards the ends, and half the width (m) of the gap left behind each goal. */
+const BOARD_END_FROM = 50.5;
+const BOARD_GAP = 6;
+
 export function addBoards(scene: THREE.Scene) {
   const vertices: number[] = [], uvs: number[] = [], indices: number[] = [];
   const panels = 32;
   const segments = panels * 12;
+  // Behind each goal the boards stand further back and lower, and leave a dark gap right behind the net: the low camera of a penalty and the
+  // replay's cameras behind the goal look past them, as in a real ground, instead of into one board.
+  const end = (s: number) => {
+    const p = seat(s, -3.4, 0);
+    return THREE.MathUtils.smoothstep(Math.abs(p.x), BOARD_END_FROM, BOARD_END_FROM + 5);
+  };
+  const behindGoal = (s: number) => Math.abs(seat(s, -3.4, 0).z) < BOARD_GAP && end(s) > 0.99;
+  // whole boards only: one that would reach into the gap is left out altogether, so no advert ends half way
+  const gone = new Set<number>();
+  for (let i = 0; i < segments; i++) if (behindGoal(((i + 0.5) / segments) * perimeter)) gone.add(Math.floor(((i + 0.5) / segments) * panels));
   for (let i = 0; i <= segments; i++) {
     const u = i / segments;
-    const bottom = seat(u * perimeter, -3.4, .035);
-    const top = seat(u * perimeter, -3.25, 1.35);
+    const back = end(u * perimeter);
+    const bottom = seat(u * perimeter, -3.4 + 2.3 * back, .035);
+    const top = seat(u * perimeter, -3.25 + 2.3 * back, 1.35 - .4 * back);
     vertices.push(...bottom.toArray(), ...top.toArray());
     uvs.push(u * panels / 2, 0, u * panels / 2, 1);
     const j = 2 * i;
-    if (i < segments) indices.push(j, j + 2, j + 1, j + 2, j + 3, j + 1);
+    if (i < segments && !gone.has(Math.floor(((i + 0.5) / segments) * panels))) indices.push(j, j + 2, j + 1, j + 2, j + 3, j + 1);
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));

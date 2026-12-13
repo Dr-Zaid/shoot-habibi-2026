@@ -210,12 +210,15 @@ export class Crowd {
     this.geometry.setAttribute('place', new THREE.InstancedBufferAttribute(new Float32Array(places), 4));
     const material = new THREE.ShaderMaterial({
       uniforms: this.uniforms,
+      // (soft cut-out edges: every sample is fan or not, so the near rows of a close camera have no stair-stepped outline)
+      alphaToCoverage: true,
       vertexShader: `
         attribute vec4 place;
         uniform float time;
         uniform vec2 noise;
         varying vec2 atlas;
         varying float light;
+        varying float soft;
         void main(){
           float seed=fract(place.w);
           float reaction=place.w<${COLUMNS / 2}.?noise.x:noise.y;
@@ -230,15 +233,20 @@ export class Crowd {
           vec2 face=vec2(fract(seed*7.31)<.5?uv.x:1.-uv.x,uv.y);
           atlas=(face+vec2(floor(place.w),floor(phase*7.+.5)))/vec2(${COLUMNS}.,8.);
           light=(.23+.48*seed)*(1.-.023*place.y);
+          // the rows a close camera sees from a few metres are drawn from a softer picture: drawn people, not blocks
+          soft=1.3*(1.-smoothstep(18.,50.,distance(cameraPosition,place.xyz)));
         }`,
       fragmentShader: `
         uniform sampler2D fans;
         varying vec2 atlas;
         varying float light;
+        varying float soft;
         void main(){
-          vec4 c=texture2D(fans,atlas);
-          if(c.a<.32) discard;
-          gl_FragColor=vec4(c.rgb*light+vec3(.005,.01,.022),1.);
+          vec4 c=texture(fans,atlas,soft);
+          float cover=smoothstep(.18,.5,c.a);
+          if(cover<.02) discard;
+          // (a see-through texel of the picture is black: dividing by the cover takes the black out of the blurred edges)
+          gl_FragColor=vec4(c.rgb/max(c.a,.05)*light+vec3(.005,.01,.022),cover);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,

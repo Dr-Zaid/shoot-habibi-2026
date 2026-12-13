@@ -84,6 +84,41 @@ export function colourDistance(a: string, b: string): number {
   return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
 }
 
+/**
+ * How far apart two colours look by CIEDE2000, which follows the eye better than `colourDistance` in the blues and purples (CIE76 calls
+ * a purple and a blue far apart that a player at match distance cannot tell apart).
+ */
+export function deltaE2000(a: string, b: string): number {
+  const [L1, a1, b1] = toLab(a);
+  const [L2, a2, b2] = toLab(b);
+  const rad = Math.PI / 180;
+  const p7 = (c: number) => Math.sqrt(c ** 7 / (c ** 7 + 25 ** 7));
+  const G = 0.5 * (1 - p7((Math.hypot(a1, b1) + Math.hypot(a2, b2)) / 2));
+  const ap1 = (1 + G) * a1;
+  const ap2 = (1 + G) * a2;
+  const C1 = Math.hypot(ap1, b1);
+  const C2 = Math.hypot(ap2, b2);
+  const hue = (x: number, y: number) => (x === 0 && y === 0 ? 0 : (Math.atan2(y, x) / rad + 360) % 360);
+  const h1 = hue(ap1, b1);
+  const h2 = hue(ap2, b2);
+  let dh = h2 - h1;
+  if (C1 * C2 === 0) dh = 0;
+  else if (dh > 180) dh -= 360;
+  else if (dh < -180) dh += 360;
+  const dH = 2 * Math.sqrt(C1 * C2) * Math.sin((dh / 2) * rad);
+  const L = (L1 + L2) / 2;
+  const C = (C1 + C2) / 2;
+  let h = h1 + h2;
+  if (C1 * C2 !== 0) h = (Math.abs(h1 - h2) > 180 ? h + (h < 360 ? 360 : -360) : h) / 2;
+  const T = 1 - 0.17 * Math.cos((h - 30) * rad) + 0.24 * Math.cos(2 * h * rad) + 0.32 * Math.cos((3 * h + 6) * rad) - 0.2 * Math.cos((4 * h - 63) * rad);
+  const sL = 1 + (0.015 * (L - 50) ** 2) / Math.sqrt(20 + (L - 50) ** 2);
+  const sC = 1 + 0.045 * C;
+  const sH = 1 + 0.015 * C * T;
+  const rT = -2 * p7(C) * Math.sin(60 * Math.exp(-(((h - 275) / 25) ** 2)) * rad);
+  const [x, y, z] = [(L2 - L1) / sL, (C2 - C1) / sC, dH / sH];
+  return Math.sqrt(x * x + y * y + z * z + rT * y * z);
+}
+
 /** WCAG contrast ratio of two colours (1 to 21). Used to check that a shirt number can be read. */
 export function contrastRatio(a: string, b: string): number {
   const L = (hex: string) => {
@@ -171,12 +206,34 @@ export function kitLookColour(kit: Kit): string {
   return mixColours(kit.main, kit.second, PATTERN_COVERAGE[kit.pattern]);
 }
 
-/** How far apart two kits look: the smaller of the distance between their main colours and between their mixed colours. */
-export function kitDistance(a: Kit, b: Kit): number {
-  return Math.min(colourDistance(a.main, b.main), colourDistance(kitLookColour(a), kitLookColour(b)));
+/** The colours a shirt shows: its main one, and its pattern's second one where the pattern gives it a real share (pinstripes too). */
+function kitParts(kit: Kit): string[] {
+  return kit.pattern === 'plain' || PATTERN_COVERAGE[kit.pattern] < 0.15 ? [kit.main] : [kit.main, kit.second];
 }
 
-/** Two kits closer than this (see `colourDistance`) are too alike to play against each other. */
+/**
+ * How far apart two kits look, in the units of `colourDistance` (CLASH_DISTANCE is the line). The smallest of:
+ * - their main colours, and their colours as a whole from afar (the main mixed with the pattern's second), by CIE76 as before;
+ * - their colours from afar by CIEDE2000, scaled so that 21 there is the line, unless one is in halves or a sash (two big blocks of colour,
+ *   which do not melt together) or both have patterns of different shapes: a purple shirt with teal chevrons reads as the blue of a plain one;
+ * - for a plain kit (every goalkeeper's), the nearest colour the other shirt shows at all, pattern included, by CIEDE2000 with 14 as the line:
+ *   a yellow keeper is lost among the yellow hoops of a red and yellow shirt even though the mixed colour of that shirt is orange.
+ */
+export function kitDistance(a: Kit, b: Kit): number {
+  let d = Math.min(colourDistance(a.main, b.main), colourDistance(kitLookColour(a), kitLookColour(b)));
+  // (halves and a sash stay two big blocks of colour from afar, and two different patterns still tell the sides apart by their shape;
+  // a finer pattern against a plain shirt, or against the same pattern, has only its mixed colour to go by)
+  const blocks = (k: Kit) => k.pattern === 'halves' || k.pattern === 'sash';
+  const shapeTells = a.pattern !== 'plain' && b.pattern !== 'plain' && a.pattern !== b.pattern;
+  if (!blocks(a) && !blocks(b) && !shapeTells) d = Math.min(d, deltaE2000(kitLookColour(a), kitLookColour(b)) * (CLASH_DISTANCE / 21));
+  for (const [plain, other] of [[a, b], [b, a]] as const) {
+    if (plain.pattern !== 'plain') continue;
+    for (const c of kitParts(other)) d = Math.min(d, deltaE2000(plain.main, c) * (CLASH_DISTANCE / 14));
+  }
+  return d;
+}
+
+/** Two kits closer than this (see `kitDistance`) are too alike to play against each other. */
 export const CLASH_DISTANCE = 24;
 export const kitsClash = (a: Kit, b: Kit): boolean => kitDistance(a, b) < CLASH_DISTANCE;
 
