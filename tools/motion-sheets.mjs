@@ -12,6 +12,8 @@
 // Step 7: turnaround (the body at rest, 8 views round it, close camera) and lineup (six looks side by side: front, back,
 // heads). Every sheet draws the body; set SHEET_MODE=stick for the old stick figure.
 // Milestone 4 drawing: slide, slideJog, knockedDown, throwIn (16 frames over the whole of each).
+// The realistic player (src/render/human/): SHEET_BODIES=both (the default: he and the first body side by side), human, old.
+// `faces` draws close-ups of his head (cameras faceFront, face34, faceSide).
 // Frames are asked for by number (window.__review.sheet), never taken by waiting on the clock.
 import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
@@ -37,8 +39,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
  * `span: n` asks for n frames spread over the whole of a transition.
  */
 const MODE = process.env.SHEET_MODE === 'stick' ? 'stick' : 'body';
+const BODIES = process.env.SHEET_BODIES || 'both';
 const JOBS = [
   { action: 'turnaround', speed: 0, frames: [0, 45, 90, 135, 180, 225, 270, 315], cols: 4, cameras: ['close'] },
+  { action: 'rest', name: 'faces', speed: 0, frames: [0], cols: 1, cameras: ['faceFront', 'face34', 'faceSide'], cellW: 1000, cellH: 1120 },
   { action: 'lineup', speed: 0, frames: [0, 1], cols: 1, cameras: ['close'], cellW: 1600, cellH: 620 },
   { action: 'lineup', tag: 'Faces', speed: 0, frames: [2, 3, 4, 5, 6, 7], cols: 6, cameras: ['close'], cellW: 360, cellH: 440 },
   { action: 'rest', speed: 0, frames: [0, 1, 2, 3, 4, 5, 6, 7], cols: 4, cameras: ['side', 'match'] },
@@ -64,7 +68,7 @@ const JOBS = [
   { action: 'slideJog', speed: 4.5, span: 16, cols: 8, cameras: ['side34', 'match'] },
   { action: 'knockedDown', speed: 0, span: 16, cols: 8, cameras: ['side', 'side34', 'match'] },
   { action: 'throwIn', speed: 0, span: 16, cols: 8, cameras: ['side', 'side34', 'match'] },
-].filter((j) => !ONLY || ONLY.includes(j.action));
+].filter((j) => !ONLY || ONLY.includes(j.name ?? j.action));
 if (JOBS.length === 0) { console.error('no such action: ' + ONLY.join(',')); process.exit(2); }
 
 function findChromium() {
@@ -100,9 +104,9 @@ try {
       : job.span
         ? await page.evaluate((j) => window.__review.actionFrames({ action: j.action, count: j.span }), job)
         : job.frames;
-    const size = await page.evaluate((j) => window.__review.sheet(j), { action: job.action, speed: job.speed, frames, cols: job.cols, camera, mode: MODE, cellW: job.cellW, cellH: job.cellH });
+    const size = await page.evaluate((j) => window.__review.sheet(j), { action: job.action, speed: job.speed, frames, cols: job.cols, camera, mode: MODE, bodies: BODIES, cellW: job.cellW, cellH: job.cellH });
     const url = await page.evaluate(() => window.__review.sheetDataUrl());
-    const file = join(OUT, `${PREFIX}-${job.action}${job.tag ?? ''}-${camera}.png`);
+    const file = join(OUT, `${PREFIX}-${job.name ?? job.action}${job.tag ?? ''}-${camera}.png`);
     writeFileSync(file, Buffer.from(url.split(',')[1], 'base64'));
     console.log('saved', file, `${size.width}x${size.height}`);
   }

@@ -11,20 +11,29 @@
  *   window.__review.actionFrames({ action, count })   frames spread over the whole of a transition (start, stop, ...)
  * Cameras: 'side' (pure side view, from his right), 'side34' (three-quarter from the front right, so both legs show),
  * 'match' (the game's own camera), 'close' (front three-quarter, the body filling the frame; the turnaround orbits it
- * one degree a frame; the lineup shows six looks: frame 0 front, 1 back, 2 to 7 a portrait of each).
+ * one degree a frame; the lineup shows six looks: frame 0 front, 1 back, 2 to 7 a portrait of each), and 'faceFront',
+ * 'face34' and 'faceSide' (close-ups of the head, with a portrait light).
+ * Bodies: 'both' (the realistic player and the first one side by side, the same pose at the same moment), 'human', 'old'.
+ * The address can say what to open: ?bodies=human&camera=face34&action=jog&speed=4.5&frame=10 (frame also pauses it).
  */
 import * as THREE from 'three';
 import { SIM } from '../sim/config';
 import { forwardKinematics, makeFkOutput, makePose, restPose, rotateVec, PARENT, SIDE, JOINT_COUNT, J } from '../motion';
 import { buildCharacter, type Character } from '../render/character';
 import { ACTIONS, ACTION_NAMES } from './actions';
+import { buildHuman, loadHuman } from '../render/human';
 import { LINEUP_LOOKS, MAIN_LOOK } from './looks';
 
-type CameraName = 'side' | 'side34' | 'match' | 'close';
-const CAMERAS: CameraName[] = ['side', 'side34', 'match', 'close'];
+type CameraName = 'side' | 'side34' | 'match' | 'close' | 'faceFront' | 'face34' | 'faceSide';
+const CAMERAS: CameraName[] = ['side', 'side34', 'match', 'close', 'faceFront', 'face34', 'faceSide'];
+/** Where each face camera stands, in degrees round from straight in front of him (towards his right). */
+const FACE_TURN: Partial<Record<CameraName, number>> = { faceFront: 0, face34: 38, faceSide: 90 };
 /** Actions drawn with the close camera only (picking one switches to it). */
 const CLOSE_ONLY = ['turnaround', 'lineup'];
 type Mode = 'body' | 'stick';
+type Bodies = 'both' | 'human' | 'old';
+const BODIES: Bodies[] = ['both', 'human', 'old'];
+const BODIES_LABEL: Record<Bodies, string> = { both: 'Show: new and old', human: 'Show: new only', old: 'Show: old only' };
 
 interface State {
   action: string;
@@ -32,6 +41,7 @@ interface State {
   frame: number;
   camera: CameraName;
   mode: Mode;
+  bodies: Bodies;
 }
 
 interface SheetOptions {
@@ -41,6 +51,7 @@ interface SheetOptions {
   frames: number[];
   cols?: number;
   mode?: Mode;
+  bodies?: Bodies;
   cellW?: number;
   cellH?: number;
 }
@@ -53,6 +64,10 @@ interface ReviewApi {
   actionFrames(o: { action?: string; count: number }): number[];
   hideSheet(): void;
   state(): State;
+  /** Resolves when the realistic player has loaded (or could not be). */
+  ready: Promise<void>;
+  /** What the realistic player costs, for the report. */
+  cost(): { triangles: number; drawCalls: number; poseMs: number } | null;
 }
 
 declare global {
@@ -89,6 +104,10 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDraw
 renderer.setClearColor(0x080b10);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
+// the realistic player is drawn through a film curve, as the game's own picture is; everything else here stays as it was
+// (see `plainPicture`), so the first body looks exactly as it always has on this page
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1;
 
 const scene = new THREE.Scene();
 // Night match light: a key floodlight from high up (one of the four towers), a weaker one from the opposite tower,
@@ -109,9 +128,45 @@ const rim = new THREE.DirectionalLight(0xe8f0ff, 0.6);
 const RIM_DIR = new THREE.Vector3(-0.2, 0.9, -1.0).normalize();
 scene.add(rim, rim.target);
 
+const NIGHT = [key, fill, rim].map((l) => ({ intensity: l.intensity, colour: l.color.getHex() }));
+const headFront = new Float64Array(3);
+const headAt = new THREE.Vector3();
+/** Where the head is, and which way it faces on the ground (an angle about the vertical). */
+function headPlace(): number {
+  rotateVec(headFront, 0, fk.rot, J.head * 4, 1, 0, 0);
+  headAt.set(fk.pos[J.head * 3]!, fk.pos[J.head * 3 + 2]!, -fk.pos[J.head * 3 + 1]!).add(humanAt);
+  return Math.atan2(headFront[1]!, headFront[0]!);
+}
+/** The light for a close-up: a soft main lamp high to one side, a weak one opposite, and one behind for the edge of the hair. */
+function portraitLight(): void {
+  const yaw = headPlace();
+  const set = (l: THREE.DirectionalLight, deg: number, up: number, power: number, colour: number) => {
+    const t = yaw + (deg * Math.PI) / 180;
+    l.target.position.copy(headAt);
+    l.position.set(headAt.x + Math.cos(t) * 6, headAt.y + up, headAt.z - Math.sin(t) * 6);
+    l.intensity = power;
+    l.color.setHex(colour);
+  };
+  set(key, -42, 4.2, 2.5, 0xfff0e0);
+  set(fill, 55, 1.5, 0.55, 0xdce8ff);
+  set(rim, 150, 4, 1.3, 0xeaf1ff);
+  const cam = key.shadow.camera;
+  cam.left = cam.bottom = -0.5;
+  cam.right = cam.top = 0.5;
+  cam.near = 3;
+  cam.far = 12;
+  cam.updateProjectionMatrix();
+  key.shadow.normalBias = 0.004;
+}
+
 /** Aim the lights at a point (three.js axes); `half` is half the width the key light's shadow must cover. */
 function aimLights(x: number, z: number, half: number): void {
   key.position.set(x + KEY_DIR.x * 30, KEY_DIR.y * 30, z + KEY_DIR.z * 30);
+  [key, fill, rim].forEach((l, i) => {
+    l.intensity = NIGHT[i]!.intensity;
+    l.color.setHex(NIGHT[i]!.colour);
+  });
+  key.shadow.normalBias = 0.015;
   key.target.position.set(x, 0.9, z);
   const cam = key.shadow.camera;
   cam.left = -half;
@@ -191,9 +246,54 @@ const LINEUP_GAP = 0.95;
 function lineupChars(): Character[] {
   if (!lineup) {
     lineup = LINEUP_LOOKS.map((l) => buildCharacter(l));
-    for (const c of lineup) scene.add(c.root);
+    for (const c of lineup) {
+      scene.add(c.root);
+      plainPicture(c.root);
+    }
   }
   return lineup;
+}
+
+/** Leave an object out of the film curve. */
+function plainPicture(o: THREE.Object3D): void {
+  o.traverse((c) => {
+    if (!(c instanceof THREE.Mesh)) return;
+    for (const m of Array.isArray(c.material) ? c.material : [c.material]) (m as THREE.Material).toneMapped = false;
+  });
+}
+
+// ---- the realistic player, loaded while the page already runs
+let human: Character | null = null;
+const ready: Promise<void> = loadHuman(renderer)
+  .then((asset) => {
+    human = buildHuman(asset, { kit: MAIN_LOOK.kit, number: MAIN_LOOK.number });
+    scene.add(human.root);
+    renderMain();
+  })
+  .catch((e: unknown) => console.error('the realistic player did not load', e));
+/** Half the gap between the two bodies when both are shown. */
+const PAIR_HALF = 0.58;
+/** Where each body stands beside the middle (three.js x and z); both turn with the camera so they are always side by side. */
+const humanAt = new THREE.Vector3();
+const oldAt = new THREE.Vector3();
+const isFace = (c: CameraName) => FACE_TURN[c] !== undefined;
+const showsBoth = () => state.bodies === 'both' && state.mode === 'body' && !isFace(state.camera) && !!human && state.action !== 'lineup';
+
+/** Put the two bodies on the camera's left and right. */
+function placePair(): void {
+  humanAt.set(0, 0, 0);
+  oldAt.set(0, 0, 0);
+  if (!showsBoth()) return;
+  // the camera's right, seen from above
+  if (state.camera === 'close') {
+    const t = ((state.action === 'turnaround' ? state.frame : -35) * Math.PI) / 180;
+    oldAt.set(-Math.sin(t), 0, -Math.cos(t)).multiplyScalar(PAIR_HALF);
+  } else {
+    // the side and match cameras look along -z: right is +x
+    const t = state.camera === 'side34' ? (SIDE34_TURN * Math.PI) / 180 : 0;
+    oldAt.set(Math.cos(t), 0, -Math.sin(t)).multiplyScalar(PAIR_HALF);
+  }
+  humanAt.copy(oldAt).negate();
 }
 
 // ---- stick figure: a thin cylinder per bone and a small sphere per joint
@@ -283,8 +383,17 @@ function drawFigure(): void {
   figure.visible = !bodyMode && !isLineup;
   nose.visible = figure.visible;
   shadow.visible = !bodyMode;
-  body.root.visible = bodyMode && !isLineup;
+  placePair();
+  const both = showsBoth();
+  const showHuman = bodyMode && !isLineup && !!human && state.bodies !== 'old';
+  body.root.visible = bodyMode && !isLineup && (both || !showHuman);
   if (body.root.visible) body.applyPose(pose);
+  body.root.position.copy(oldAt);
+  if (human) {
+    human.root.visible = showHuman;
+    human.root.position.copy(humanAt);
+    if (showHuman) human.applyPose(pose);
+  }
   if (lineup || isLineup) {
     const chars = isLineup ? lineupChars() : lineup!;
     chars.forEach((c, i) => {
@@ -296,7 +405,8 @@ function drawFigure(): void {
       c.applyPose(lineupPose);
     });
   }
-  aimLights(fk.pos[0]!, -fk.pos[1]!, isLineup ? 4.2 : 2.6);
+  aimLights(fk.pos[0]!, -fk.pos[1]!, isLineup ? 4.2 : both ? 3.2 : 2.6);
+  if (isFace(state.camera)) portraitLight();
   for (let j = 0; j < JOINT_COUNT; j++) {
     toThree(a, j * 3);
     joints[j]!.position.copy(a);
@@ -325,7 +435,11 @@ function drawFigure(): void {
     ballMesh.position.set(ball.x + START_X, ball.z, -ball.y);
     ballShadow.position.x = ball.x + START_X;
     ballShadow.position.z = -ball.y;
+    // with two bodies on the page the ball belongs to the new one
+    ballMesh.position.add(humanAt);
+    ballShadow.position.add(humanAt);
   }
+  if (look) lookBall.position.add(humanAt);
   const contact = ACTIONS[state.action]?.contact?.() ?? null;
   for (let f = 0; f < 2; f++) {
     const m = footMarks[f]!;
@@ -333,6 +447,8 @@ function drawFigure(): void {
     m.visible = !!contact && contact[f] === 1;
     m.position.x = fk.pos[j * 3]!;
     m.position.z = -fk.pos[j * 3 + 1]!;
+    m.position.add(humanAt);
+    m.position.y = 0.02;
   }
 }
 
@@ -348,7 +464,16 @@ function placeCamera(which: CameraName, aspect: number): void {
   const px = fk.pos[0]!;
   const pz = -fk.pos[1]!;
   camera.aspect = aspect;
-  if (which === 'match') {
+  // far enough back for two bodies side by side
+  const roomy = (dist: number, fov: number) => (showsBoth() ? Math.max(dist, (PAIR_HALF * 2 + 1.25) / aspect / (2 * Math.tan((fov * Math.PI) / 360))) : dist);
+  const turn = FACE_TURN[which];
+  if (turn !== undefined) {
+    camera.fov = 18;
+    const t = headPlace() - (turn * Math.PI) / 180;
+    const dist = (0.44 / (2 * Math.tan((18 * Math.PI) / 360))) * Math.max(1, 0.9 / aspect);
+    camera.position.set(headAt.x + Math.cos(t) * dist, headAt.y + 0.02, headAt.z - Math.sin(t) * dist);
+    camera.lookAt(headAt.x, headAt.y - 0.025, headAt.z);
+  } else if (which === 'match') {
     camera.fov = gameFov(aspect);
     camera.position.set(px, CAM_H, pz + CAM_D);
     camera.lookAt(px, 0, pz);
@@ -381,7 +506,7 @@ function placeCamera(which: CameraName, aspect: number): void {
         camera.lookAt(px, 0.98, pz);
       }
     } else {
-      const dist = (skel.height * 1.12) / (2 * Math.tan((GAME_FOV * Math.PI) / 360)) / Math.min(1, aspect / 0.8);
+      const dist = roomy((skel.height * 1.12) / (2 * Math.tan((GAME_FOV * Math.PI) / 360)) / Math.min(1, aspect / 0.8), GAME_FOV);
       // the turnaround orbits one degree a frame, starting from the front; otherwise front three-quarter (his right)
       const deg = state.action === 'turnaround' ? state.frame : -35;
       const t = (deg * Math.PI) / 180;
@@ -391,14 +516,14 @@ function placeCamera(which: CameraName, aspect: number): void {
     }
   } else if (which === 'side34') {
     camera.fov = GAME_FOV;
-    const dist = skel.height / SIDE_FILL / (2 * Math.tan((GAME_FOV * Math.PI) / 360));
+    const dist = roomy(skel.height / SIDE_FILL / (2 * Math.tan((GAME_FOV * Math.PI) / 360)), GAME_FOV);
     const t = (SIDE34_TURN * Math.PI) / 180;
     // from his right side, turned towards his front (+x)
     camera.position.set(px + dist * Math.sin(t), SIDE34_EYE, pz + dist * Math.cos(t));
     camera.lookAt(px, skel.height * 0.45, pz);
   } else {
     camera.fov = GAME_FOV;
-    const dist = skel.height / SIDE_FILL / (2 * Math.tan((GAME_FOV * Math.PI) / 360));
+    const dist = roomy(skel.height / SIDE_FILL / (2 * Math.tan((GAME_FOV * Math.PI) / 360)), GAME_FOV);
     camera.position.set(px, skel.height * 0.5, pz + dist);
     camera.lookAt(px, skel.height * 0.5, pz);
   }
@@ -407,7 +532,7 @@ function placeCamera(which: CameraName, aspect: number): void {
 }
 
 // ---- state and rendering
-const state: State = { action: 'rest', speed: 0, frame: 0, camera: 'side', mode: 'body' };
+const state: State = { action: 'rest', speed: 0, frame: 0, camera: 'close', mode: 'body', bodies: 'both' };
 let playing = true;
 
 function applyPose(): void {
@@ -428,7 +553,7 @@ function renderMain(): void {
   const aspect = Math.max(1, window.innerWidth) / Math.max(1, window.innerHeight);
   placeCamera(state.camera, aspect);
   renderer.render(scene, camera);
-  readout.textContent = `${state.action}  frame ${state.frame}  ${state.speed.toFixed(1)} m/s  ${state.camera}  ${state.mode}`;
+  readout.textContent = `${state.action}  frame ${state.frame}  ${state.speed.toFixed(1)} m/s  ${state.camera}  ${state.mode}${human ? '' : '  (loading the new player)'}`;
 }
 
 // ---- HUD
@@ -437,6 +562,7 @@ const speedIn = document.getElementById('speed') as HTMLInputElement;
 const speedVal = document.getElementById('speedVal') as HTMLElement;
 const camBtn = document.getElementById('camera') as HTMLButtonElement;
 const modeBtn = document.getElementById('mode') as HTMLButtonElement;
+const bodiesBtn = document.getElementById('bodies') as HTMLButtonElement;
 const playBtn = document.getElementById('play') as HTMLButtonElement;
 const readout = document.getElementById('readout') as HTMLElement;
 const hud = document.getElementById('hud') as HTMLElement;
@@ -453,6 +579,7 @@ function syncHud(): void {
   speedVal.textContent = `${state.speed.toFixed(1)} m/s`;
   camBtn.textContent = `Camera: ${state.camera}`;
   modeBtn.textContent = state.mode === 'body' ? 'Body' : 'Stick';
+  bodiesBtn.textContent = BODIES_LABEL[state.bodies];
   playBtn.textContent = playing ? 'Pause' : 'Play';
 }
 actionSel.addEventListener('change', () => {
@@ -476,6 +603,11 @@ camBtn.addEventListener('click', () => {
 });
 modeBtn.addEventListener('click', () => {
   state.mode = state.mode === 'body' ? 'stick' : 'body';
+  syncHud();
+  renderMain();
+});
+bodiesBtn.addEventListener('click', () => {
+  state.bodies = BODIES[(BODIES.indexOf(state.bodies) + 1) % BODIES.length]!;
   syncHud();
   renderMain();
 });
@@ -515,6 +647,7 @@ function tick(now: number): void {
 const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
 
 async function setExact(s: Partial<State>): Promise<void> {
+  await ready;
   playing = false;
   sheetCanvas.style.display = 'none';
   hud.style.display = '';
@@ -524,6 +657,7 @@ async function setExact(s: Partial<State>): Promise<void> {
   if (s.frame !== undefined) state.frame = s.frame;
   if (s.camera !== undefined) state.camera = s.camera;
   if (s.mode !== undefined) state.mode = s.mode;
+  if (s.bodies !== undefined) state.bodies = s.bodies;
   syncHud();
   renderMain();
   await nextFrame();
@@ -533,6 +667,7 @@ async function setExact(s: Partial<State>): Promise<void> {
 const HEADER = 40;
 
 async function sheet(o: SheetOptions): Promise<{ width: number; height: number }> {
+  await ready;
   playing = false;
   const CELL_W = o.cellW ?? 480;
   const CELL_H = o.cellH ?? 600;
@@ -540,6 +675,7 @@ async function sheet(o: SheetOptions): Promise<{ width: number; height: number }
   const speed = o.speed ?? state.speed;
   const cam = o.camera ?? state.camera;
   if (o.mode !== undefined) state.mode = o.mode;
+  if (o.bodies !== undefined) state.bodies = o.bodies;
   const frames = o.frames;
   const cols = Math.max(1, Math.min(o.cols ?? 4, frames.length));
   const rows = Math.ceil(frames.length / cols);
@@ -618,6 +754,16 @@ window.__review = {
     hud.style.display = '';
   },
   state: () => ({ ...state }),
+  ready,
+  cost: () => {
+    if (!human) return null;
+    const p = makePose(skel.count);
+    restPose(skel, p);
+    const n = 20000;
+    const t0 = performance.now();
+    for (let i = 0; i < n; i++) human.applyPose(p);
+    return { triangles: human.triangles, drawCalls: human.root.children.length, poseMs: (performance.now() - t0) / n };
+  },
   strideFrames: (o) => {
     const action = o.action ?? state.action;
     const def = ACTIONS[action];
@@ -632,6 +778,22 @@ window.__review = {
   },
 };
 
+// what the address asks for
+const asked = new URLSearchParams(location.search);
+const askedAction = asked.get('action');
+if (askedAction && ACTIONS[askedAction]) {
+  state.action = askedAction;
+  state.speed = ACTIONS[askedAction]!.defaultSpeed ?? state.speed;
+}
+if (CAMERAS.includes(asked.get('camera') as CameraName)) state.camera = asked.get('camera') as CameraName;
+if (BODIES.includes(asked.get('bodies') as Bodies)) state.bodies = asked.get('bodies') as Bodies;
+if (asked.has('speed')) state.speed = Number(asked.get('speed')) || 0;
+if (asked.has('frame')) {
+  state.frame = Math.max(0, Math.round(Number(asked.get('frame')) || 0));
+  playing = false;
+}
+
+plainPicture(scene);
 fitToWindow();
 syncHud();
 renderMain();

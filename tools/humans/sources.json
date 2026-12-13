@@ -1,0 +1,19 @@
+{
+  "note": "Where the build's inputs come from. They are only read as data, never run. Unpack the zip into <packs>/sys/x, then: node tools/humans/build.mjs <makehuman>/makehuman/data <packs>",
+  "read": "2026-12-13",
+  "makehuman": {
+    "url": "https://github.com/makehumancommunity/makehuman",
+    "commit": "a8bc2d54ff0ac92e78ff71431b1023eda42bf482",
+    "folder": "makehuman/data (3dobjs, targets, rigs)",
+    "licence": "CC0 1.0 for the data (LICENSE.md section C, LICENSE.ASSETS.md). The program code is AGPL and is not used."
+  },
+  "packs": {
+    "sys": {
+      "page": "https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html",
+      "url": "https://files.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip",
+      "sha256": "b542127a8e25547c7c29c19f2d1d2adb9a664c80396ecd694095dbc8028a0107",
+      "used": ["clothes/male_casualsuit04", "clothes/shoes02", "eyebrows/eyebrow012", "eyelashes/eyelashes01", "skins/young_caucasian_male"],
+      "licence": "CC0 1.0, stated in the header of each file used"
+    }
+  }
+}
