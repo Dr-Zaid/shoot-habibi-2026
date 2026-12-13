@@ -9,9 +9,9 @@
  *    toe-off (the definitions of tests/motion/measure.ts), from forward kinematics of the drawn pose, measured as play runs;
  *  - the drawn pelvis stays within `MAX_PELVIS_OFF_M` of where the simulation has the player (a limit that held the body
  *    back, or a kick that flew off with it, would show here even with every joint and foot inside the bars).
- * Cuts (a solver restarted: the player has just become active, the simulation placed him, a keeper got up after a dive) are
- * outside the bars, counted and checked to be only those three. A keeper's dive and time down are drawn by the body's holder
- * on top of a solver standing where the dive began (src/render/feed.ts); that standing pose is measured like everybody's.
+ * Cuts (a solver restarted: the player has just become active, or the simulation placed him) are outside the bars, counted
+ * and checked to be only those. A keeper's dive, his time down and his getting up are his own solver's pose
+ * (src/motion/keeper/), the whole of him where he really is, and are measured like everybody's: no cut when he gets up.
  */
 import { describe, expect, it } from 'vitest';
 import { AWAY_TEST, HOME_TEST } from '../../src/data/teams';
@@ -379,8 +379,8 @@ export function defineMatchGuard(seeds: readonly number[]): void {
         expect(r.slipsOver).toBe(0);
         expect(r.ankle.value).toBeLessThan(MAX_SLIP_M);
         expect(r.ball.value).toBeLessThan(MAX_SLIP_M);
-        // the only steps outside the bars are cuts: first activation, a placement by the simulation, a keeper getting up
-        for (const why of r.cuts.keys()) expect(['active', 'placed', 'getUp']).toContain(why);
+        // the only steps outside the bars are cuts: first activation, a placement by the simulation (a keeper getting up is no cut now)
+        for (const why of r.cuts.keys()) expect(['active', 'placed']).toContain(why);
         expect(r.cutsPlaced).toBe(r.placements);
         // (Milestone 4) every placement by the simulation (kick-offs, half-time, restarts), seen independently of the feed, is a cut
         expect(r.watchedPlacements).toBeGreaterThan(0);

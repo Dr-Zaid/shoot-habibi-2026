@@ -27,15 +27,28 @@ import { lineup, setup, teams as teamScreen } from './screens/teams';
 import { MatchStats, type MatchNumbers } from './stats';
 import { allTeams, awayKitFor, wearing, type MenuTeam } from './teams';
 import { t } from './texts';
+import { ct } from './cup-texts';
 import type { PhoneFact, View } from './view';
 
 export type { CupMode } from './screens/cup';
+
+/** [cup] A knockout match decided after the ninety minutes says so on the result screen: "After extra time", "After penalties, 4-3". */
+function afterNinety(m: Match): { after?: string } {
+  const k = m.knockout;
+  if (!k || !m.finished) return {};
+  const p = k.penalties;
+  if (p) return { after: `${ct.hud.afterPens}, ${p[0]}-${p[1]}` };
+  return k.period > 0 ? { after: ct.hud.afterExtra } : {};
+}
 
 export interface MatchChoice {
   home: Team;
   away: Team;
   halfMinutes: HalfMinutes;
   difficulty: Difficulty;
+  /** [cup] A cup match: a knockout (extra time, then penalties), one player, and its own seed. */
+  knockout?: boolean;
+  seed?: number;
 }
 
 /** Optional abilities of the 3D scene (src/render/stage.ts). A setting that needs one is shown only when the scene has it. */
@@ -427,7 +440,7 @@ export class Front {
         const go = this.cup?.press(e.id);
         if (!go) break;
         this.cupPlaying = true;
-        this.port.startMatch(this.matchChoice(this.byId(go.play[0]), this.byId(go.play[1])));
+        this.port.startMatch({ ...this.matchChoice(this.byId(go.play[0]), this.byId(go.play[1])), knockout: true, seed: go.seed }); // [cup]
         this.show('none');
         break;
       }
@@ -450,7 +463,8 @@ export class Front {
         break;
       case 'restart': {
         const { teams } = this.port.now();
-        this.port.startMatch({ home: teams[0], away: teams[1], halfMinutes: this.options.half, difficulty: this.options.difficulty });
+        // [cup] a cup match starts again as a cup match
+        this.port.startMatch({ home: teams[0], away: teams[1], halfMinutes: this.options.half, difficulty: this.options.difficulty, ...(this.cupPlaying ? { knockout: true } : {}) });
         break;
       }
       case 'quit':
@@ -568,7 +582,7 @@ export class Front {
       pictures: this.pictures,
       room: this.room,
       phones: this.port.phones(),
-      match: m ? { home: now.teams[0], away: now.teams[1], score: [m.score[0], m.score[1]], half: m.half, clock: `${String(c!.minute).padStart(2, '0')}:${String(c!.second).padStart(2, '0')}`, numbers: this.numbers } : null,
+      match: m ? { home: now.teams[0], away: now.teams[1], score: [m.score[0], m.score[1]], half: m.half, clock: `${String(c!.minute).padStart(2, '0')}:${String(c!.second).padStart(2, '0')}`, numbers: this.numbers, ...afterNinety(m) } : null,
       lesson: this.lesson,
       level: /(?:Auto → |Auto testing )(\w+)/.exec(document.getElementById('overlay')?.dataset.graphics ?? '')?.[1] ?? '',
       soundLabels: new Map(this.sounds.map((s) => [s.id, s.label])),

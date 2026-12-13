@@ -1,0 +1,132 @@
+/*
+ * Cup mode (src/ui/menu/cup-mode.ts, screens/cup.ts): the same coffee shop as every other menu. Enamel paint colours, Lalezar for the
+ * lettering and Rubik for small text, the nuqta as the one ornament. The bracket is a board of dark tiles joined by lines that fill in
+ * saffron as the winners go through; the next match is a red card beside it. Sizes in rem (see menu.css: 10 px at 1440 x 900).
+ */
+
+/* ---- the Back button and the help line on the Cup screens */
+.cup .cupFoot { position: absolute; left: 6.4rem; bottom: 6.6rem; z-index: 2; }
+.cup .cupHalves ~ .cupFoot { left: auto; right: 6.4rem; bottom: auto; top: 8.6rem; }
+.cup .cupHalves ~ .help { left: 50%; transform: translateX(-50%); color: var(--milk); background: var(--kohl); padding: .5rem 1.6rem; border-radius: .6rem; bottom: 1.6rem; opacity: 1; }
+
+/* ---- choosing the team: the team select's look, the cup on the other side */
+.cupHalves .half.two.cupSide { --bg: #3a0f27; --ink: var(--milk); }
+.cupSide .in { top: 8.6rem !important; }
+.cupSide .cupPot { height: 25rem; margin: 0 0 1.6rem 6rem; width: 30rem; }
+.cupSide .cupPot img, .cupSide .cupPot svg { width: 100%; height: 100%; object-fit: contain; display: block; filter: drop-shadow(0 1.6rem 0 rgb(0 0 0 / .3)); animation: pop 320ms var(--snap); }
+.cupSide h2 { font-size: 6rem !important; }
+.cupSide .char { max-width: 44ch; font-size: 2.1rem; min-height: 0; }
+.cupSet { font-size: 1.8rem; font-weight: 600; opacity: .9; }
+#menu .cupNote { font-size: 1.8rem; font-weight: 600; margin-top: 1.4rem; padding: .9rem 1.4rem; background: var(--kohl); color: var(--milk); border-radius: .6rem; box-shadow: inset .5rem 0 0 var(--p2); max-width: 46ch; }
+#menu .cupNote.wait { box-shadow: inset .5rem 0 0 var(--saffron); }
+
+/* ---- the bracket */
+.cupBoard { position: absolute; inset: 0; }
+.cupBoard > .head { position: absolute; left: 6.4rem; top: 8.6rem; }
+.cupBoard > .head h1 { font-size: 7rem !important; }
+.bkt { position: absolute; left: 6.4rem; top: 23rem; width: 89rem; height: 52rem; }
+.colHead { position: absolute; top: -4.4rem; font: 400 2.5rem/1 var(--show); color: var(--saffron); letter-spacing: .02em; }
+.bktPot { position: absolute; left: 61rem; top: -1.4rem; width: 28rem; height: 17.6rem; display: grid; place-items: center; }
+.bktPot img, .bktPot svg { height: 100%; width: auto; max-width: 100%; object-fit: contain; display: block; opacity: .6; filter: saturate(.55) drop-shadow(0 1rem 0 rgb(0 0 0 / .3)); transition: opacity 400ms, filter 400ms; }
+.bktPot.won img, .bktPot.won svg { opacity: 1; filter: drop-shadow(0 0 2.4rem rgb(255 181 31 / .55)) drop-shadow(0 1rem 0 rgb(0 0 0 / .3)); animation: pop 420ms var(--snap); }
+.lines { position: absolute; left: 0; top: 0; width: 89rem; height: 52rem; overflow: visible; pointer-events: none; }
+.lines path { fill: none; stroke-linejoin: round; stroke-linecap: round; }
+.lines .base path { stroke: rgb(255 246 228 / .26); stroke-width: .3; }
+.lines .fill path { stroke: var(--saffron); stroke-width: .5; stroke-dasharray: 1; stroke-dashoffset: 0; animation: draw 760ms 120ms var(--out) both; }
+@keyframes draw { from { stroke-dashoffset: 1; } }
+
+.tie { position: absolute; width: 28rem; background: var(--kohl); border-radius: .8rem; box-shadow: 0 0 0 .3rem var(--kohl), 0 .6rem 0 rgb(0 0 0 / .4); animation: pop 260ms var(--out) both; }
+.tie.mine { background: #3d1430; }
+.tie.next { box-shadow: 0 0 0 .4rem var(--saffron), 0 0 0 .7rem var(--kohl), 0 .9rem 0 rgb(0 0 0 / .4); animation: nextTie 1.8s ease-in-out infinite; }
+@keyframes nextTie { 50% { box-shadow: 0 0 0 .4rem var(--saffron), 0 0 0 .7rem var(--kohl), 0 0 3.2rem .6rem rgb(255 181 31 / .45); } }
+.tm { position: relative; display: grid; grid-template-columns: 4.4rem 1fr 4.2rem; gap: .6rem; align-items: center; height: 4.6rem; padding: 0 1rem 0 .7rem; }
+.tm + .tm { border-top: .15rem solid rgb(255 246 228 / .12); }
+.tm .cr { width: 3.6rem; height: 3.8rem; display: grid; place-items: center; }
+.tm .cr img, .tm .cr svg { width: 100%; height: 100%; object-fit: contain; display: block; }
+.tm b { font: 400 2.2rem/1 var(--show); padding-top: .35rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .tm b.long { font-size: 1.65rem; letter-spacing: -.01em; }
+.tm .gs { font: 400 2.9rem/1 var(--show); font-style: normal; text-align: end; padding-top: .35rem; }
+.tm .gs sup { font-size: 1.6rem; color: var(--saffron); margin-inline-start: .3rem; vertical-align: .9rem; }
+.tm.win b, .tm.win .gs { color: var(--saffron); }
+.tm.lose { opacity: .45; }
+.tm.you::before { content: ''; position: absolute; left: -.3rem; top: .9rem; bottom: .9rem; width: .5rem; border-radius: .2rem; background: var(--p1); }
+.tm.you b::after { content: 'You'; display: inline-block; margin-inline-start: .8rem; font: 700 1.2rem/1 var(--body); text-transform: uppercase; letter-spacing: .06em; padding: .3rem .5rem .25rem; border-radius: .3rem; background: var(--p1); color: #fff; vertical-align: .3rem; }
+.tm.tbd { opacity: .5; }
+.tm.tbd .cr .nq { width: 1.4rem; height: 1.4rem; opacity: .7; }
+.tm.tbd b { font: 500 1.8rem/1 var(--body); }
+.tie .tag { position: absolute; right: .8rem; bottom: -2.4rem; font: 700 1.45rem/1 var(--body); background: var(--pom); color: var(--milk); padding: .4rem .8rem .35rem; border-radius: .4rem; box-shadow: 0 0 0 .2rem var(--kohl); white-space: nowrap; }
+.tie.busy .tag { background: var(--kohl); box-shadow: 0 0 0 .2rem var(--saffron); animation: breathe 1.4s ease-in-out infinite; }
+
+/* ---- the next match: a red card beside the bracket */
+.nextCard { position: absolute; left: 99rem; top: 13.6rem; width: 39rem; padding: 2.6rem 2.8rem 2.8rem; background: var(--pom); border-radius: 1.2rem; box-shadow: 0 1rem 0 var(--pom-deep), 0 0 0 .4rem var(--kohl); outline: .2rem solid rgb(255 246 228 / .3); outline-offset: -1.2rem; }
+.nextCard em { font: 600 1.9rem/1 var(--body); font-style: normal; opacity: .9; }
+.nextCard h2 { font-size: 5.4rem !important; margin: .6rem 0 1.8rem !important; }
+#menu .nextCard .cupStamp { position: absolute; right: -1.6rem; top: -2rem; font-size: 2.4rem; transform: rotate(4deg); box-shadow: 0 0 0 .3rem var(--kohl); animation: stamp 420ms var(--snap) both; }
+.nextCard .vs { position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: 1.2rem; }
+.nextCard .nm { display: grid; justify-items: center; gap: .6rem; padding: 1.6rem 1rem 1.4rem; border-radius: .8rem; background: var(--bg); color: var(--ink); box-shadow: 0 0 0 .3rem var(--kohl); text-align: center; }
+.nextCard .nm .crestBox { width: 8rem; height: 8.6rem; display: grid; place-items: center; }
+.nextCard .nm .cs { width: 9rem; } .nextCard .nm .cs svg { width: 100%; display: block; filter: drop-shadow(0 .8rem 0 rgb(42 11 28 / .25)); }
+.nextCard .nm b { font: 400 2.4rem/1 var(--show); min-height: 2.4em; display: grid; place-items: center; text-wrap: balance; }
+.nextCard .nm.tbd { background: var(--kohl); color: var(--milk); opacity: .75; } .nextCard .nm.tbd .nq { width: 2rem; height: 2rem; }
+.nextCard .nm.tbd b { font: 500 1.9rem/1.2 var(--body); }
+.nextCard .v { position: absolute; left: 50%; top: 9.2rem; transform: translateX(-50%); width: 5.2rem; height: 5.2rem; display: grid; place-items: center; border-radius: 50%; background: var(--kohl); color: var(--saffron); font: 400 2.8rem/1 var(--show); font-style: normal; padding-top: .4rem; box-shadow: 0 0 0 .3rem var(--pom); z-index: 1; }
+#menu .nextCard > p { font-size: 1.75rem; margin: 1.6rem 0 0; }
+.nextCard .row { margin-top: 2.2rem; } .nextCard .row .btn.big { flex: 1; justify-content: center; }
+.nextCard .row.small { margin-top: 1.4rem; } .nextCard .row.small .btn { font-size: 2rem !important; padding: .8rem 1.4rem .7rem !important; }
+.nextCard .btn.idle:not(.f) { opacity: .6; } .nextCard .btn.idle.f { background: var(--milk) !important; }
+
+/* ---- out of the cup: kind, and a little funny */
+.split.cupOut { grid-template-columns: 72rem 1fr; gap: 4rem; }
+#menu .cupOut .head h1 { font-size: 9rem !important; }
+#menu .cupOut .say > p { font-size: 2.3rem; margin: 1.6rem 0 0; max-width: 46ch; }
+#menu .cupOut .say > p.big { font: 400 4rem/1.1 var(--show); color: var(--saffron); margin-top: 2.4rem; }
+#menu .cupOut .say > p.soft { font-size: 2rem; }
+#menu .cupOut .say > p.later { font-weight: 600; opacity: 1; }
+.cupOut .row { margin-top: 3.4rem; }
+.outPot { position: relative; display: grid; place-items: center; height: 60rem; }
+.outPot .glass { width: 40rem; height: 50rem; padding: 4rem; border-radius: 2rem 2rem 1rem 1rem; background: linear-gradient(160deg, rgb(255 246 228 / .13), rgb(255 246 228 / .03) 60%); box-shadow: inset 0 0 0 .4rem rgb(255 246 228 / .35), 0 1.2rem 0 rgb(0 0 0 / .3); }
+.outPot .glass img, .outPot .glass svg { width: 100%; height: 100%; object-fit: contain; display: block; filter: grayscale(.75) brightness(.8); opacity: .8; }
+.outPot .crestBox { position: absolute; left: 50%; bottom: 3rem; width: 11rem; height: 12rem; transform: translateX(-50%) rotate(-6deg); filter: drop-shadow(0 .8rem 0 rgb(0 0 0 / .35)); }
+#menu .outPot .stamp { position: absolute; right: 6rem; top: 9rem; font-size: 4rem; transform: rotate(-8deg); box-shadow: 0 0 0 .4rem var(--kohl); animation: stamp 480ms 200ms var(--snap) both; }
+
+/* ---- champions: the trophy, the crest, confetti in the palette */
+.champ { position: absolute; inset: 7rem 6.4rem 5rem; display: grid; grid-template-columns: 56rem 1fr; gap: 5rem; align-items: center; }
+.podium { position: relative; height: 72rem; display: grid; place-items: center; }
+.podium::before { content: ''; position: absolute; inset: 6rem 2rem 10rem; border-radius: 50%; background: radial-gradient(closest-side, rgb(255 181 31 / .45), rgb(255 181 31 / .12) 60%, transparent); animation: breathe 2.4s ease-in-out infinite; }
+.podium .bigPot { position: relative; width: 52rem; height: 60rem; animation: rise 700ms var(--snap) both; }
+.podium .bigPot img, .podium .bigPot svg { width: 100%; height: 100%; object-fit: contain; display: block; filter: drop-shadow(0 2rem 0 rgb(0 0 0 / .3)); }
+.podium .crestBox { position: absolute; left: 50%; bottom: 4.4rem; width: 13rem; height: 14rem; transform: translateX(-50%); filter: drop-shadow(0 .8rem 0 rgb(0 0 0 / .4)); animation: pop 360ms 500ms var(--snap) both; }
+@keyframes rise { from { transform: translateY(6rem) scale(.9); opacity: 0; } }
+#menu .champ .head h1 { font-size: 11rem !important; color: var(--saffron); animation: stamp 420ms 200ms var(--snap) both; }
+#menu .champ .say > p.big { font: 400 3.8rem/1.1 var(--show); margin-top: 1.4rem; }
+#menu .champ h3 { font: 600 1.9rem/1 var(--body); margin: 3rem 0 1.2rem; opacity: .9; }
+.road { list-style: none; margin: 0; padding: 0; display: grid; gap: .8rem; max-width: 66rem; }
+.road li { display: grid; grid-template-columns: 15rem 4.2rem 1fr auto; gap: 1.2rem; align-items: center; background: var(--kohl); border-radius: .7rem; padding: .7rem 1.6rem .7rem 1.4rem; box-shadow: 0 0 0 .25rem var(--kohl); animation: slide 260ms var(--out) both; }
+.road li:nth-child(2) { animation-delay: 120ms; } .road li:nth-child(3) { animation-delay: 240ms; }
+.road em { font: 600 1.6rem/1 var(--body); font-style: normal; opacity: .85; }
+.road .cr { width: 3.8rem; height: 4rem; } .road .cr img, .road .cr svg { width: 100%; height: 100%; object-fit: contain; display: block; }
+.road b { font: 400 2.4rem/1 var(--show); padding-top: .3rem; }
+.road i { font: 400 2.8rem/1 var(--show); font-style: normal; color: var(--saffron); padding-top: .3rem; white-space: nowrap; } .road i small { font: 700 1.4rem/1 var(--body); color: var(--milk); opacity: .85; }
+.topMan { display: inline-flex; align-items: center; gap: 2.2rem; margin-top: 2.4rem; background: var(--pom); padding: 1.2rem 3.2rem 1.2rem 2rem; border-radius: 1rem; box-shadow: 0 .7rem 0 var(--pom-deep), 0 0 0 .4rem var(--kohl); }
+.topMan svg { width: 8.6rem; } .topMan em { display: block; font: 600 1.7rem/1 var(--body); font-style: normal; } .topMan b { display: block; font: 400 3.6rem/1.1 var(--show); } .topMan span { font-size: 1.9rem; }
+.topMan.none { padding-left: 3.2rem; } .topMan.none span { display: block; max-width: 40ch; margin-top: .4rem; }
+.champ .row { margin-top: 3rem; }
+.confetti { position: absolute; inset: 0 calc(72rem - 50vw); overflow: hidden; pointer-events: none; z-index: 3; }
+.confetti i { position: absolute; top: -4rem; width: var(--w); height: calc(var(--w) * 1.7); border-radius: .15rem; box-shadow: 0 0 0 .12rem rgb(42 11 28 / .5); transform: rotate(var(--r)); animation: fall var(--d) linear infinite; }
+@keyframes fall { to { transform: translateY(calc(100vh + 8rem)) rotate(calc(var(--r) + 600deg)); } }
+.calm .confetti, .calm .confetti i { display: none; }
+@media (prefers-reduced-motion: reduce) { .confetti { display: none; } }
+
+/* ---- in the match: the shoot-out's scoreboard under the score, and the full-time card */
+#cupBoard { display: none; width: fit-content; margin-top: .7rem; padding: .7rem 1rem .6rem; background: var(--kohl); color: var(--milk); border-radius: .5rem; box-shadow: 0 0 0 .25rem var(--kohl); font: 400 1.9rem/1 var(--show); }
+#cupBoard.on { display: block; animation: slide 200ms var(--out); }
+#cupBoard p { margin: 0 0 .5rem; font-size: 1.5rem; color: var(--saffron); letter-spacing: .04em; }
+#cupBoard .r { display: flex; align-items: center; gap: .9rem; height: 3rem; }
+#cupBoard .r b { display: grid; place-items: center; min-width: 5.6rem; height: 2.6rem; padding-top: .3rem; border-radius: .3rem; font-weight: 400; }
+#cupBoard .r b { opacity: .8; } #cupBoard .r.up b, #cupBoard .r.won b { opacity: 1; box-shadow: 0 0 0 .25rem var(--saffron); }
+#cupBoard .r span { display: flex; gap: .55rem; }
+#cupBoard .r i { width: 1.5rem; height: 1.5rem; border-radius: 50%; box-shadow: inset 0 0 0 .2rem rgb(255 246 228 / .45); }
+#cupBoard .r i.in { background: var(--mint); box-shadow: inset 0 0 0 .2rem #0d6a43; animation: pop 220ms var(--snap); }
+#cupBoard .r i.out { background: radial-gradient(circle, transparent 0 .25rem, #e02b2b .3rem); box-shadow: inset 0 0 0 .2rem #8f1414; animation: pop 220ms var(--snap); }
+#cupBoard .r em { font-style: normal; min-width: 2rem; text-align: end; color: var(--saffron); font-size: 2.2rem; padding-top: .3rem; }
+#cupBoard .r.won em { color: var(--mint); }
+#result .p { font: 400 2.8rem/1 var(--show); color: var(--saffron); margin-top: .4rem; } #result .p:empty { display: none; }

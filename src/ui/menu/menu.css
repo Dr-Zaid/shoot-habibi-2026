@@ -257,7 +257,7 @@ html.tvout #scene { z-index: 26; transform-origin: 0 0; transition: transform 46
 .benchRow b { font: 400 2.2rem/1 var(--show); color: var(--saffron); } .benchRow i { font: 400 1.9rem/1 var(--show); margin-inline-end: .7rem; opacity: .8; }
 
 /* ---- settings and controls */
-.board.tall { position: absolute; left: 50%; top: 11rem; width: 104rem; margin-left: -52rem; height: 62rem; display: flex; flex-direction: column; }
+.board.tall { position: absolute; left: 50%; top: 10rem; width: 104rem; margin-left: -52rem; height: 67rem; display: flex; flex-direction: column; }
 .tabs { display: flex; gap: .4rem; margin: 2.2rem -1rem 2rem; padding: .6rem; border-radius: .9rem; background: var(--pom-deep); }
 .tabs.f { box-shadow: inset 0 0 0 .25rem var(--saffron); }
 #menu .tabs button { flex: 1 1 auto; text-align: center; font: 400 2.5rem/1 var(--show); padding: 1.2rem 1rem 1rem; border-radius: .6rem; }

@@ -12,3 +12,5 @@ making-of/
 shots-people/
 # Before and after pictures of the speed work (tools/bench.mjs pictures).
 shots-speed/
+# Cup mode's working screenshots (tests/e2e/cup.mjs, by eye).
+shots-cup/

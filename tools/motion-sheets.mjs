@@ -68,6 +68,8 @@ const JOBS = [
   { action: 'slideJog', speed: 4.5, span: 16, cols: 8, cameras: ['side34', 'match'] },
   { action: 'knockedDown', speed: 0, span: 16, cols: 8, cameras: ['side', 'side34', 'match'] },
   { action: 'throwIn', speed: 0, span: 16, cols: 8, cameras: ['side', 'side34', 'match'] },
+  // the goalkeeper (src/review/keeper-scenes.ts): 16 frames over each save, from his side and from in front
+  ...['Set', 'Low', 'High', 'Tips', 'Held', 'Miss', 'Catch', 'Over', 'Punch', 'Block', 'Scoop', 'Spread', 'Roll', 'Punt'].map((n) => ({ action: `keeper${n}`, speed: 0, span: 16, cols: 4, cameras: ['close', 'side34'], cellW: 480, cellH: 300 })),
 ].filter((j) => !ONLY || ONLY.includes(j.name ?? j.action));
 if (JOBS.length === 0) { console.error('no such action: ' + ONLY.join(',')); process.exit(2); }
 
@@ -95,8 +97,8 @@ try {
   const page = await ctx.newPage();
   page.on('pageerror', (e) => console.log('[review] pageerror', e.message));
   page.on('console', (m) => { if (m.type() === 'error') console.log('[review] console.error', m.text()); });
-  await waitFor(async () => { await page.goto(`${BASE}/review.html`, { timeout: 5000 }); return true; }, 30000, 'review page');
-  await waitFor(() => page.evaluate(() => !!window.__review), 20000, 'window.__review');
+  await waitFor(async () => { await page.goto(`${BASE}/review.html`, { timeout: 30000 }); return true; }, 90000, 'review page');
+  await waitFor(() => page.evaluate(() => !!window.__review), 60000, 'window.__review');
 
   for (const job of JOBS) for (const camera of job.cameras.filter((c) => !CAMS || CAMS.includes(c))) {
     const frames = job.stride

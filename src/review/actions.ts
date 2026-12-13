@@ -45,6 +45,7 @@ import {
   type TraceDef,
   type TraceStep,
 } from './traces';
+import { KEEPER_ACTIONS } from './keeper-scenes';
 
 export interface ActionDef {
   label: string;
@@ -332,6 +333,8 @@ export const ACTIONS: Record<string, ActionDef> = {
   // the opponent slides into the subject at about 0.78 s; frame 0 is a little before it
   knockedDown: traceAction('Knocked down by a slide tackle', TRACE_KNOCKED, ['stand', 0.55], 2.6, [0.0, 1.3], 0),
   throwIn: traceAction('Throw-in: held behind the head, charged, thrown', TRACE_THROW, ['hold', 0.4], 3.2, [0.0, 2.4], 0),
+  // the goalkeeper: every save he makes, from the keeper's scenes (src/review/keeper-scenes.ts)
+  ...KEEPER_ACTIONS,
   // step 7: the body at rest. The page orbits the camera round it (one degree a frame) for the turnaround, and stands
   // six different looks side by side for the lineup (frame 0 front, 1 back, 2 to 7 a portrait of each).
   turnaround: {

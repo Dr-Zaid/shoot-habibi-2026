@@ -21,6 +21,9 @@ import { BALL_DRAW_RADIUS, BALL_SHADOW_RADIUS, buildBall, buildGoal } from './fi
 import { closeBall } from './replay-ball';
 import { aim, handheld, project, type View } from './replay-director';
 import { Recorder, type ReplayFrame, type StepPicture } from './replay-record';
+import type { SetPieceView } from './aim';
+import { SetPieceCamera, lensFov, type CameraPlace } from './aim-camera';
+import { AimMark, type MarkPoint } from './aim-mark';
 
 const COLOURS = [0x3b82f6, 0xef4444];
 
@@ -46,6 +49,9 @@ export interface StageView {
    * of the humans: `Match.passPreview(h)`. The stage marks that teammate under his feet, in the human's colour.
    */
   passTargets?: readonly { pass: number; through: number; long: number }[];
+  /** The penalty or free kick near goal being taken now (`AimReader.read`), or null: the low camera and the aim mark. `keys`: the first human plays on the keyboard. */
+  setPiece?: SetPieceView | null;
+  keys?: boolean;
 }
 
 /** A mark the stage drew for a pass target on the last frame (for the headless test: it says what the page showed, not what it was told). */
@@ -130,6 +136,11 @@ export class Stage {
   private zoom = 1;
   private zoomMax = 3;
   private readonly tmp = new THREE.Vector3();
+  /** Penalties and free kicks near goal: see `setPiece` at the end of this class. */
+  private readonly lowCamera = new SetPieceCamera(window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  private readonly aimMark = new AimMark();
+  private readonly matchPlace: CameraPlace = { x: 0, y: 0, z: 0, tx: 0, ty: 0, tz: 0, fov: 35 };
+  private lastTaker = -1;
   private readonly edgeMarkers: HTMLDivElement[] = [];
 
   constructor(
@@ -305,15 +316,42 @@ export class Stage {
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     // keep the same horizontal field of view on narrow windows
-    this.camera.fov = w / h < 1.6 ? 35 * (1.6 / (w / h)) ** 0.7 : 35;
-    this.camera.updateProjectionMatrix();
+    this.lens(this.matchFov());
     this.zoomMax = this.wholePitchZoom();
     this.zoom = Math.min(this.zoom, this.zoomMax);
+  }
+
+  // ------------------------------------------------------------------ settings the menus reach (src/ui/menu StageHooks)
+
+  /** The camera setting: 1 the normal view, under 1 nearer, over 1 further. */
+  cameraZoom = 1;
+  /** On the title: a slow drift round the stadium instead of following play. */
+  flyover = false;
+  /** The two humans' colours for the arrow, the pass marks and the edge markers (a colour-blind-safe pair is offered in the settings). */
+  private colours = [...COLOURS];
+
+  setMarkerColours(one: number, two: number): void {
+    this.colours = [one, two];
+    for (let h = 0; h < 2; h++) {
+      const c = this.colours[h]!;
+      (this.arrows[h]?.material as THREE.MeshBasicMaterial | undefined)?.color.setHex(c);
+      for (const m of this.marks) if (m.human === h) ((m.mesh.children[1] as THREE.Mesh).material as THREE.MeshBasicMaterial).color.setHex(c);
+      const edge = this.edgeMarkers[h];
+      if (edge) edge.style.borderLeftColor = `#${c.toString(16).padStart(6, '0')}`;
+    }
+  }
+
+  private flyOver(): void {
+    const x = 30 * Math.sin(performance.now() / 22000);
+    this.camera.position.set(x, 13, 44);
+    this.camera.lookAt(x * 0.3, 2, -8);
+    this.camera.updateMatrixWorld();
   }
 
   // ------------------------------------------------------------------ camera fitting
 
   private pose(tx: number, tz: number, zoom: number): void {
+    if (this.camera.fov !== this.matchFov()) this.lens(this.matchFov());
     this.camera.position.set(tx, CAM_H * zoom, tz + CAM_D * zoom);
     this.camera.lookAt(tx, 0, tz - (this.matchView ? 5 * zoom : 0));
     this.camera.updateMatrixWorld();
@@ -330,12 +368,12 @@ export class Stage {
   }
 
   /** The smallest zoom (1 = the normal view) at which every point is inside the frame, or `limit` when nothing fits. */
-  private zoomToFit(points: readonly THREE.Vector3[], margin: number, tx: number, tz: number, limit: number): number {
-    this.pose(tx, tz, 1);
-    if (this.allInside(points, margin)) return 1;
+  private zoomToFit(points: readonly THREE.Vector3[], margin: number, tx: number, tz: number, limit: number, low = 1): number {
+    this.pose(tx, tz, low);
+    if (this.allInside(points, margin)) return low;
     this.pose(tx, tz, limit);
     if (!this.allInside(points, margin)) return limit;
-    let lo = 1;
+    let lo = low;
     let hi = limit;
     for (let i = 0; i < 14; i++) {
       const mid = (lo + hi) / 2;
@@ -468,7 +506,7 @@ export class Stage {
     this.recordedStep = world.steps;
     const p = this.picture;
     const ball = p.ball as Float64Array;
-    const inHands = this.bodies.handsPosition(world, this.handsAt);
+    const inHands = this.inHands(world);
     if (inHands) ball.set(this.handsAt);
     else {
       ball[0] = world.ball.x;
@@ -575,6 +613,7 @@ export class Stage {
   /** The next live frame starts with the match camera already where it wants to be. */
   snapCamera(): void {
     this.snap = true;
+    this.lowCamera.clear();
   }
 
   /**
@@ -597,6 +636,8 @@ export class Stage {
       for (const a of this.arrows) a.visible = false;
       for (const m of this.marks) m.mesh.visible = false;
       for (const e of this.edgeMarkers) e.style.display = 'none';
+      this.aimMark.hide();
+      this.lowCamera.clear();
     }
     rec.sample(moment, frame);
     this.bodies.applyFrame(frame, (i) => rec.keeper(i, moment));
@@ -724,9 +765,9 @@ export class Stage {
       }
     }
 
-    // ball and its shadow; a throw-in taker's ball is between his hands
+    // ball and its shadow; a throw-in taker's ball is between his hands, and so is the one a keeper holds
     const b = world.ball;
-    const inHands = this.bodies.handsPosition(world, this.handsAt);
+    const inHands = this.inHands(world);
     if (inHands) this.ball.position.set(this.handsAt[0]!, this.handsAt[2]!, -this.handsAt[1]!);
     else this.ball.position.set(b.x, b.z, -b.y);
     // (how it turns is worked out step by step in `turnBall`)
@@ -752,8 +793,10 @@ export class Stage {
     this.camZ += (wantZ - this.camZ) * kPan;
 
     const points = [new THREE.Vector3(b.x, b.z, -b.y), ...act.map((p) => new THREE.Vector3(p.x, 0.9, -p.y))];
-    const floor = this.matchView ? Math.min(MATCH_MIN_ZOOM, this.zoomMax) : 1;
-    const safe = Math.max(floor, this.zoomToFit(points, SAFE_MARGIN, this.camX, this.camZ, this.zoomMax));
+    // the player's camera setting: nearer (under 1) or further (over 1) than the normal view, never so near that somebody is lost
+    const near = this.matchView ? Math.min(1, this.cameraZoom) : 1;
+    const floor = this.matchView ? Math.min(MATCH_MIN_ZOOM * this.cameraZoom, this.zoomMax) : 1;
+    const safe = Math.max(floor, this.zoomToFit(points, SAFE_MARGIN, this.camX, this.camZ, this.zoomMax, near));
     const hard = this.zoomToFit(points, HARD_MARGIN, this.camX, this.camZ, this.zoomMax);
     // out fast (it must not lose anybody), in slowly
     const rate = safe > this.zoom ? 10 : 1.5;
@@ -761,6 +804,8 @@ export class Stage {
     this.snap = false;
     this.zoom = THREE.MathUtils.clamp(Math.max(this.zoom, hard), floor, this.zoomMax);
     this.pose(this.camX, this.camZ, this.zoom);
+    this.setPiece(world, dt, view);
+    if (this.flyover) this.flyOver();
     this.updateEdgeMarkers(world, owners);
 
     this.stadium(this.graphics.level);
@@ -772,7 +817,81 @@ export class Stage {
     this.graphics.drawn();
   }
 
+  // ------------------------------------------------------------------ penalties and free kicks near goal, and the ball in a keeper's hands
+
+  private matchFov(): number {
+    return lensFov(35, this.camera.aspect);
+  }
+
+  private lens(fov: number): void {
+    this.camera.fov = fov;
+    this.camera.updateProjectionMatrix();
+  }
+
+  /** The ball is in somebody's hands: a throw-in taker's or a goalkeeper's. Where, into `handsAt`. */
+  private inHands(world: World): boolean {
+    return this.bodies.feed.heldBall(world, this.handsAt) || this.bodies.handsPosition(world, this.handsAt);
+  }
+
+  /**
+   * The low camera behind the kicker and the aim mark (src/render/aim-camera.ts, aim-mark.ts). Runs after the match camera has been placed, and
+   * moves it from there; with nothing to show it leaves it alone.
+   */
+  private setPiece(world: World, dt: number, view?: StageView): void {
+    const now = view?.setPiece ?? null;
+    if (now) this.lastTaker = now.taker;
+    const cam = this.camera;
+    const m = this.matchPlace;
+    m.x = cam.position.x;
+    m.y = -cam.position.z;
+    m.z = cam.position.y;
+    m.tx = this.camX;
+    m.ty = -(this.camZ - 5 * this.zoom);
+    m.tz = 0;
+    m.fov = 35;
+    const taken = world.lastKick.player === this.lastTaker && world.steps - world.lastKick.step < 60;
+    const at = view ? this.lowCamera.frame(dt, now, taken, world.ball, world.players, m, cam.aspect) : null;
+    if (!view) this.lowCamera.clear();
+    if (at) {
+      this.lens(lensFov(at.fov, cam.aspect));
+      cam.position.set(at.x, at.z, -at.y);
+      cam.lookAt(at.tx, at.tz, -at.ty);
+      cam.updateMatrixWorld();
+    }
+    const near = this.lowCamera.weight;
+    if (near > 0.25) {
+      // the match display's marks at his feet and over his head would stand in front of the goal here
+      for (const a of this.arrows) a.visible = false;
+      for (const f of this.figures) f.stamina.visible = f.track.visible = false;
+      // (his power is on the mark; when that is a secret it stays at his feet)
+      if (now?.aim?.show !== 'secret' && now?.aim?.show !== 'faint') for (const f of this.figures) f.power.visible = false;
+    }
+    const aim = now?.aim ?? null;
+    const goal = aim ? this.onScreen((now!.goalSide * SIM.pitch.length) / 2, aim.y, aim.z) : null;
+    const wall = aim?.wall ? this.onScreen(aim.wall.x, aim.wall.y, aim.wall.z) : null;
+    const human = Math.max(0, now ? (now.takerHuman >= 0 ? now.takerHuman : now.keeperHuman) : 0);
+    this.aimMark.frame(dt, now, near, goal, wall, `#${(this.colours[human] ?? 0xffffff).toString(16).padStart(6, '0')}`, human === 0 && (view?.keys ?? false));
+  }
+
+  /** A point of the pitch on the screen (simulation axes), and how many pixels a metre is there; null behind the camera. */
+  private onScreen(x: number, y: number, z: number): MarkPoint | null {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    this.tmp.set(x, z, -y).project(this.camera);
+    if (this.tmp.z > 1) return null;
+    const px = ((this.tmp.x + 1) / 2) * w;
+    const py = ((1 - this.tmp.y) / 2) * h;
+    const away = this.tmp.set(x, z, -y).sub(this.camera.position).length();
+    return { x: px, y: py, metre: h / (2 * Math.tan((this.camera.fov * Math.PI) / 360) * Math.max(0.5, away)) };
+  }
+
+  /** What the low camera and the aim mark show (for the headless pictures and tests). */
+  setPieceState() {
+    return { weight: this.lowCamera.weight, mark: this.aimMark.state(), camera: { x: this.camera.position.x, y: -this.camera.position.z, z: this.camera.position.y, fov: this.camera.fov } };
+  }
+
   dispose(): void {
+    this.aimMark.dispose();
     for (const m of this.edgeMarkers) m.remove();
     for (const a of this.arrows) a.removeFromParent();
     this.bodies.dispose();

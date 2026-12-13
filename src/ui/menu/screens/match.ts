@@ -39,7 +39,7 @@ export function result(v: View): string {
   const facts = best ? [best.goals > 0 && r.goals(best.goals), best.saves > 0 && r.saves(best.saves), best.tackles > 0 && r.tackles(best.tackles), r.passesOf(best.passesDone)].filter(Boolean).slice(0, 3) : [];
   const bestTeam = best?.team === 1 ? m.away : m.home;
   return (
-    `<div class="shade"></div><div class="resultBox"><div class="final">${side(m.home, 0)}<div class="sc"><em>${r.heading}</em><b id="finalScore">${m.score[0]} - ${m.score[1]}</b></div>${side(m.away, 1)}</div>` +
+    `<div class="shade"></div><div class="resultBox"><div class="final">${side(m.home, 0)}<div class="sc"><em>${m.after ? esc(m.after) : r.heading}</em><b id="finalScore">${m.score[0]} - ${m.score[1]}</b></div>${side(m.away, 1)}</div>` +
     `<div class="under2">${goals(0)}<div class="stats" style="--a:${m.home.kits.home.main};--b:${m.away.kits.home.main}">${stat(r.shots, (s) => s.shots)}${stat(r.onTarget, (s) => s.onTarget)}${stat(r.possession, (s) => s.possession, '%')}${stat(r.passes, (s) => s.passesDone)}<div class="stat flat">${cards(a)}<span>${r.cards}</span>${cards(b)}</div></div>${goals(1)}</div>` +
     (best ? `<div class="best">${shirt(bestTeam.kits.home, best.number)}<div><em>${r.best}</em><b>${esc(best.name)}</b><span>${facts.join(', ')}</span></div></div>` : '') +
     `<div class="row">${v.f.cupMatch ? button(v, 'toCup', r.toCup, 'big') : `${button(v, 'rematch', r.rematch, 'big')}${button(v, 'changeTeams', r.changeTeams, 'big')}${button(v, 'menu', r.menu, 'big')}`}</div></div>${helpLine(v)}`

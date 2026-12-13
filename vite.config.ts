@@ -51,6 +51,8 @@ export default defineConfig({
         // (under 60,000 bytes); it imports three.js, which stays in the shared chunk.
         codeSplitting: {
           groups: [
+            // the goalkeeper's movements on top of it have a file and a budget of their own (under 30,000 bytes)
+            { name: 'goalkeeper', test: /[\\/]src[\\/]motion[\\/]keeper[\\/]/, priority: 1, includeDependenciesRecursively: false },
             { name: 'motion', test: /[\\/]src[\\/]motion[\\/]/ },
             // on its own, so that no chunk of ours is both above and below the body's
             { name: 'three', test: /[\\/]node_modules[\\/]three[\\/]/ },

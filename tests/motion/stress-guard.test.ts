@@ -274,7 +274,7 @@ describe('stress guard: adversarial inputs to a crowded World, through the feed'
       expect(r.ankle.value).toBeLessThan(MAX_SLIP_M);
       expect(r.ball.value).toBeLessThan(MAX_SLIP_M);
       expect(r.pelvisOver).toBe(0);
-      for (const why of r.cuts.keys()) expect(['active', 'placed', 'getUp']).toContain(why);
+      for (const why of r.cuts.keys()) expect(['active', 'placed']).toContain(why);
       expect(r.cutsPlaced).toBe(feed.placements);
       expect(r.missedPlacements).toBe(0);
       expect(r.cuts.get('active') ?? 0).toBe(PLAYERS);

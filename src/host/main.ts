@@ -13,6 +13,7 @@ import { PeerHostTransport } from '../net/transport';
 import { PLAYER_LOOKS, matchLooks, resolveKits } from '../render/kits';
 import { GoalShow } from '../render/replay';
 import { Stage } from '../render/stage';
+import { AimReader } from '../render/aim';
 import { DIFFICULTIES, type Difficulty } from '../sim/ai';
 import { SIM } from '../sim/config';
 import { inputFromPad } from '../sim/input';
@@ -25,7 +26,10 @@ import { Front, type MatchChoice, type StageHooks } from '../ui/menu';
 import type { PhoneFact } from '../ui/menu/view';
 import type { Lesson } from '../ui/menu/lesson';
 import { Pairing } from '../ui/menu/pairing';
-import { wearing } from '../ui/menu/teams';
+import { allTeams, wearing } from '../ui/menu/teams';
+import { Cup } from '../ui/menu/cup-mode'; // [cup]
+import { CupHud } from '../ui/menu/cup-hud'; // [cup]
+import { ct } from '../ui/menu/cup-texts'; // [cup]
 import { t } from '../ui/menu/texts';
 import { BallTest } from './balltest';
 import { MatchHud } from './hud';
@@ -89,6 +93,11 @@ let pauseMenu: PauseMenu | null = null;
 let pauseHuman = 0;
 /** [menu] The menus: made in `boot`, before anything here uses them. */
 let front: Front;
+/** [cup] Cup mode, its part of the match display, and whether the match is one of the cup's (a knockout for one player, with its own seed). */
+let cupMode: Cup | null = null;
+let cupHud: CupHud | null = null;
+let cupMatch = false;
+let cupSeed: number | null = null;
 let roomCode = '';
 let pad = '';
 let stage: Stage | null = null;
@@ -96,6 +105,8 @@ let sound: GameSound | null = null;
 let stageError = '';
 /** The celebration and the replay after a goal (null while the 3D scene is off). */
 let goalShow: GoalShow | null = null;
+/** Penalties and free kicks near goal, read for the low camera and the aim mark. */
+const aimReader = new AimReader();
 let fps = 0;
 const dropped = [false, false];
 let hud: MatchHud;
@@ -110,7 +121,7 @@ const room = new Room(
       dropped[player] = false;
       if (reconnect && paused) setPaused(false);
       if (mode === 'match' && !started) rebuildMatchIfSeatsChanged();
-      if (front.closed) front.notice(mode === 'match' && player === 1 && match?.control && match.control.seats.length < 2 ? t.hud.joinsNext : t.hud.joined(player + 1), 4000);
+      if (front.closed) front.notice(cupMatch && player === 1 ? ct.hud.watch : mode === 'match' && player === 1 && match?.control && match.control.seats.length < 2 ? t.hud.joinsNext : t.hud.joined(player + 1), 4000); // [cup] the cup is for one player
       front.changed();
     },
     onDrop: (player) => {
@@ -221,13 +232,14 @@ const pairing = new Pairing({
 
 /** The humans of a match: the home team always; the away team too when a second phone has joined. */
 function seatsNow(): { team: 0 | 1 }[] {
+  if (cupMatch) return [{ team: 0 }]; // [cup] one player
   return room.isReserved(1) ? [{ team: 0 }, { team: 1 }] : [{ team: 0 }];
 }
 
 /** A fresh match from the present choices. The seed is the address's, or a new one each time (the host page may use a clock; the simulation never does). */
 function rebuildMatch(seedOverride?: number): void {
   goalShow?.cancel();
-  const seed = seedOverride ?? urlSeed ?? 1 + Math.floor(Math.random() * 0x7ffffffe);
+  const seed = seedOverride ?? cupSeed ?? urlSeed ?? 1 + Math.floor(Math.random() * 0x7ffffffe); // [cup] a cup match has its tie's seed
   match = new Match(teams[0], teams[1], {
     seed,
     halfMinutes,
@@ -235,6 +247,7 @@ function rebuildMatch(seedOverride?: number): void {
     addedTime: true,
     computerSubs: true,
     humans: seatsNow(),
+    knockout: cupMatch, // [cup]
     ...(urlKickoff !== null ? { kickoffTeam: urlKickoff } : {}),
   });
   world = match.world;
@@ -250,6 +263,7 @@ function rebuildMatch(seedOverride?: number): void {
   pauseMenu?.close();
   hud.hideResult();
   hud.say('', 0, 0);
+  cupHud?.reset(); // [cup]
   stage?.afterStep(world, true); // the 22 bodies stand at the kick-off before the first step
 }
 
@@ -279,6 +293,8 @@ function leave(next: Mode): void {
   pauseMenu?.close();
   front.notice('', 0);
   mode = next;
+  cupMatch = false; // [cup] set again by a cup match's startMatch
+  cupSeed = null;
   ballTest?.show(mode === 'practice');
   backdrop = false;
   started = false;
@@ -288,6 +304,8 @@ function leave(next: Mode): void {
 /** [menu] The menus' choice: kick off now. */
 function startMatch(c: MatchChoice): void {
   leave('match');
+  cupMatch = c.knockout === true; // [cup]
+  cupSeed = c.seed ?? null;
   teams = [c.home, c.away];
   halfMinutes = c.halfMinutes;
   difficulty = c.difficulty;
@@ -379,11 +397,12 @@ function stepMatchOnce(inputs: (SimInput | null)[], feed: boolean, now: number):
   sound?.step(m, now);
   front.stepped(m);
   const ev = m.lastEvents;
-  if (feed) stage?.afterStep(m.world, ev.restart === 'kickoff');
+  if (feed) stage?.afterStep(m.world, ev.restart === 'kickoff' || m.knockout?.shootout?.placedStep === m.steps); // [cup] the shoot-out puts the players in their places
   // after a goal: the celebration, then the replay with the match held. Messages that belong to the kick-off wait for it (`afterReplay`)
   if (!manual) goalShow?.stepped(m);
   const afterReplay = (then: () => void): void => (goalShow ? goalShow.after(then) : then());
   refereeCaptions(m, now);
+  if (cupHud?.stepped(m, teams, hud, now)) afterReplay(() => (holdUntil = performance.now() + 2500)); // [cup] extra time and the shoot-out
   while (subsSeen < m.squads.book.made.length) {
     const c = m.squads.book.made[subsSeen++]!;
     const on = teams[c.team].players[c.bench]?.number;
@@ -566,6 +585,8 @@ function drawFrame(frameDt: number): void {
     stage?.draw(world, frameDt, {
       controlled: (match.control?.snapshot() ?? []) as readonly number[],
       passTargets: Array.from({ length: seats }, (_, h) => match!.passPreview(h)),
+      setPiece: aimReader.read(match),
+      keys: !room.isConnected(0),
     });
     if (!backdrop) hud.update(match, performance.now(), teams);
   } else {
@@ -746,6 +767,16 @@ function boot(): void {
     direct ? 'ready' : 'title',
   );
   front.soundRow(sound.row());
+  // [cup] Cup mode plugs into the menus
+  cupHud = new CupHud();
+  let storage: Storage | null = null;
+  try {
+    storage = window.localStorage;
+  } catch {
+    // private browsing: the cup lasts for this visit
+  }
+  cupMode = new Cup({ teams: allTeams(), match: () => match, changed: () => front.changed(), storage, twoPhones: () => room.isConnected(1) });
+  front.useCup(cupMode);
   front.boot();
   if (direct && mode === 'match') {
     hud.show(true);
@@ -815,6 +846,10 @@ function boot(): void {
     get lobbyHidden() {
       return front.closed;
     },
+    /** [cup] Cup mode, for the tests and the screenshots. */
+    get cup() {
+      return cupMode;
+    },
     /** [menu] The front end, for the tests and the screenshots. */
     get front() {
       return front;
@@ -848,6 +883,8 @@ function boot(): void {
     },
     /** The goal moment as it stands: the phase, the shot on screen and how fast it runs (for the replay sheets). */
     replay: () => goalShow?.state ?? null,
+    /** The low camera of a penalty or a free kick, and the aim mark as drawn. */
+    setPiece: () => stage?.setPieceState() ?? null,
     /** The state of the sound (blocked, running, which files arrived). */
     sound: () => sound?.state() ?? null,
     /** Who is drawn: the realistic players or the classic ones (src/render/players.ts). */

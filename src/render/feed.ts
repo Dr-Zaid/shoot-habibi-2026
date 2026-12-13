@@ -7,14 +7,11 @@
  * (a button held, a kick waiting for contact, the release); and the dribble (the held ball, the push, the gait clock).
  * A goal sends the scorer on the arms-wide celebration (movement only: the simulation carries on).
  *
- * The goalkeeper (a player the match marked with `World.setKeeper`) needs three things the solver has no pose for:
- *  - a dive and the time on the ground: the simulation slides him sideways with speed 0, which the solver would read as
- *    skating. So while he is diving or down his solver stands still where the dive began (speed 0, as if he stood), and the
- *    fall is drawn by the body's holder (src/render/players.ts) from `lean`, `drop`, the lean direction and the shift to where
- *    the simulation has him. When he gets up the solver restarts standing where he is (`reset` is true on that step).
- *  - holding the ball: the ball sits at chest height in his hands. The dribble and the kick view are told he is not dribbling
- *    and cannot kick a ball at his feet, and `hold` (0..1, eased) tells the drawing to raise his arms to it.
- *  - nothing else: he is an ordinary player on his feet.
+ * The goalkeeper (a player the match marked with `World.setKeeper`) has a solver of his own, `KeeperLocomotion` (src/motion/keeper/): the
+ * ordinary one with the set stance, the saves, the dives, the time on the ground and the held ball over it. What he is told about the ball
+ * and the dive comes from src/render/keeper-view.ts. His pose is the whole of him, where he really is: the numbers of the old drawn fall
+ * (`lean`, `shiftX` and the rest, which the recorder and the bodies still read) stay at rest. While he holds the ball the dribble and the
+ * kick are told he has none at his feet, and the ball is drawn between his hands (`heldBall`).
  * The slide tackle, the knock-down and the throw-in (Milestone 4 drawing) are told to the solver as an `ActionView` (`fillActionView`):
  * the slide and the knock-down own the body, the throw-in blends the arms over it with the ball in both hands (`rig.hands`; the
  * taker's kick and dribble views say he cannot kick or dribble, so his legs stay as they are).
@@ -22,8 +19,10 @@
  * his solver there. These restarts are cuts, not motion; `placements` counts them for the movement guard.
  */
 import { ACT, CELEB, INSTEP, Locomotion, SIDE_FOOT, THROW, makeActionView, makeDribbleView, makeKickView, makePose, type ActionView, type DribbleView, type KickView, type Pose, type Skeleton } from '../motion';
+import { KeeperLocomotion, OUT } from '../motion/keeper';
 import { SIM } from '../sim/config';
 import type { KickKind, Player, World } from '../sim/world';
+import { fillKeeperView } from './keeper-view';
 
 /** Seconds a kick button is held for full power, by kind (the simulation's own table, src/sim/world.ts). */
 const HOLD_MAX: Record<KickKind, number> = {
@@ -38,26 +37,9 @@ const styleOf = (k: KickKind) => (k === 'pass' || k === 'through' ? SIDE_FOOT : 
 /** A player further than this from where he was one step ago has been put somewhere else (a kick-off): the solver restarts there. */
 export const TELEPORT = 1.5;
 
-/** The keeper's fall as it is drawn: how far over he leans at most (rad), how high the middle of his body lies on the ground (m), steps to stand up. */
-export const KEEPER_DRAW = {
-  leanMax: (80 * Math.PI) / 180,
-  lyingZ: 0.3,
-  /** Steps after the dive ends in which the body drops from where the dive took it to the ground. */
-  fallSteps: 10,
-  /** Steps at the end of his time on the ground in which he gets back up. */
-  riseSteps: 30,
-  /** How fast the arms come up to the held ball (per step, share of the remaining way). */
-  holdEase: 0.12,
-} as const;
-
-const smooth01 = (t: number): number => {
-  const x = t < 0 ? 0 : t > 1 ? 1 : t;
-  return x * x * (3 - 2 * x);
-};
-
 /**
  * What the solver is told about the slide, the knock-down and the throw-in, from the simulation (shared with the review page's
- * traces, so the sheets show what the game draws). A goalkeeper is never in them (he dives; src/render/feed.ts, `keeperFall`).
+ * traces, so the sheets show what the game draws). A goalkeeper is never in them (he dives; src/motion/keeper/).
  */
 export function fillActionView(world: World, i: number, p: Player, v: ActionView): ActionView {
   v.kind = ACT.none;
@@ -109,7 +91,8 @@ export interface FeedRig {
   /** The solver was restarted (stood at the player) on the last step. */
   reset: boolean;
   /**
-   * Why, when it was: he became active ('active'), the simulation placed him ('placed'), he got up after a dive ('getUp').
+   * Why, when it was: he became active ('active') or the simulation placed him ('placed'). (A keeper getting up after a dive, 'getUp',
+   * was a cut until his own solver drew the dive; nothing sets it now.)
    * 'kickoff' (the caller's flag with no placement) and 'teleport' (a jump of `TELEPORT` with no placement) are backstops
    * the movement guard expects never to see.
    */
@@ -123,18 +106,19 @@ export interface FeedRig {
   /** Where the player was one step ago. */
   px: number;
   py: number;
-  /** Keeper only: the solver stands at (fx, fy) while he dives and lies down; `away` is true meanwhile. */
+  /**
+   * The old drawn fall of a keeper, at rest: `away` false, no lean, no shift, his arms his own. The recorder stores these numbers and the
+   * bodies read them, so they stay until both let go of them.
+   */
   away: boolean;
   fx: number;
   fy: number;
-  /** Keeper only, for the drawing: lean over sideways (rad, 0 upright), the middle of his body above the ground (m), the way he falls (unit, sim axes), and where the simulation has him relative to the solver (m). */
   lean: number;
   mid: number;
   leanX: number;
   leanY: number;
   shiftX: number;
   shiftY: number;
-  /** Keeper only: the arms are raised to the held ball, 0..1. */
   hold: number;
 }
 
@@ -206,43 +190,17 @@ export class SolverFeed {
         rig.placedBefore = false;
         return;
       }
-      const loco = rig.loco;
       const keeper = p.keeper.side !== 0;
-      const away = keeper && p.keeper.mode !== 'ready';
-
-      if (away) {
-        // diving or on the ground: the solver stands where the dive began; the fall is drawn from the numbers below
-        const k = p.keeper;
-        rig.placedBefore = false;
-        if (!rig.away || placedNow) {
-          rig.away = true;
-          rig.fx = k.fromX;
-          rig.fy = k.fromY;
-          if (!rig.live || placedNow) {
-            // (placed while diving or down, his solver restarts where the dive now begins: a cut like any placement)
-            if (rig.live) this.placements++;
-            rig.cut = rig.live ? 'placed' : 'active';
-            loco.reset(rig.fx, rig.fy, p.heading);
-            rig.live = true;
-            rig.reset = true;
-          }
-        }
-        loco.setLookTarget(b.x, b.y);
-        loco.setKick(null);
-        loco.setDribble(null);
-        loco.setAction(null);
-        rig.hands = false;
-        loco.step(rig.fx, rig.fy, p.heading, 0);
-        this.copyPose(rig);
-        this.keeperFall(p, rig);
-        rig.px = p.x;
-        rig.py = p.y;
-        return;
+      if (keeper !== rig.loco instanceof KeeperLocomotion) {
+        // marked as a keeper (or no longer one): he moves with the other solver from here, which starts with a cut
+        rig.loco = keeper ? new KeeperLocomotion(rig.loco.skel) : new Locomotion(rig.loco.skel);
+        rig.live = false;
       }
+      const loco = rig.loco;
 
       // A cut, not motion: the simulation has put him somewhere (`World.placePlayer` for a kick-off, half-time or a restart
       // leaves his gait clock unstarted, and restarting it counts: `placedNow` above catches every placement, however short
-      // and wherever in the step), he has just become active, or he is back on his feet after a dive. The solver restarts
+      // and wherever in the step), or he has just become active. The solver restarts
       // standing where he is, as a clean cut (nothing from before it carries over: `Locomotion.reset`). (`TELEPORT` is a
       // backstop only: the movement guard checks that it never fires on its own.)
       // (a player placed on top of others is pushed clear of them on the next step, by the simulation's body collision: the
@@ -251,16 +209,11 @@ export class SolverFeed {
       rig.placedBefore = placedNow;
       const placed = placedNow || settling;
       if (placed && rig.live) this.placements++;
-      if (!rig.live || restarted || placed || rig.away || Math.hypot(p.x - rig.px, p.y - rig.py) > TELEPORT) {
-        rig.cut = !rig.live ? 'active' : placed ? 'placed' : rig.away ? 'getUp' : restarted ? 'kickoff' : 'teleport';
+      if (!rig.live || restarted || placed || Math.hypot(p.x - rig.px, p.y - rig.py) > TELEPORT) {
+        rig.cut = !rig.live ? 'active' : placed ? 'placed' : restarted ? 'kickoff' : 'teleport';
         loco.reset(p.x, p.y, p.heading);
         rig.live = true;
         rig.reset = true;
-        rig.away = false;
-        rig.lean = 0;
-        rig.mid = SIM.keeper.standZ;
-        rig.shiftX = 0;
-        rig.shiftY = 0;
       }
       rig.px = p.x;
       rig.py = p.y;
@@ -270,13 +223,15 @@ export class SolverFeed {
       rig.hands = rig.action.throwState !== THROW.none;
       loco.setKick(this.fillKick(world, i, p, rig.kick, rig.hands));
       loco.setDribble(this.fillDribble(world, i, p, rig.dribble, rig.hands));
+      if (loco instanceof KeeperLocomotion) {
+        // (a ball rolled out of his hands is not kicked: his legs stay the keeper's)
+        const out = fillKeeperView(world, i, p, loco.view).out;
+        if (out === OUT.roll) loco.setKick(null);
+        // (one kicked from the hands is wound up like any kick, though the ball is not at his feet yet)
+        else if (out === OUT.punt) rig.kick.canKick = true;
+      }
       loco.step(p.x, p.y, p.heading, p.speed);
       this.copyPose(rig);
-      if (keeper) {
-        const target = p.keeper.holding ? 1 : 0;
-        rig.hold += (target - rig.hold) * KEEPER_DRAW.holdEase;
-        if (Math.abs(target - rig.hold) < 1e-3) rig.hold = target;
-      }
     });
   }
 
@@ -288,38 +243,10 @@ export class SolverFeed {
     rig.pose.local.set(src.local);
   }
 
-  /** The keeper's fall for the drawing, from the simulation's dive numbers. Pure functions of his state, so nothing lags or pops. */
-  private keeperFall(p: Player, rig: FeedRig): void {
-    const k = p.keeper;
-    const K = SIM.keeper;
-    const D = KEEPER_DRAW;
-    let dx = k.toX - k.fromX;
-    let dy = k.toY - k.fromY;
-    const d = Math.hypot(dx, dy);
-    if (d > 0.15) {
-      rig.leanX = dx / d;
-      rig.leanY = dy / d;
-    } else {
-      // a dive in place falls to his left
-      dx = -Math.sin(p.heading);
-      dy = Math.cos(p.heading);
-      rig.leanX = dx;
-      rig.leanY = dy;
-    }
-    if (k.mode === 'diving') {
-      const u = Math.min(1, k.diveStep / Math.max(1, k.diveSteps));
-      rig.lean = D.leanMax * smooth01(u * 2.2);
-      rig.mid = k.cz;
-    } else {
-      const down = k.downSteps - k.downLeft; // steps on the ground so far
-      const fall = smooth01(down / D.fallSteps);
-      const rise = smooth01(k.downLeft / D.riseSteps); // 1 while he lies, to 0 as he gets up
-      rig.lean = D.leanMax * rise;
-      rig.mid = (k.czTo + (D.lyingZ - k.czTo) * fall) * rise + K.standZ * (1 - rise);
-    }
-    rig.shiftX = p.x - rig.fx;
-    rig.shiftY = p.y - rig.fy;
-    rig.hold = 0;
+  /** Where the ball is drawn while a keeper has it in his hands (world, into `out`); false when none has. The simulation keeps it at a fixed height in front of him. */
+  heldBall(world: World, out: Float64Array): boolean {
+    const loco = this.rigs[world.ball.owner]?.loco;
+    return loco instanceof KeeperLocomotion && loco.heldBall(out);
   }
 
   private nearestActive(world: World): number {

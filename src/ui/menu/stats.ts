@@ -97,6 +97,7 @@ export class MatchStats {
 
   step(): void {
     const m = this.m;
+    if (m.knockout?.shootout) return; // [cup] kicks from the penalty mark are not part of the match's numbers
     const w = m.world;
     const now = m.steps;
 

@@ -22,7 +22,7 @@ export interface View {
   room: { code: string; url: string; qr: string };
   phones: readonly [PhoneFact, PhoneFact];
   /** The match behind the menus: the teams in the kits they wear, the score, the clock and the numbers. */
-  match: { home: MenuTeam; away: MenuTeam; score: readonly [number, number]; half: 1 | 2; clock: string; numbers: MatchNumbers | null } | null;
+  match: { home: MenuTeam; away: MenuTeam; score: readonly [number, number]; half: 1 | 2; clock: string; numbers: MatchNumbers | null; after?: string } | null;
   lesson: Lesson | null;
   /** The level the picture is drawn at now (Auto picks one). */
   level: string;

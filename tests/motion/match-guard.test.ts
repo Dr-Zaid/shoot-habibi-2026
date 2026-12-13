@@ -14,16 +14,13 @@
  *
  * What is outside the bars (counted and printed, never silently skipped): the step on which a solver is restarted, which is a
  * cut, not motion. The feed restarts a solver only when the player has just become active, when the simulation has placed him
- * (`World.placePlayer`: kick-offs and restarts, and the players they move aside), or when a goalkeeper gets up after a dive.
- * The guard checks that every restart is one of these and that every placement restarted its solver. On a restart step the
+ * (`World.placePlayer`: kick-offs and restarts, and the players they move aside),  * The guard checks that every restart is one of these and that every placement restarted its solver. On a restart step the
  * pose is not compared with the one before, and a foot planted before it ends its contact there (its slip is measured up to
  * the restart).
  *
- * Also not measured: a goalkeeper's dive and his time on the ground are drawn by the body's holder (src/render/players.ts:
- * the tip-over, the drop, the shift to where the simulation has him) on top of a solver that stands where the dive began.
- * His steps diving or down are inside the bars like everybody's, measured on that standing solver pose; the holder's own
- * movement, and the step when he is stood up again (a restart), are not. They are counted and printed.
- *
+ * A goalkeeper's dive, his time on the ground and his getting up are drawn by his own solver (src/motion/keeper/), so they are inside
+ * the bars like every other step, and getting up is not a cut. The goalkeeper's own bars (hands to the ball, the ground, joint
+ * limits, the posts) are in tests/motion/keeper.test.ts.
  * How the bars hold: by construction, for any input (the argument is at the top of src/motion/locomotion.ts). Milestone 3
  * found the causes in real matches and fixed them in the solver, with a rate limit for legs (`LOCO.freeLegStep`, 24.95
  * degrees); in Milestone 4 two settings of the computer players broke this guard on one seed each, so the solver gained a

@@ -26,6 +26,7 @@ import { OffsideWatch, offsideLine, type OffsideCall } from './rules/offside';
 import { RESTART, cornerFor, goalKickFor, inPenaltyArea, restartForBallOut, shortBy, type RestartKind, type SetPiece } from './rules/restarts';
 import { Squads } from './rules/squads';
 import { ADDED } from './rules/stoppage';
+import { Knockout } from './rules/knockout';
 import { NO_INPUT, World, type ChallengeEvent, type PlayerSpec, type SimInput } from './world';
 
 export const PLAYERS_PER_TEAM = STARTERS;
@@ -98,6 +99,11 @@ export interface MatchOptions {
    * on. A person's own changes (`requestSubstitution`) always work.
    */
   computerSubs?: boolean;
+  /**
+   * A knockout match (Cup mode; src/sim/rules/knockout.ts): level at full time, two halves of extra time, then kicks from the penalty mark.
+   * Left out: off, and nothing of it is made (an ordinary match ends at full time whatever the score).
+   */
+  knockout?: boolean;
 }
 
 /**
@@ -209,6 +215,8 @@ export class Match {
   /** Added time and the computer's substitutions are on (see `MatchOptions`). */
   readonly addedTime: boolean;
   readonly computerSubs: boolean;
+  /** Extra time and the shoot-out (see `MatchOptions.knockout`), or null in an ordinary match. */
+  readonly knockout: Knockout | null;
 
   /** 1 or 2. */
   half: 1 | 2 = 1;
@@ -309,6 +317,7 @@ export class Match {
       });
     });
     this.squads = new Squads(this, opts.seed ?? 1);
+    this.knockout = opts.knockout ? new Knockout(this.halfSteps, opts.seed ?? 1) : null;
     this.setUpKickoff(this.kickoffTeam);
     if (brains) this.brains = new Brains(this, this.rng);
   }
@@ -327,6 +336,9 @@ export class Match {
   get matchSeconds(): number {
     // (the clock stops at the end of regular time while the added time runs: 45:00 or 90:00)
     const inHalf = Math.min(MATCH_MINUTES_PER_HALF * 60, Math.floor((this.stepInHalf * MATCH_MINUTES_PER_HALF * 60) / this.halfSteps));
+    // extra time (knockout): 90:00 to 105:00, then 105:00 to 120:00, where the clock stops for the shoot-out
+    const ko = this.knockout?.period ?? 0;
+    if (ko > 0) return 2 * MATCH_MINUTES_PER_HALF * 60 + Math.min((ko - 1) * 15 * 60 + inHalf, ko * 15 * 60);
     return (this.half === 2 ? MATCH_MINUTES_PER_HALF * 60 : 0) + inHalf;
   }
 
@@ -395,8 +407,15 @@ export class Match {
 
     const given = this.control ? this.control.apply(this, inputs, humanInputs) : inputs;
     if (this.keeperWatch) this.watchKeeper(given, humanInputs);
-    this.world.step(this.brains ? this.brains.step(this, given) : given);
+    const shootout = this.knockout?.inShootout ? this.knockout.shootout : null;
+    const moves = shootout ? shootout.inputs(given) : given;
+    this.world.step(this.brains ? this.brains.step(this, moves) : moves);
     this.steps++;
+    // the shoot-out (knockout): only the kick is judged, no fouls, no restarts, no clock
+    if (shootout) {
+      if (shootout.afterStep(this)) this.finishMatch();
+      return;
+    }
 
     if (this.state === 'play') {
       if (this.direct && this.world.ball.lastContact >= 0 && this.world.ball.lastContact !== this.direct.taker) this.direct = null;
@@ -430,7 +449,7 @@ export class Match {
    * when it waits (the caller must do nothing more), false when nothing was in the way (the caller goes on).
    */
   private deferForDepartures(next: () => void): boolean {
-    if (this.skipDefer || this.state === 'fullTime') return false;
+    if (this.skipDefer || this.state === 'fullTime' || this.knockout?.inShootout) return false;
     if (!this.squads.begin(false)) return false;
     this.afterStoppage = next;
     this.state = 'stoppage';
@@ -482,7 +501,7 @@ export class Match {
 
   /** The added time of the half being played, in whole match minutes as the board shows them: 0 while nothing has been lost. */
   get addedMinutes(): number {
-    return this.addedTime ? this.squads.added.minutes(this.half) : 0;
+    return this.addedTime && !this.knockout?.period ? this.squads.added.minutes(this.half) : 0;
   }
 
   /** The regular time of this half is over and the match is playing on for the added time. */
@@ -497,9 +516,11 @@ export class Match {
 
   /** The clock: one more step of the half; at the end of the half the sides change, at the end of the second the match is over. */
   private tickClock(): void {
+    if (this.knockout?.inShootout) return; // the clock has stopped for the shoot-out
     const ev = this.lastEvents;
     this.stepInHalf++;
-    if (this.stepInHalf >= this.halfSteps + (this.addedTime ? this.addedSteps() : 0) && !this.penaltyToComplete()) {
+    const end = this.knockout?.period ? this.knockout.periodSteps : this.halfSteps + (this.addedTime ? this.addedSteps() : 0);
+    if (this.stepInHalf >= end && !this.penaltyToComplete()) {
       if (this.half === 1) {
         this.squads.begin(true);
         this.half = 2;
@@ -509,17 +530,20 @@ export class Match {
         this.attackDir[1] = 1;
         this.setUpKickoff(this.firstKickoffTeam === 0 ? 1 : 0);
         ev.halfTime = true;
-      } else {
-        this.finishAdvantage('kept', false);
-        this.squads.finishNow();
-        this.world.walkers.fill(false);
-        this.world.setDead(false);
-        this.clearSetPiece();
-        this.foulRestart = null;
-        this.state = 'fullTime';
-        ev.fullTime = true;
-      }
+      } else if (!this.knockout?.goOn(this, (team) => this.setUpKickoff(team))) this.finishMatch();
     }
+  }
+
+  /** Full time: whatever play was left is settled and the match is over. */
+  private finishMatch(): void {
+    this.finishAdvantage('kept', false);
+    this.squads.finishNow();
+    this.world.walkers.fill(false);
+    this.world.setDead(false);
+    this.clearSetPiece();
+    this.foulRestart = null;
+    this.state = 'fullTime';
+    this.lastEvents.fullTime = true;
   }
 
   /**
