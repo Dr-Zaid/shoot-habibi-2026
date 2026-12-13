@@ -13,6 +13,7 @@
 // never SwiftShader, never a visible window, never the owner's own Chrome. It prints the graphics renderer the page itself reports
 // and REFUSES to report numbers when that names a software renderer. With --vsync off (or both) it also runs with the display's
 // frame limit switched off, so frame times show the real headroom instead of the 60 Hz cap.
+// BENCH_QUERY adds to the page's address, e.g. BENCH_QUERY='&players=classic'.
 // Every run is interleaved (A B C, A B C), logs the machine's load, and the table shows medians. A run during which the tab was
 // hidden is thrown away and repeated.
 import { createRequire } from 'node:module';
@@ -129,7 +130,7 @@ async function openPage(browser, [w, h], dpr, query) {
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
-  await page.goto(`${BASE}/?bench=${query}`);
+  await page.goto(`${BASE}/?bench=${query}${process.env.BENCH_QUERY ?? ''}`);
   await page.waitForFunction(() => !!window.__bench, null, { timeout: 60000 }).catch(() => { throw new Error('the speed test page did not start: ' + errors.join('; ')); });
   const env = await page.evaluate(() => window.__bench.env());
   if (SOFTWARE.test(env.chip)) throw new Error(`REFUSED: the page is drawing with a software renderer ("${env.chip}"). No numbers are reported.`);

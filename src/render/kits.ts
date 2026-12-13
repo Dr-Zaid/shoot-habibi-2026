@@ -15,6 +15,7 @@
  * Invented colours and numbers; nobody here is a real player. All are inside the heights and builds the solver is tested for.
  */
 import type { Kit, KitPattern, PlayerLook, Team } from '../data/team';
+import { peopleOf, type Person } from './human/people';
 import { BEARD_STYLES, BUILD_RANGE, HAIR_STYLES, HEIGHT_RANGE, SKIN_TONES, type Character, type CharacterLook, type KitColours } from './character';
 
 export const PLAYER_LOOKS: readonly [CharacterLook, CharacterLook] = [
@@ -248,7 +249,14 @@ export interface ShirtPattern {
   main: string;
   second: string;
 }
-export type MatchLook = CharacterLook & { shirtPattern?: ShirtPattern };
+export type MatchLook = CharacterLook & {
+  shirtPattern?: ShirtPattern;
+  /** For the realistic bodies: who he is, his name on the shirt, his side (0 home, 1 away) and whether he is a goalkeeper. */
+  person?: Person;
+  name?: string;
+  side?: 0 | 1;
+  keeper?: boolean;
+};
 
 const SKINS = Object.values(SKIN_TONES);
 const HAIR_COLOURS = ['#16100c', '#2b1b12', '#4a3020', '#6b4a2a', '#b08a52', '#1c1c1c', '#3a3a3a'];
@@ -286,6 +294,7 @@ export function matchLooks(home: Team, away: Team, kits: MatchKits = resolveKits
   [home, away].forEach((team, t) => {
     const kit = t === 0 ? kits.home : kits.away;
     const keeper = t === 0 ? kits.homeKeeper : kits.awayKeeper;
+    const people = peopleOf(team);
     for (let slot = 0; slot < 11; slot++) {
       const tp = team.players[slot];
       if (!tp) throw new Error(`team ${team.id} has no player in slot ${slot}`);
@@ -294,9 +303,12 @@ export function matchLooks(home: Team, away: Team, kits: MatchKits = resolveKits
         ...faceOf(tp.look, h),
         height: Math.min(HEIGHT_RANGE[1], Math.max(HEIGHT_RANGE[0], tp.height)),
         number: tp.number,
+        person: people[slot]!,
+        name: tp.name,
+        side: t as 0 | 1,
       };
       if (slot === 0) {
-        out.push({ ...base, kit: { shirt: keeper.shirt, trim: keeper.trim, shorts: keeper.shorts, socks: keeper.socks, boots: '#14161b', number: keeper.number } });
+        out.push({ ...base, keeper: true, kit: { shirt: keeper.shirt, trim: keeper.trim, shorts: keeper.shorts, socks: keeper.socks, boots: '#14161b', number: keeper.number } });
       } else {
         const look: MatchLook = { ...base, kit: kitColours(kit, pick(BOOTS, h >>> 21)) };
         if (kit.pattern !== 'plain') look.shirtPattern = { pattern: kit.pattern, main: kit.main, second: kit.second };

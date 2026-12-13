@@ -412,3 +412,31 @@ export async function lighten(split, pos, nrm, target, { lock = () => false, uvW
   }
   return out;
 }
+
+/**
+ * A lighter triangle list over the very same points (meshoptimizer's simplifier only ever drops points, it makes none), so every
+ * distance version of a body shares its points, its bones' shares and its pictures. All lists are per drawn point.
+ */
+export async function fewer(idx, pos, nrm, uv, target, { lock = () => false, uvWeight = 0.5, nrmWeight = 0.35, error = 0.05, flags = [], keepApart = null } = {}) {
+  await MeshoptSimplifier.ready;
+  const n = pos.length / 3;
+  const W = keepApart ? 6 : 5; // `keepApart`: a number a point; points with different ones are never merged (a sleeve and the chest)
+  const a = new Float32Array(n * W);
+  const locks = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    for (let k = 0; k < 3; k++) a[i * W + k] = nrm[i * 3 + k];
+    a[i * W + 3] = uv[i * 2];
+    a[i * W + 4] = uv[i * 2 + 1];
+    if (keepApart) a[i * W + 5] = keepApart[i];
+    locks[i] = lock(i) ? 1 : 0;
+  }
+  const [out] = MeshoptSimplifier.simplifyWithAttributes(Uint32Array.from(idx), Float32Array.from(pos), 3, a, W, [nrmWeight, nrmWeight, nrmWeight, uvWeight, uvWeight, ...(keepApart ? [4] : [])], locks, target * 3, error, flags);
+  return [...out];
+}
+/** The same list with points renumbered into drawing order (unused ones last, or dropped), for the packer. */
+export function useOrder(lists, count) {
+  const map = new Int32Array(count).fill(-1);
+  const from = [];
+  for (const l of lists) for (const v of l) if (map[v] < 0) { map[v] = from.length; from.push(v); }
+  return { map, from };
+}

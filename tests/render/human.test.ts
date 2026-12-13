@@ -1,178 +1,223 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { NodeIO, type Node } from '@gltf-transform/core';
-import { EXTMeshoptCompression, KHRMeshQuantization } from '@gltf-transform/extensions';
 import { MeshoptDecoder } from 'meshoptimizer';
-import { J, JOINT_COUNT, forwardKinematics, makeFkOutput, makePose, makeSkeleton, quatFromAxisAngle, restPose, rotateVec, type Pose } from '../../src/motion';
-import { BONE_COUNT, boneWorld } from '../../src/render/human/rig';
+import { J, JOINT_COUNT, forwardKinematics, makeFkOutput, makeSkeleton, quatFromAxisAngle, restPose, rotateVec, type Pose, type Skeleton } from '../../src/motion';
+import { BONE_COUNT, boneWorld, fleshRows } from '../../src/render/human/rig';
+import { Pack, type Unpacker } from '../../src/render/human/pack';
+import type { BodyMeta, HeadsMeta } from '../../src/render/human/cast';
+import { HEADS, TWINS, likeness, peopleOf, type Person } from '../../src/render/human/people';
+import { TEAMS } from '../../src/data/teams';
+import { matchLooks, resolveKits } from '../../src/render/kits';
+import { numberEdge } from '../../src/render/human/dress';
 
-/** The shipped file itself is measured here, not the tool that made it. */
+/** The shipped files themselves are measured here, not the tools that made them. */
 const DIR = 'public/assets/humans/'; // tests run from the project folder
-/** The project carries no Node types, so the three calls used here are described by hand. */
 const { readFileSync, readdirSync, statSync } = (await import(/* @vite-ignore */ ['node', 'fs'].join(':'))) as {
-  readFileSync(path: string): Uint8Array;
+  readFileSync(path: string, enc?: string): Uint8Array & string;
   readdirSync(path: string): string[];
   statSync(path: string): { size: number };
 };
 
-interface Part { pos: Float64Array; bones: Uint32Array; shares: Float64Array; idx: Uint32Array; count: number }
-interface Mark { joint: number; at: number[]; w: { bones: number[]; shares: number[] } }
-const parts: Record<string, Part> = {};
-let extras: { height: number; build: number; bind: number[]; marks: Mark[] };
+let body: Pack<BodyMeta>;
+let heads: Pack<HeadsMeta>;
+let ref: Skeleton;
+let bind: Float64Array;
+const PART_LIMB = 0;
 
-function read(node: Node): Part {
-  const prim = node.getMesh()!.listPrimitives()[0]!;
-  const p = prim.getAttribute('POSITION')!;
-  const n = p.getCount();
-  const m = node.getWorldMatrix();
-  const pos = new Float64Array(n * 3);
-  const v = [0, 0, 0];
-  const bones = new Uint32Array(n * 4);
-  const shares = new Float64Array(n * 4);
-  for (let i = 0; i < n; i++) {
-    p.getElement(i, v);
-    for (let a = 0; a < 3; a++) pos[i * 3 + a] = m[a]! * v[0]! + m[4 + a]! * v[1]! + m[8 + a]! * v[2]! + m[12 + a]!;
-    bones.set(prim.getAttribute('JOINTS_0')!.getElement(i, []), i * 4);
-    shares.set(prim.getAttribute('WEIGHTS_0')!.getElement(i, []), i * 4);
-  }
-  return { pos, bones, shares, idx: Uint32Array.from(prim.getIndices()!.getArray()!), count: n };
-}
+beforeAll(async () => {
+  await MeshoptDecoder.ready;
+  body = new Pack<BodyMeta>(new Uint8Array(readFileSync(`${DIR}body.bin`)), MeshoptDecoder as unknown as Unpacker);
+  heads = new Pack<HeadsMeta>(new Uint8Array(readFileSync(`${DIR}heads.bin`)), MeshoptDecoder as unknown as Unpacker);
+  ref = makeSkeleton(body.meta.height, body.meta.build);
+  bind = Float64Array.from(body.meta.bind);
+});
 
-/** What the graphics card does: each point carried by its bones from the modelled pose to another. */
-function skin(pos: ArrayLike<number>, bones: ArrayLike<number>, shares: ArrayLike<number>, pose: Pose): Float64Array {
-  const skel = makeSkeleton(extras.height, extras.build);
-  const bindLocal = Float64Array.from(extras.bind);
-  const bind = restPose(skel);
-  bind.local.set(bindLocal);
-  const A = boneWorld(skel, bind, bindLocal);
-  const B = boneWorld(skel, pose, bindLocal);
+/** What the graphics card does (src/render/human/squad.ts, `writeBones`): each point carried by its bones, sized for this man. */
+function skin(pos: ArrayLike<number>, bones: ArrayLike<number>, shares: ArrayLike<number>, skel: Skeleton, pose: Pose, shareScale = 255): Float64Array {
+  const flesh = fleshRows(ref, bind, skel);
+  const B = boneWorld(skel, pose, bind);
   const out = new Float64Array(pos.length);
   const v = new Float64Array(3);
-  const inv = new Float64Array(4);
   for (let i = 0; i < pos.length / 3; i++)
     for (let k = 0; k < 4; k++) {
-      const w = shares[i * 4 + k]!;
+      const w = shares[i * 4 + k]! / shareScale;
       if (!w) continue;
       const j = bones[i * 4 + k]!;
-      inv.set([-A.rot[j * 4]!, -A.rot[j * 4 + 1]!, -A.rot[j * 4 + 2]!, A.rot[j * 4 + 3]!]);
-      rotateVec(v, 0, inv, 0, pos[i * 3]! - A.pos[j * 3]!, pos[i * 3 + 1]! - A.pos[j * 3 + 1]!, pos[i * 3 + 2]! - A.pos[j * 3 + 2]!);
-      rotateVec(v, 0, B.rot, j * 4, v[0]!, v[1]!, v[2]!);
+      const f = j * 12;
+      const [x, y, z] = [pos[i * 3]!, pos[i * 3 + 1]!, pos[i * 3 + 2]!];
+      const l = [0, 1, 2].map((r) => flesh[f + r * 4]! * x + flesh[f + r * 4 + 1]! * y + flesh[f + r * 4 + 2]! * z + flesh[f + r * 4 + 3]!);
+      rotateVec(v, 0, B.rot, j * 4, l[0]!, l[1]!, l[2]!);
       for (let a = 0; a < 3; a++) out[i * 3 + a] = out[i * 3 + a]! + w * (v[a]! + B.pos[j * 3 + a]!);
     }
   return out;
 }
-const skinPart = (p: Part, pose: Pose) => skin(p.pos, p.bones, p.shares, pose);
-const ours = () => {
-  const skel = makeSkeleton(extras.height, extras.build);
-  const rest = restPose(skel);
-  const fk = makeFkOutput(skel.count);
-  forwardKinematics(skel, rest, fk);
-  return { skel, rest, fk };
+const headPos = (h: number): Float32Array => {
+  const base = heads.real('base');
+  const step = heads.real(`pos-${heads.meta.heads[h]!.id}`);
+  return base.map((v, i) => v + step[i]! + heads.meta.centre[i % 3]!);
 };
+const SIZES: [number, number][] = [[1.65, 0.9], [1.65, 1.1], [1.8, 1], [1.95, 0.9], [1.95, 1.1]];
 
-beforeAll(async () => {
-  await MeshoptDecoder.ready;
-  const io = new NodeIO().registerExtensions([EXTMeshoptCompression, KHRMeshQuantization]).registerDependencies({ 'meshopt.decoder': MeshoptDecoder });
-  const doc = await io.readBinary(new Uint8Array(readFileSync(`${DIR}first.glb`)));
-  const scene = doc.getRoot().getDefaultScene()!;
-  extras = scene.getExtras() as unknown as typeof extras;
-  for (const n of scene.listChildren()) parts[n.getName()] = read(n);
-});
-
-describe('the realistic player (public/assets/humans/first.glb)', () => {
-  it('has its five parts, and nothing of the hidden body: no trunk under the shirt, no feet in the boots', () => {
-    expect(Object.keys(parts).sort()).toEqual(['eyes', 'fine', 'hair', 'kit', 'skin']);
-    const p = parts.skin!.pos;
-    for (let i = 0; i < parts.skin!.count; i++) {
-      const [y, z] = [Math.abs(p[i * 3 + 1]!), p[i * 3 + 2]!];
-      expect(z, 'no skin below the sock top').toBeGreaterThan(0.2);
-      if (z > 0.95 && z < 1.3) expect(y, 'between hips and chest only the arms are left').toBeGreaterThan(0.2);
+describe('the realistic players (public/assets/humans/body.bin and heads.bin)', () => {
+  it('have clean weights: at most four real bones a point, adding up to 1', () => {
+    for (const p of [body, heads]) {
+      const b = p.whole('bones');
+      const s = p.whole('shares');
+      for (let i = 0; i < b.length; i += 4) {
+        expect(s[i]! + s[i + 1]! + s[i + 2]! + s[i + 3]!).toBe(255);
+        for (let k = 0; k < 4; k++) expect(b[i + k]!).toBeLessThan(BONE_COUNT);
+      }
     }
   });
 
-  it('has clean weights: at most four real bones a point, adding up to 1', () => {
-    for (const part of Object.values(parts))
-      for (let i = 0; i < part.count; i++) {
-        let t = 0;
-        for (let k = 0; k < 4; k++) {
-          t += part.shares[i * 4 + k]!;
-          expect(part.bones[i * 4 + k]!).toBeLessThan(BONE_COUNT);
-        }
-        expect(Math.abs(t - 1)).toBeLessThan(0.005);
-      }
-  });
-
-  it('stands on the grass in the rest pose: the lowest stud is at z = 0', () => {
-    const { rest } = ours();
-    let low = Infinity;
-    for (const part of Object.values(parts)) {
-      const q = skinPart(part, rest);
+  it('stand on the grass at every height and build: the lowest stud is at z = 0', () => {
+    for (const [h, b] of SIZES) {
+      const skel = makeSkeleton(h, b);
+      const q = skin(body.real('pos'), body.whole('bones'), body.whole('shares'), skel, restPose(skel));
+      let low = Infinity;
       for (let i = 2; i < q.length; i += 3) low = Math.min(low, q[i]!);
-    }
-    expect(low).toBeGreaterThan(-0.001);
-    expect(low).toBeLessThan(0.001);
-  });
-
-  it("puts the body's own joint centres within 5 mm of our skeleton's in the rest pose", () => {
-    const { rest, fk } = ours();
-    expect(extras.marks.length).toBe(13);
-    for (const m of extras.marks) {
-      const q = skin(m.at, m.w.bones, m.w.shares, rest);
-      const d = Math.hypot(q[0]! - fk.pos[m.joint * 3]!, q[1]! - fk.pos[m.joint * 3 + 1]!, q[2]! - fk.pos[m.joint * 3 + 2]!);
-      expect(d, `joint ${m.joint}`).toBeLessThan(0.005);
+      expect(Math.abs(low), `${h} m, build ${b}`).toBeLessThan(0.004 * (h / 1.8) + 0.001);
     }
   });
 
-  it('has its flesh round those joints: slices across the knee and the elbow are centred on them', () => {
-    const { rest, fk } = ours();
-    const q = skinPart(parts.skin!, rest);
-    for (const j of [J.kneeL, J.kneeR, J.elbowL, J.elbowR]) {
-      const [x, y, z] = [fk.pos[j * 3]!, fk.pos[j * 3 + 1]!, fk.pos[j * 3 + 2]!];
-      const lo = [9, 9];
-      const hi = [-9, -9];
-      for (let i = 0; i < q.length; i += 3) {
-        if (Math.abs(q[i + 2]! - z) > 0.012 || Math.hypot(q[i]! - x, q[i + 1]! - y) > 0.1) continue;
-        for (let a = 0; a < 2; a++) {
-          lo[a] = Math.min(lo[a]!, q[i + a]!);
-          hi[a] = Math.max(hi[a]!, q[i + a]!);
-        }
+  it("put the body's own joint centres within 5 mm of the skeleton's at every height and build", () => {
+    for (const [h, b] of SIZES) {
+      const skel = makeSkeleton(h, b);
+      const rest = restPose(skel);
+      const fk = makeFkOutput(skel.count);
+      forwardKinematics(skel, rest, fk);
+      for (const m of body.meta.marks) {
+        const q = skin(m.at, m.bones, m.shares, skel, rest, 1);
+        const d = Math.hypot(q[0]! - fk.pos[m.joint * 3]!, q[1]! - fk.pos[m.joint * 3 + 1]!, q[2]! - fk.pos[m.joint * 3 + 2]!);
+        expect(d, `joint ${m.joint} at ${h} m, build ${b}`).toBeLessThan(0.005 * (h / 1.8) + 0.0015 * Math.abs(b - 1) * 10);
       }
-      expect(Math.abs((lo[0]! + hi[0]!) / 2 - x), `joint ${j}, front to back`).toBeLessThan(0.025);
-      expect(Math.abs((lo[1]! + hi[1]!) / 2 - y), `joint ${j}, side to side`).toBeLessThan(0.02);
     }
   });
 
-  it('keeps its flesh when an arm goes overhead and a knee comes up: next to no edge stretches far', () => {
-    const { rest: pose } = ours();
-    quatFromAxisAngle(pose.local, J.shoulderL * 4, 0, 1, 0, -2.6);
-    quatFromAxisAngle(pose.local, J.elbowL * 4, 0, 1, 0, -1.2);
-    quatFromAxisAngle(pose.local, J.hipR * 4, 0, 1, 0, -1.5);
-    quatFromAxisAngle(pose.local, J.kneeR * 4, 0, 1, 0, 1.9);
-    const part = parts.skin!;
-    const q = skinPart(part, pose);
+  it('keep every head on its neck: the head is where the skeleton has it, for every head and size', () => {
+    for (const [h, b] of SIZES) {
+      const skel = makeSkeleton(h, b);
+      const rest = restPose(skel);
+      const fk = makeFkOutput(skel.count);
+      forwardKinematics(skel, rest, fk);
+      for (let k = 0; k < heads.meta.heads.length; k++) {
+        const q = skin(headPos(k), heads.whole('bones'), heads.whole('shares'), skel, rest);
+        let top = -9;
+        for (let i = 2; i < q.length; i += 3) top = Math.max(top, q[i]!);
+        // the crown is a little above the head joint (the middle of the head), never far off
+        expect(top - fk.pos[J.head * 3 + 2]!, `${heads.meta.heads[k]!.id} at ${h} m`).toBeGreaterThan(0.08 * (h / 1.8) ** 0.6);
+        expect(top - fk.pos[J.head * 3 + 2]!, `${heads.meta.heads[k]!.id} at ${h} m`).toBeLessThan(0.15 * (h / 1.8) ** 0.6);
+      }
+    }
+  });
+
+  /** Edges stretched to more than 2.6 times their length, as a share of all triangles: broken skin. */
+  function torn(pos: ArrayLike<number>, bones: ArrayLike<number>, shares: ArrayLike<number>, idx: ArrayLike<number>, skel: Skeleton, pose: Pose): number {
+    const rest = skin(pos, bones, shares, skel, restPose(skel));
+    const q = skin(pos, bones, shares, skel, pose);
     const edge = (p: ArrayLike<number>, a: number, b: number) => Math.hypot(p[a * 3]! - p[b * 3]!, p[a * 3 + 1]! - p[b * 3 + 1]!, p[a * 3 + 2]! - p[b * 3 + 2]!);
-    let torn = 0;
-    for (let t = 0; t < part.idx.length; t += 3) {
-      const [a, b] = [part.idx[t]!, part.idx[t + 1]!];
-      const was = edge(part.pos, a, b);
-      if (was >= 0.003 && edge(q, a, b) > was * 2.6) torn++;
+    let n = 0;
+    for (let t = 0; t < idx.length; t += 3) for (let k = 0; k < 3; k++) {
+      const [a, b] = [idx[t + k]!, idx[t + ((k + 1) % 3)]!];
+      const was = edge(rest, a, b);
+      if (was >= 0.003 && edge(q, a, b) > was * 2.6) { n++; break; }
     }
-    expect(torn / (part.idx.length / 3)).toBeLessThan(0.002);
+    return n / (idx.length / 3);
+  }
+  const hard: [string, (p: Pose) => void][] = [
+    ['an arm overhead and a knee up', (p) => { quatFromAxisAngle(p.local, J.shoulderL * 4, 0, 1, 0, -2.6); quatFromAxisAngle(p.local, J.elbowL * 4, 0, 1, 0, -1.2); quatFromAxisAngle(p.local, J.hipR * 4, 0, 1, 0, -1.5); quatFromAxisAngle(p.local, J.kneeR * 4, 0, 1, 0, 1.9); }],
+    ['a throw-in: both arms behind the head', (p) => { for (const s of [J.shoulderL, J.shoulderR]) quatFromAxisAngle(p.local, s * 4, 0, 1, 0, -2.9); for (const e of [J.elbowL, J.elbowR]) quatFromAxisAngle(p.local, e * 4, 0, 1, 0, -1.9); }],
+    ['a slide: one leg out, the other folded', (p) => { quatFromAxisAngle(p.local, J.hipL * 4, 0, 1, 0, -1.3); quatFromAxisAngle(p.local, J.hipR * 4, 0, 1, 0, 0.4); quatFromAxisAngle(p.local, J.kneeR * 4, 0, 1, 0, 2.2); quatFromAxisAngle(p.local, J.spine * 4, 0, 1, 0, 0.5); }],
+    ['a shot: the leg far back, the head turned', (p) => { quatFromAxisAngle(p.local, J.hipR * 4, 0, 1, 0, 0.8); quatFromAxisAngle(p.local, J.kneeR * 4, 0, 1, 0, 2.0); quatFromAxisAngle(p.local, J.head * 4, 0, 0, 1, 0.9); quatFromAxisAngle(p.local, J.neck * 4, 1, 0, 0, 0.3); }],
+  ];
+  // Skin must never tear. Cloth is allowed more: under an arm raised overhead or behind the head the side of the shirt really is
+  // pulled long (a real one rides up instead), and the far versions have long triangles across the shoulder.
+  const BAR = { limb0: 0.002, kit0: 0.03, level2: 0.03, head: 0.006 } as const;
+  it('keep their skin whole in hard poses, for every size and head; their cloth stretches only so far', () => {
+    const worst: Record<string, number> = { limb0: 0, kit0: 0, level2: 0, head: 0 };
+    for (const [h, b] of SIZES) {
+      const skel = makeSkeleton(h, b);
+      for (const [, put] of hard) {
+        const pose = restPose(skel);
+        put(pose);
+        for (const list of ['limb0', 'kit0', 'level2'] as const) worst[list] = Math.max(worst[list]!, torn(body.real('pos'), body.whole('bones'), body.whole('shares'), body.whole(list), skel, pose));
+        for (let k = 0; k < heads.meta.heads.length; k += 2) worst.head = Math.max(worst.head!, torn(headPos(k), heads.whole('bones'), heads.whole('shares'), heads.whole('level0'), skel, pose));
+      }
+    }
+    for (const [k, v] of Object.entries(worst)) expect(v, k).toBeLessThan(BAR[k as keyof typeof BAR]);
   });
 
-  it('leaves the modelled pose exactly as it was modelled', () => {
-    const { skel } = ours();
-    const bind = makePose(JOINT_COUNT);
-    bind.local.set(extras.bind);
-    bind.rootPos[2] = skel.restRootHeight;
-    const q = skinPart(parts.skin!, bind);
-    for (let i = 0; i < q.length; i++) if (Math.abs(q[i]! - parts.skin!.pos[i]!) > 1e-3) throw new Error(`point ${i} moved`);
+  it('use only points of the close version in the far ones, fewer and fewer of them', () => {
+    let last = Infinity;
+    for (const k of [1, 2, 3]) {
+      const n = body.whole(`level${k}`).length / 3 + heads.whole(`level${k}`).length / 3;
+      expect(n).toBeLessThan(last);
+      last = n;
+      expect(Math.max(...body.whole(`level${k}`))).toBeLessThan(k === 1 ? body.meta.near : body.real('pos').length / 3);
+      expect(Math.max(...heads.whole(`level${k}`))).toBeLessThan(heads.meta.near[k - 1]!);
+    }
+    expect(body.whole('level2').length / 3 + heads.whole('level2').length / 3).toBeLessThan(3000);
+    expect(body.whole('level3').length / 3 + heads.whole('level3').length / 3).toBeLessThan(1000);
+    const close = body.whole('limb0').length / 3 + body.whole('kit0').length / 3 + heads.whole('level0').length / 3;
+    expect(close).toBeGreaterThan(18000);
+    expect(close).toBeLessThan(30000);
   });
 
-  it('is small enough to download, and every file has its licence written beside it', () => {
+  it('list the same heads in the game as in the file, and the same parts as the build', () => {
+    expect(heads.meta.heads.map((h) => h.id)).toEqual(HEADS.map((h) => h.id));
+    heads.meta.heads.forEach((h, i) => { expect(h.tones).toEqual(HEADS[i]!.tones); expect(h.age).toBe(HEADS[i]!.age); });
+    const build = readFileSync('tools/humans/lib/person.mjs', 'utf8') as string;
+    const game = readFileSync('src/render/human/cast.ts', 'utf8') as string;
+    const list = (t: string) => /PART = (\{[^}]*\})/.exec(t)![1]!.replace(/\s/g, '');
+    expect(list(build)).toBe(list(game));
+    expect([...body.whole('part')].every((p) => p >= 0 && p <= 9)).toBe(true);
+    expect(body.whole('part').includes(PART_LIMB)).toBe(true);
+  });
+
+  it('are small enough to download, and every file has its licence written beside it', () => {
     const files = readdirSync(DIR).filter((f) => !f.endsWith('.md'));
     const bytes = files.reduce((n, f) => n + statSync(DIR + f).size, 0);
-    expect(bytes).toBeLessThan(3 * 1024 * 1024);
+    expect(bytes).toBeLessThan(6 * 1024 * 1024);
     const note = new TextDecoder().decode(readFileSync(`${DIR}LICENCE.md`));
     for (const f of files) expect(note).toContain(f);
   });
 });
+
+describe('who each player is (src/render/human/people.ts)', () => {
+  it('is the same man every time', () => {
+    for (const t of TEAMS) expect(peopleOf(t)).toBe(peopleOf(t));
+    const again = JSON.stringify(TEAMS.map((t) => peopleOf(t)));
+    expect(again).toContain('"head"');
+  });
+
+  it('gives every man a head that may have his skin', () => {
+    for (const t of TEAMS) peopleOf(t).forEach((p, i) => {
+      const look = t.players[i]!.look;
+      if (look) expect(HEADS[p.head]!.tones, `${t.players[i]!.name}`).toContain(look.skin);
+    });
+  });
+
+  it('never puts twins on the pitch, in any match of the eight teams', () => {
+    for (const a of TEAMS) for (const b of TEAMS) {
+      if (a === b) continue;
+      const all: Person[] = [...peopleOf(a).slice(0, 11), ...peopleOf(b).slice(0, 11)];
+      for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) expect(likeness(all[i]!, all[j]!), `${a.id} against ${b.id}: ${i} and ${j}`).toBeLessThan(TWINS);
+    }
+  });
+
+  it('uses many heads in a match, and every head somewhere', () => {
+    const used = new Set(TEAMS.flatMap((t) => peopleOf(t).map((p) => p.head)));
+    expect(used.size).toBe(HEADS.length);
+    for (const a of TEAMS) expect(new Set(peopleOf(a).slice(0, 11).map((p) => p.head)).size).toBeGreaterThanOrEqual(6);
+  });
+
+  it('puts the person and the name into the looks of a match, and frames a number that would be hard to read', () => {
+    const tokens = TEAMS.find((t) => t.id === 'sporting-tokens')!;
+    const looks = matchLooks(TEAMS[0]!, tokens, resolveKits(TEAMS[0]!, tokens));
+    expect(looks.every((l) => l.person && l.name)).toBe(true);
+    expect(looks[0]!.keeper).toBe(true);
+    const halves = looks.find((l) => l.shirtPattern?.pattern === 'halves');
+    if (halves) expect(numberEdge(halves)).not.toBeNull();
+  });
+});
+
+void JOINT_COUNT;

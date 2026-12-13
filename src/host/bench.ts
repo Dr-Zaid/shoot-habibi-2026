@@ -153,7 +153,7 @@ function classify(scene: THREE.Scene): Map<string, THREE.Object3D[]> {
     else if (o.name === 'Ribbon') add('boards', o);
     else if (o.name === 'net') add('net', o);
     else if (o.name === 'post' || o.name === 'crossbar') add('goals', top(o));
-    else if ((o as THREE.SkinnedMesh).isSkinnedMesh) add('players', top(o));
+    else if ((o as THREE.SkinnedMesh).isSkinnedMesh || o.name === 'squad') add('players', top(o));
     else if ((o as THREE.Sprite).isSprite) add('floodlights', o);
     else if ((o as THREE.PointLight).isPointLight) add('lamps', o);
     else if (mesh.isMesh && mat) {
@@ -407,6 +407,8 @@ class Rig {
     } else g.benchHold(config.level);
     const level = g.level;
     status(`Warming up (${level})…`);
+    // the realistic players' files come while the match already runs: measure what the match looks like once they are in
+    await this.loop(15000, () => this.stage.players.settled);
     await this.loop(config.warm * 1000);
 
     // the measured part

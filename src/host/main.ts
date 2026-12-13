@@ -850,6 +850,10 @@ function boot(): void {
     replay: () => goalShow?.state ?? null,
     /** The state of the sound (blocked, running, which files arrived). */
     sound: () => sound?.state() ?? null,
+    /** Who is drawn: the realistic players or the classic ones (src/render/players.ts). */
+    get players() {
+      return stage?.players ?? null;
+    },
     /** The text of the match display, as shown. */
     hudText: () => document.getElementById('hud')?.textContent ?? '',
     get manual() {

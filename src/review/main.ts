@@ -21,7 +21,9 @@ import { SIM } from '../sim/config';
 import { forwardKinematics, makeFkOutput, makePose, restPose, rotateVec, PARENT, SIDE, JOINT_COUNT, J } from '../motion';
 import { buildCharacter, type Character } from '../render/character';
 import { ACTIONS, ACTION_NAMES } from './actions';
-import { buildHuman, loadHuman } from '../render/human';
+import { loadCast, peopleOf, Squad } from '../render/human';
+import type { MatchLook } from '../render/kits';
+import { TEAMS } from '../data/teams';
 import { LINEUP_LOOKS, MAIN_LOOK } from './looks';
 
 type CameraName = 'side' | 'side34' | 'match' | 'close' | 'faceFront' | 'face34' | 'faceSide';
@@ -263,14 +265,35 @@ function plainPicture(o: THREE.Object3D): void {
 }
 
 // ---- the realistic player, loaded while the page already runs
+// ?team=brazil&player=3 says who (the team's file, from 0); the "Next player" button walks through everybody. ?version=0..3 holds a
+// distance version (0, the close one, unless said)
 let human: Character | null = null;
-const ready: Promise<void> = loadHuman(renderer)
-  .then((asset) => {
-    human = buildHuman(asset, { kit: MAIN_LOOK.kit, number: MAIN_LOOK.number });
-    scene.add(human.root);
-    renderMain();
+let squad: Squad | null = null;
+const asked = new URLSearchParams(location.search);
+const everybody = TEAMS.flatMap((t) => t.players.map((p, i) => ({ team: t, slot: i, name: `${p.name}, ${t.name}` })));
+let shown = Math.max(0, everybody.findIndex((p) => p.team.id === (asked.get('team') ?? 'brazil') && p.slot === Number(asked.get('player') ?? 3)));
+let cast: Awaited<ReturnType<typeof loadCast>> | null = null;
+/** Stand somebody on the page: his own head, hair and skin, in this page's kit and at its height, so every movement fits him. */
+function showPlayer(i: number): void {
+  if (!cast) return;
+  shown = ((i % everybody.length) + everybody.length) % everybody.length;
+  const who = everybody[shown]!;
+  const person = peopleOf(who.team)[who.slot]!;
+  squad?.dispose();
+  const look: MatchLook = { ...MAIN_LOOK, person, number: who.team.players[who.slot]!.number, name: who.team.players[who.slot]!.name };
+  squad = new Squad(cast, [look], [person]);
+  squad.hold = Number(asked.get('version') ?? 0);
+  human = squad.men[0]!;
+  scene.add(squad.group, human.root);
+  renderMain();
+}
+scene.onBeforeRender = (_r, _s, cam) => squad?.update(cam as THREE.PerspectiveCamera, renderer.domElement.height);
+const ready: Promise<void> = loadCast(renderer)
+  .then((c) => {
+    cast = c;
+    showPlayer(shown);
   })
-  .catch((e: unknown) => console.error('the realistic player did not load', e));
+  .catch((e: unknown) => console.error('the realistic players did not load', e));
 /** Half the gap between the two bodies when both are shown. */
 const PAIR_HALF = 0.58;
 /** Where each body stands beside the middle (three.js x and z); both turn with the camera so they are always side by side. */
@@ -553,7 +576,7 @@ function renderMain(): void {
   const aspect = Math.max(1, window.innerWidth) / Math.max(1, window.innerHeight);
   placeCamera(state.camera, aspect);
   renderer.render(scene, camera);
-  readout.textContent = `${state.action}  frame ${state.frame}  ${state.speed.toFixed(1)} m/s  ${state.camera}  ${state.mode}${human ? '' : '  (loading the new player)'}`;
+  readout.textContent = `${state.action}  frame ${state.frame}  ${state.speed.toFixed(1)} m/s  ${state.camera}  ${state.mode}${human ? `  ${everybody[shown]!.name}` : '  (loading the new players)'}`;
 }
 
 // ---- HUD
@@ -611,6 +634,7 @@ bodiesBtn.addEventListener('click', () => {
   syncHud();
   renderMain();
 });
+document.getElementById('who')!.addEventListener('click', () => showPlayer(shown + 1));
 playBtn.addEventListener('click', () => {
   playing = !playing;
   syncHud();
@@ -762,7 +786,7 @@ window.__review = {
     const n = 20000;
     const t0 = performance.now();
     for (let i = 0; i < n; i++) human.applyPose(p);
-    return { triangles: human.triangles, drawCalls: human.root.children.length, poseMs: (performance.now() - t0) / n };
+    return { triangles: squad!.cost().triangles, drawCalls: (human as { close?: { group: THREE.Group } | null }).close?.group.children.length ?? 1, poseMs: (performance.now() - t0) / n };
   },
   strideFrames: (o) => {
     const action = o.action ?? state.action;
@@ -779,17 +803,17 @@ window.__review = {
 };
 
 // what the address asks for
-const asked = new URLSearchParams(location.search);
-const askedAction = asked.get('action');
+const opening = new URLSearchParams(location.search);
+const askedAction = opening.get('action');
 if (askedAction && ACTIONS[askedAction]) {
   state.action = askedAction;
   state.speed = ACTIONS[askedAction]!.defaultSpeed ?? state.speed;
 }
-if (CAMERAS.includes(asked.get('camera') as CameraName)) state.camera = asked.get('camera') as CameraName;
-if (BODIES.includes(asked.get('bodies') as Bodies)) state.bodies = asked.get('bodies') as Bodies;
-if (asked.has('speed')) state.speed = Number(asked.get('speed')) || 0;
-if (asked.has('frame')) {
-  state.frame = Math.max(0, Math.round(Number(asked.get('frame')) || 0));
+if (CAMERAS.includes(opening.get('camera') as CameraName)) state.camera = opening.get('camera') as CameraName;
+if (BODIES.includes(opening.get('bodies') as Bodies)) state.bodies = opening.get('bodies') as Bodies;
+if (opening.has('speed')) state.speed = Number(opening.get('speed')) || 0;
+if (opening.has('frame')) {
+  state.frame = Math.max(0, Math.round(Number(opening.get('frame')) || 0));
   playing = false;
 }
 

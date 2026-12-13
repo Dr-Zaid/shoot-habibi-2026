@@ -7,17 +7,8 @@
  * for the kit, which garment it belongs to.
  */
 import * as THREE from 'three';
-import type { KitColours } from '../character';
-
-export interface HumanTextures {
-  skin: THREE.Texture;
-  eye: THREE.Texture;
-  hair: THREE.Texture;
-  kitForm: THREE.Texture;
-  kitZones: THREE.Texture;
-  pores: THREE.Texture;
-  knit: THREE.Texture;
-}
+import type { Cast } from './cast';
+import { CELL_METRES, CELL_PX, CELLS, ROW } from './dress';
 
 /** A spot on the shirt's picture where a number goes: its middle, and the steps for one metre right and one metre up. */
 export interface NumberSpot {
@@ -68,15 +59,188 @@ const FAR = `
   float farEdge = far * pow( 1.0 - saturate( dot( normal, normalize( vViewPosition ) ) ), 2.2 ) * smoothstep( -0.35, 0.5, upward );
 `;
 
-export function skinMaterial(t: HumanTextures, env: THREE.Texture): THREE.MeshStandardMaterial {
-  const m = new THREE.MeshStandardMaterial({ map: t.skin, normalMap: t.pores, normalScale: new THREE.Vector2(1.5, 1.5), roughness: 1, envMap: env, envMapIntensity: 0.7 });
+/** What every material of one squad shares: the people's pictures and what the squad wears. */
+export interface Wardrobe {
+  cast: Cast;
+  rows: THREE.DataTexture;
+  patterns: THREE.DataArrayTexture;
+  numbers: THREE.Texture;
+}
+
+const HEAD_SHARE = 736 / 1136; // the head's part of the skin picture's width (tools/humans/lib/person.mjs, SKIN and REGIONS)
+const RATIO = (140 / 255 + 0.055) / 1.055; // the skin pictures hold shares of his tone: this grey means exactly his tone
+const num = (v: number) => v.toFixed(6);
+
+const ROWS = `
+  uniform highp sampler2D rows;
+  vec4 rowAt( int who, int col ) { return texelFetch( rows, ivec2( col, who ), 0 ); }
+`;
+
+/** The skin's own colour with the hair and beard that lie in it: painted from the shared pictures in his own colours. */
+const PAINT_SKIN = `
+  uniform lowp sampler2DArray masks;
+  uniform sampler2D hairTile;
+  float hairHere = 0.0; // how much of this point is hair, for its shine
+  // uv from the top left; layers: cut, beard (below 0: none), brow
+  float maskAt( vec2 uv, float layer ) { return layer < 0.0 ? 0.0 : texture( masks, vec3( uv.x / ${num(HEAD_SHARE)}, uv.y, layer ) ).r; }
+  vec3 paintSkin( vec3 share, vec2 uv, vec3 tone, vec3 hair, vec3 layers, float brow, float close ) {
+    vec3 c = tone * share * ${num(1 / RATIO ** 2.4)};
+    if ( uv.x < ${num(HEAD_SHARE)} ) {
+      vec3 tile = texture( hairTile, uv * vec2( 15.0, 19.0 ) ).rgb;
+      float strand = mix( 0.75, tile.r * 1.3, close );
+      float cover = maskAt( uv, layers.x );
+      float beard = maskAt( uv, layers.y );
+      vec3 dark = hair * 0.55 + c * 0.05;
+      hairHere = max( cover, beard );
+      c = mix( c, dark, clamp( cover * ( 0.62 + 0.62 * strand ) + 0.3 * smoothstep( 0.75, 0.95, cover ), 0.0, 0.97 ) );
+      c = mix( c, dark, clamp( beard * ( 0.42 + 0.85 * strand ) + 0.3 * smoothstep( 0.7, 0.9, beard ), 0.0, 0.93 ) );
+      c = mix( c, hair * 0.42, clamp( maskAt( uv, layers.z ) * brow * 1.25, 0.0, 0.9 ) );
+    }
+    return c;
+  }
+`;
+
+/** Shirt, shorts, socks, boots and gloves: the colour of a point, with its trims, pattern, number and name. */
+const DRESS_VERTEX = `
+  flat varying int vPart;
+  flat varying vec3 vMain, vTrimTone, vNumTone, vNumEdge;
+  flat varying float vLayer, vEdged;
+  varying vec2 vSpot, vCell, vSmallCell;
+  uniform mat3 backSpot, frontSpot;
+  uniform float backHalf;
+  bool isBack( vec2 up ) { return BACK_LEFT ? up.x < backHalf : up.x > backHalf; }
+  void dressPoint( int who, int part, vec2 at, vec2 spotAt ) {
+    vPart = part;
+    vec4 shirt = rowAt( who, ${ROW.shirt} );
+    vLayer = part == 3 ? shirt.a : part == 4 && shirt.a >= 0.0 ? shirt.a + 1.0 : -1.0;
+    vMain = shirt.rgb;
+    vTrimTone = rowAt( who, ${ROW.trim} ).rgb;
+    if ( part == 5 || part == 9 ) { vMain = rowAt( who, ${ROW.shorts} ).rgb; vTrimTone = rowAt( who, ${ROW.stripe} ).rgb; }
+    if ( part == 6 ) { vMain = rowAt( who, ${ROW.socks} ).rgb; vTrimTone = rowAt( who, ${ROW.hoop} ).rgb; }
+    if ( part == 7 ) { vMain = rowAt( who, ${ROW.boots} ).rgb; vTrimTone = vMain.g > 0.4 ? vec3( 0.03 ) : vec3( 0.75 ); }
+    if ( part == 8 ) vTrimTone = rowAt( who, ${ROW.glove} ).rgb;
+    if ( part == 4 && rowAt( who, ${ROW.glove} ).a > 0.5 ) vTrimTone = shirt.rgb;
+    vNumTone = rowAt( who, ${ROW.number} ).rgb;
+    vNumEdge = rowAt( who, ${ROW.edge} ).rgb;
+    vEdged = rowAt( who, ${ROW.boots} ).a;
+    vSpot = spotAt;
+    // where this point is on the number's cell, and on the small number in front (far outside when it is another piece)
+    vec2 up = vec2( at.x, 1.0 - at.y );
+    vCell = vSmallCell = vec2( 9.0 );
+    if ( part == 3 ) {
+      if ( isBack( up ) ) vCell = ( backSpot * vec3( up, 1.0 ) ).xy;
+      else vSmallCell = ( frontSpot * vec3( up, 1.0 ) ).xy;
+    }
+  }
+`;
+
+const DRESS = `
+  flat varying int vPart;
+  flat varying vec3 vMain, vTrimTone, vNumTone, vNumEdge;
+  flat varying float vLayer, vEdged;
+  varying vec2 vSpot, vCell, vSmallCell;
+  uniform sampler2D kitZones, numbers;
+  uniform mediump sampler2DArray patterns;
+  vec2 figure( vec2 cell, int who ) {
+    if ( abs( cell.x ) > 0.495 || abs( cell.y ) > 0.495 ) return vec2( 0.0 );
+    vec2 q = vec2( cell.x + 0.5, 0.5 - cell.y );
+    return texture( numbers, ( vec2( float( who % ${CELLS} ), float( who / ${CELLS} ) ) + q ) / ${num(CELLS)} ).rg;
+  }
+  float numberHere = 0.0, trimHere = 0.0;
+  vec3 dress( vec2 uv, int who ) {
+    vec3 base = vMain;
+    vec3 zone = texture( kitZones, uv ).rgb;
+    if ( vLayer >= 0.0 ) base = texture( patterns, vec3( vSpot.x, vSpot.y / 0.5, vLayer ) ).rgb;
+    else if ( vPart == 3 || vPart == 4 ) base *= 1.0 + 0.16 * zone.g;
+    // an edge is a slope in the picture; it is cut here, as sharp as the screen allows at any distance
+    float cut = max( fwidth( zone.r ), 0.015 );
+    trimHere = smoothstep( 0.5 - cut, 0.5 + cut, zone.r );
+    base = mix( base, vTrimTone, trimHere );
+    if ( vPart == 3 ) {
+      vec2 f = figure( vCell, who ) + ( vSmallCell.y < 0.235 ? figure( vSmallCell, who ) : vec2( 0.0 ) );
+      // cut sharp close up; from afar it melts, and the thin rim and the name go first
+      float px = fwidth( vCell.x + vSmallCell.x ) * ${CELL_PX}.0;
+      float w = clamp( 0.1 + 0.07 * px, 0.15, 0.5 );
+      float edge = smoothstep( 0.5 - w, 0.5 + w, f.g ) * vEdged * ( vCell.y < 5.0 ? 1.0 : smoothstep( 9.0, 4.0, px ) );
+      numberHere = smoothstep( 0.5 - w, 0.5 + w, f.r );
+      if ( vCell.y > 0.32 && vCell.y < 5.0 ) { float far = smoothstep( 7.0, 4.0, px ); edge *= far; numberHere *= mix( 0.5, 1.0, far ); }
+      base = mix( base, vNumEdge, edge );
+      base = mix( base, vNumTone, numberHere );
+      numberHere = max( numberHere, edge );
+    }
+    if ( vPart == 9 ) base *= 0.35;
+    float glove = 0.0;
+    if ( vPart == 8 ) {
+      float w = max( fwidth( vSpot.x ), 0.004 );
+      glove = smoothstep( 0.435 - w, 0.435 + w, vSpot.x );
+      base = mix( base, vTrimTone, glove );
+      // the strap round the wrist
+      base = mix( base, vMain * 0.45, glove * smoothstep( 0.475 + w, 0.475 - w, vSpot.x ) );
+    }
+    // woven cloth gives back less light, and less pure a colour, than the paint chip it is named after
+    float cloth = vPart == 7 ? 0.0 : 1.0 - glove;
+    base = mix( vec3( dot( base, vec3( 0.3, 0.59, 0.11 ) ) ), base, 1.0 + 0.06 * cloth ) * ( 1.0 - 0.24 * cloth );
+    return base;
+  }
+`;
+
+/** From the shirt's picture to a number's cell: metres across and up from the middle of the spot, over the cell's size. */
+function toCell(s: NumberSpot, size: number, rise: number): { value: THREE.Matrix3 } {
+  const det = s.right[0] * s.up[1] - s.up[0] * s.right[1];
+  const a = s.up[1] / det / size;
+  const b = -s.up[0] / det / size;
+  const c = -s.right[1] / det / size;
+  const d = s.right[0] / det / size;
+  const [u, v] = s.at;
+  return { value: new THREE.Matrix3().set(a, b, -a * u - b * v, c, d, -c * u - d * v - rise / size, 0, 0, 1) };
+}
+
+function dressUniforms(shader: Shader, w: Wardrobe): void {
+  const p = w.cast.pictures;
+  const { back, front } = w.cast.body.meta.numberSpots;
+  Object.assign(shader.uniforms, {
+    rows: { value: w.rows }, patterns: { value: w.patterns }, numbers: { value: w.numbers }, kitZones: { value: p.kitZones },
+    backSpot: toCell(back, CELL_METRES, -0.03), frontSpot: toCell(front, CELL_METRES * 0.42, -0.012),
+    backHalf: { value: (back.at[0] + front.at[0]) / 2 }, farLight,
+  });
+}
+const backLeft = (w: Wardrobe) => (w.cast.body.meta.numberSpots.back.at[0] < w.cast.body.meta.numberSpots.front.at[0] ? 'true' : 'false');
+
+/** Light on cloth: folds dark, the inside of a sleeve darker, fuzz bright at the edges. */
+const CLOTH_LIGHT = `
+  float open = openAt * openAt * 0.35 + openAt * 0.65;
+  if ( ! gl_FrontFacing ) open *= 0.5;
+  reflectedLight.indirectDiffuse *= open;
+  reflectedLight.directDiffuse *= mix( 1.0, open, 0.5 );
+  reflectedLight.indirectSpecular *= open;
+  reflectedLight.directSpecular *= open;
+  float rimAt = pow( 1.0 - saturate( dot( normal, normalize( vViewPosition ) ) ), 3.0 );
+  reflectedLight.indirectDiffuse += reflectedLight.indirectDiffuse * rimAt * 1.2;
+`;
+const FAR_LIGHT = (shine: string) => `
+  float shineHere = ${shine};
+  reflectedLight.directDiffuse *= farShade;
+  reflectedLight.indirectDiffuse *= farShade;
+  reflectedLight.indirectDiffuse += farEdge * ( diffuseColor.rgb * 0.55 + vec3( 0.03, 0.037, 0.052 ) * shineHere );
+`;
+
+// ------------------------------------------------------------------------------------------------ close up, one player at a time
+
+export function skinMaterial(w: Wardrobe, who: number, skin: number): THREE.MeshStandardMaterial {
+  const p = w.cast.pictures;
+  const m = new THREE.MeshStandardMaterial({ map: p.skins[skin]!, normalMap: p.pores, normalScale: new THREE.Vector2(1.5, 1.5), roughness: 1, envMap: w.cast.env, envMapIntensity: 0.7 });
   m.onBeforeCompile = (shader) => {
     withPoint(shader);
-    let f = shader.fragmentShader;
+    Object.assign(shader.uniforms, { rows: { value: w.rows }, masks: { value: p.masks }, hairTile: { value: p.hairTile }, who: { value: who }, farLight });
+    let f = `uniform float farLight;\nuniform int who;\n${ROWS}${PAINT_SKIN}${shader.fragmentShader}`;
     f = swap(f, '#include <lights_physical_pars_fragment>', SKIN_LIGHT);
+    f = swap(f, '#include <map_fragment>', `
+      vec4 toneRow = rowAt( who, ${ROW.skin} ), hairRow = rowAt( who, ${ROW.hair} );
+      diffuseColor.rgb = paintSkin( texture2D( map, vMapUv ).rgb, vMapUv, toneRow.rgb, hairRow.rgb, vec3( hairRow.a, rowAt( who, ${ROW.iris} ).a, 0.0 ), 0.0, 1.0 );
+    `);
     f = swap(f, '#include <roughnessmap_fragment>', `
       float poreLight = texture2D( normalMap, vNormalMapUv ).b;
-      float roughnessFactor = mix( 0.64, 0.46, saturate( ( vPoint.g - 0.5 ) * 2.0 ) ) + 0.3 * ( 0.75 - poreLight );
+      float roughnessFactor = mix( 0.64, 0.46, saturate( ( vPoint.g - 0.5 ) * 2.0 ) ) + 0.3 * ( 0.75 - poreLight ) + 0.25 * hairHere;
       diffuseColor.rgb *= 0.9 + 0.13 * poreLight;
     `);
     // the tile's blue is the height of the skin, not part of the slope
@@ -91,28 +255,43 @@ export function skinMaterial(t: HumanTextures, env: THREE.Texture): THREE.MeshSt
       reflectedLight.indirectDiffuse *= crease;
       reflectedLight.directDiffuse *= mix( vec3( 1.0 ), crease, 0.55 );
       reflectedLight.indirectSpecular *= open * open;
-      reflectedLight.directSpecular *= smoothstep( 0.1, 0.7, open );
+      reflectedLight.directSpecular *= smoothstep( 0.1, 0.7, open ) * ( 1.0 - 0.6 * hairHere );
+      reflectedLight.indirectSpecular *= 1.0 - 0.75 * hairHere;
       ${FAR}
-      reflectedLight.directDiffuse *= farShade;
-      reflectedLight.indirectDiffuse *= farShade;
-      reflectedLight.indirectDiffuse += farEdge * ( diffuseColor.rgb * 0.5 + vec3( 0.04, 0.05, 0.07 ) );
+      ${FAR_LIGHT('1.0 - 0.8 * hairHere')}
     `);
-    shader.uniforms.farLight = farLight;
-    f = `uniform float farLight;\n${f}`;
     shader.fragmentShader = f;
   };
   return m;
 }
 
-export function eyeMaterial(t: HumanTextures, env: THREE.Texture): THREE.MeshStandardMaterial {
-  const m = new THREE.MeshStandardMaterial({ map: t.eye, roughness: 1, envMap: env, envMapIntensity: 1.15 });
+export function eyeMaterial(w: Wardrobe, who: number): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial({ map: w.cast.pictures.eye, roughness: 1, envMap: w.cast.env, envMapIntensity: 1.15 });
+  const look = { value: new THREE.Vector2() };
+  m.userData.look = look;
   m.onBeforeCompile = (shader) => {
     withPoint(shader);
-    let f = shader.fragmentShader;
-    f = swap(f, '#include <roughnessmap_fragment>', `
+    Object.assign(shader.uniforms, { rows: { value: w.rows }, who: { value: who }, look });
+    // the eye turns about its own middle: the other three numbers of a point say where that is
+    shader.vertexShader = swap(`attribute vec3 middle;\nuniform vec2 look;\n${shader.vertexShader}`, '#include <begin_vertex>', `
+      vec3 out1 = position - middle;
+      float cy = cos( look.x ), sy = sin( look.x ), cp = cos( look.y ), sp = sin( look.y );
+      out1 = vec3( cp * out1.x - sp * out1.z, out1.y, sp * out1.x + cp * out1.z );
+      out1 = vec3( cy * out1.x - sy * out1.y, sy * out1.x + cy * out1.y, out1.z );
+      vec3 transformed = middle + out1;
+      vPoint = color;
+    `).replace('#include <begin_vertex>\nvPoint = color;', '');
+    let f = `uniform int who;\n${ROWS}${shader.fragmentShader}`;
+    f = swap(f, '#include <map_fragment>', `
+      vec3 eyeShade = texture2D( map, vMapUv ).rgb;
       float fromMiddle = length( vMapUv - 0.5 );
-      float roughnessFactor = mix( 0.05, 0.2, smoothstep( 0.12, 0.17, fromMiddle ) );
+      float inIris = smoothstep( ${num(w.cast.heads.meta.iris * 1.07)}, ${num(w.cast.heads.meta.iris * 0.95)}, fromMiddle );
+      vec3 irisTone = rowAt( who, ${ROW.iris} ).rgb;
+      // the fibres: darker and lighter round his own colour
+      eyeShade *= mix( 0.66, 1.0, inIris );
+      diffuseColor.rgb = mix( eyeShade, eyeShade * irisTone * 5.2 + irisTone * 0.12 * eyeShade.r * 6.0, inIris );
     `);
+    f = swap(f, '#include <roughnessmap_fragment>', 'float roughnessFactor = mix( 0.05, 0.2, smoothstep( 0.12, 0.17, fromMiddle ) );');
     f = swap(f, '#include <aomap_fragment>', `
       float open = vPoint.r;
       reflectedLight.indirectDiffuse *= open;
@@ -141,13 +320,13 @@ const HAIR_LIGHT = swap(
 );
 
 /**
- * Hair is drawn in two goes: `core`, the solid middle of each lock, cut out and sorted by depth; then `soft`, the same locks
- * blended, which adds the fine ends the cut leaves ragged. `fine` is the brows and lashes: single hairs over skin, blended.
+ * Straight hair is drawn in two goes: `core`, the solid middle of each lock, cut out and sorted by depth; then `soft`, the same
+ * locks blended, which adds the fine ends the cut leaves ragged. `fine` is the brows and lashes: single hairs over skin, blended.
  */
 export type HairPass = 'core' | 'soft' | 'fine';
 
-export function hairMaterial(t: HumanTextures, env: THREE.Texture, colour: string, pass: HairPass): THREE.MeshStandardMaterial {
-  const m = new THREE.MeshStandardMaterial({ map: t.hair, color: 0xffffff, roughness: 1, envMap: env, envMapIntensity: 0.3, side: THREE.DoubleSide });
+export function hairMaterial(w: Wardrobe, colour: string, pass: HairPass): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial({ map: w.cast.pictures.strands, color: 0xffffff, roughness: 1, envMap: w.cast.env, envMapIntensity: 0.3, side: THREE.DoubleSide });
   if (pass === 'core') {
     m.alphaTest = 0.5;
     m.alphaToCoverage = true;
@@ -167,7 +346,7 @@ export function hairMaterial(t: HumanTextures, env: THREE.Texture, colour: strin
       float head = step( 0.5, vPoint.b );
       strandLight = sampledDiffuseColor.r;
       strandShine = head * vPoint.r;
-      diffuseColor.rgb = hairTone * mix( 1.35, 0.5 + 1.1 * strandLight, head ) * vPoint.r;
+      diffuseColor.rgb = hairTone * mix( 0.85, 0.5 + 1.1 * strandLight, head ) * vPoint.r;
       diffuseColor.a = sampledDiffuseColor.a * mix( vPoint.g, 1.0, head );
     `);
     f = swap(f, '#include <roughnessmap_fragment>', 'float roughnessFactor = 0.8;');
@@ -185,98 +364,69 @@ export function hairMaterial(t: HumanTextures, env: THREE.Texture, colour: strin
   return m;
 }
 
-/** The two numbers, drawn once: the big one for the back, the same picture smaller on the chest. */
-function numberPicture(n: number): THREE.Texture | null {
-  if (typeof document === 'undefined') return null;
-  const c = document.createElement('canvas');
-  c.width = c.height = 512;
-  const g = c.getContext('2d');
-  if (!g) return null;
-  g.fillStyle = '#000';
-  g.fillRect(0, 0, 512, 512);
-  g.fillStyle = '#fff';
-  g.textAlign = 'center';
-  g.textBaseline = 'alphabetic';
-  g.font = `900 480px "Helvetica Neue", "Arial Black", Arial, sans-serif`;
-  const s = String(n);
-  const w = g.measureText(s).width;
-  g.save();
-  g.translate(256, 430);
-  g.scale(Math.min(1.0, 480 / w), 1.08);
-  g.fillText(s, 0, 0);
-  g.restore();
-  const t = new THREE.CanvasTexture(c);
-  t.anisotropy = 8;
-  return t;
+/**
+ * Short, curly and facial hair: the scalp drawn again and again a little further out, each time keeping only the middle of
+ * every hair, so a cropped head, an afro or a beard has real depth and a soft outline. `lift` (metres) is how deep it is there.
+ */
+export function pileMaterial(w: Wardrobe, colour: string, curly: boolean, layers: number): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial({ roughness: 0.75, envMap: w.cast.env, envMapIntensity: 0.25 });
+  const u = { pileLayers: { value: layers }, pileCurly: { value: curly ? 1 : 0 }, pileTone: { value: new THREE.Color(colour) }, hairTile: { value: w.cast.pictures.hairTile } };
+  m.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, u);
+    shader.vertexShader = swap(`attribute float lift;\nattribute float beardly;\nuniform float pileLayers;\nvarying vec2 vPile;\nvarying float vAt, vDeep, vBeardly;\n${shader.vertexShader}`, '#include <begin_vertex>', `
+      vAt = ( float( gl_InstanceID ) + 1.0 ) / pileLayers;
+      vDeep = lift;
+      vBeardly = beardly;
+      vPile = uv;
+      vec3 transformed = position + normal * lift * vAt;
+      transformed.z -= lift * beardly * vAt * vAt * 0.35;
+    `);
+    let f = `uniform float pileCurly;\nuniform vec3 pileTone;\nuniform sampler2D hairTile;\nvarying vec2 vPile;\nvarying float vAt, vDeep, vBeardly;\n${shader.fragmentShader}`;
+    f = swap(f, '#include <map_fragment>', `
+      float curl = pileCurly * ( 1.0 - vBeardly );
+      vec2 pq = vPile * mix( vec2( 15.0, 19.0 ), vec2( 6.0, 7.6 ), curl );
+      vec3 tile = texture2D( hairTile, pq ).rgb;
+      vec3 broad = texture2D( hairTile, vPile * vec2( 2.3, 2.9 ) ).rgb;
+      // curls: two sizes of coil, and some tufts taller than others, so the outline is never a clean ball
+      float coils = 0.62 * tile.g + 0.5 * texture2D( hairTile, pq * 1.83 + 0.37 ).g;
+      float tall = mix( tile.r, coils * ( 0.62 + 0.55 * smoothstep( 0.1, 0.8, broad.g ) ), curl );
+      if ( vDeep < 0.0006 || tall < mix( vAt * 0.92, pow( vAt, 1.15 ) * 0.86, curl ) ) discard;
+      float inside = mix( 0.2, 1.0, vAt * vAt ) * mix( 1.0, 0.55 + 0.75 * tall, curl );
+      diffuseColor.rgb = ( pileTone * ( 0.62 + 0.75 * tile.b ) * mix( 1.0, 1.35, curl ) + 0.006 * max( curl, vBeardly ) ) * inside;
+    `);
+    f = swap(f, '#include <aomap_fragment>', `
+      reflectedLight.indirectDiffuse *= inside;
+      reflectedLight.directSpecular *= 0.35 * inside;
+      reflectedLight.indirectSpecular *= 0.3 * inside;
+    `);
+    shader.fragmentShader = f;
+  };
+  return m;
 }
 
-export function kitMaterial(t: HumanTextures, env: THREE.Texture, kit: KitColours, number: number, spots: { back: NumberSpot; front: NumberSpot }): THREE.MeshStandardMaterial {
-  const m = new THREE.MeshStandardMaterial({ normalMap: t.kitForm, normalScale: new THREE.Vector2(1, 1), roughness: 1, envMap: env, envMapIntensity: 0.6, side: THREE.DoubleSide });
-  const col = (hex: string) => ({ value: new THREE.Color(hex) });
-  const picture = numberPicture(number);
-  // from the shirt's picture to the number's: metres across and up from the middle of the spot, over the number's size
-  const toNumber = (s: NumberSpot, size: number) => {
-    const det = s.right[0] * s.up[1] - s.up[0] * s.right[1];
-    const a = s.up[1] / det / size;
-    const b = -s.up[0] / det / size;
-    const c = -s.right[1] / det / size;
-    const d = s.right[0] / det / size;
-    const [u, v] = s.at;
-    return { value: new THREE.Matrix3().set(a, b, 0.5 - a * u - b * v, c, d, 0.5 - c * u - d * v, 0, 0, 1) };
-  };
+export function kitMaterial(w: Wardrobe, who: number): THREE.MeshStandardMaterial {
+  const p = w.cast.pictures;
+  const m = new THREE.MeshStandardMaterial({ normalMap: p.kitForm, normalScale: new THREE.Vector2(1, 1), roughness: 1, envMap: w.cast.env, envMapIntensity: 0.6, side: THREE.DoubleSide });
   m.onBeforeCompile = (shader) => {
-    withPoint(shader);
-    Object.assign(shader.uniforms, {
-      kitZones: { value: t.kitZones },
-      kitKnit: { value: t.knit },
-      kitNumber: { value: picture },
-      kitShirt: col(kit.shirt),
-      kitTrim: col(kit.trim ?? kit.shirt),
-      kitShorts: col(kit.shorts),
-      kitSocks: col(kit.socks),
-      kitBoots: col(kit.boots),
-      kitNumberTone: col(kit.number),
-      backSpot: toNumber(spots.back, 0.3),
-      frontSpot: toNumber(spots.front, 0.125),
-    });
-    shader.uniforms.farLight = farLight;
-    let f = `
-      uniform float farLight;
-      uniform sampler2D kitZones, kitKnit, kitNumber;
-      uniform vec3 kitShirt, kitTrim, kitShorts, kitSocks, kitBoots, kitNumberTone;
-      uniform mat3 backSpot, frontSpot;
-      float numberAt( mat3 spot, vec2 uv ) {
-        vec2 q = ( spot * vec3( uv, 1.0 ) ).xy;
-        float inside = step( abs( q.x - 0.5 ), 0.5 ) * step( abs( q.y - 0.5 ), 0.5 );
-        return inside * texture2D( kitNumber, q ).r;
-      }
-      ${shader.fragmentShader}`;
+    dressUniforms(shader, w);
+    Object.assign(shader.uniforms, { who: { value: who }, kitKnit: { value: p.knit } });
+    shader.vertexShader = swap(`attribute vec2 spot;\nattribute vec4 info;\nuniform int who;\nvarying float vOpen;\n#define BACK_LEFT ${backLeft(w)}\n${ROWS}${DRESS_VERTEX}${shader.vertexShader}`, '#include <begin_vertex>', `
+      #include <begin_vertex>
+      dressPoint( who, int( info.x + 0.5 ), uv, spot );
+      vOpen = info.z / 255.0;
+    `);
+    let f = `uniform float farLight;\nuniform int who;\nuniform sampler2D kitKnit;\nvarying float vOpen;\n${DRESS}${shader.fragmentShader}`;
     f = swap(f, '#include <map_fragment>', `
       vec2 kuv = vNormalMapUv;
-      vec3 zone = texture2D( kitZones, kuv ).rgb;
-      vec3 part = step( vec3( 0.5 ), vPoint );
-      float boot = 1.0 - clamp( part.r + part.g + part.b, 0.0, 1.0 );
-      float knitAt = part.r + part.g + 0.4 * part.b;
-      vec3 base = kitShirt * part.r + kitShorts * part.g + kitSocks * part.b + kitBoots * boot;
-      base *= 1.0 + 0.16 * zone.g * part.r;
-      // an edge is a slope in the picture; it is cut here, as sharp as the screen allows at any distance
-      float cut = max( fwidth( zone.r ), 0.015 );
-      float trimAt = smoothstep( 0.5 - cut, 0.5 + cut, zone.r );
-      vec3 trim = mix( kitTrim, kitShirt, part.g );
-      base = mix( base, trim, trimAt );
-      float num = part.r * max( numberAt( backSpot, vec2( kuv.x, 1.0 - kuv.y ) ), numberAt( frontSpot, vec2( kuv.x, 1.0 - kuv.y ) ) );
-      num = smoothstep( 0.4, 0.6, num );
-      base = mix( base, kitNumberTone, num );
+      vec3 base = dress( kuv, who );
       vec4 formAt = texture2D( normalMap, kuv );
+      float knitHere = ( vPart == 6 ? 0.4 : vPart == 7 || vPart == 8 ? 0.0 : 1.0 ) * ( 1.0 - 0.85 * numberHere );
       vec3 knit = texture2D( kitKnit, kuv * 62.0 ).rgb;
-      float knitHere = knitAt * ( 1.0 - 0.85 * num );
       base *= mix( 1.0, 0.82 + 0.24 * knit.b, knitHere );
-      // woven cloth gives back less light, and less pure a colour, than the paint chip it is named after
-      base = mix( vec3( dot( base, vec3( 0.3, 0.59, 0.11 ) ) ), base, mix( 1.0, 0.9, knitAt ) ) * mix( 1.0, 0.78, min( 1.0, knitAt ) );
       diffuseColor.rgb = base;
-      float openAt = formAt.b;
+      float openAt = formAt.b * vOpen;
     `);
-    f = swap(f, '#include <roughnessmap_fragment>', 'float roughnessFactor = mix( mix( 0.78, 0.5, num ), mix( 0.36, 0.55, trimAt ), boot );');
+    f = swap(f, '#include <roughnessmap_fragment>', 'float roughnessFactor = vPart == 7 ? mix( 0.36, 0.55, trimHere ) : vPart == 8 ? 0.6 : mix( 0.78, 0.5, numberHere );');
     f = swap(f, '#include <normal_fragment_maps>', `
       vec2 slope = formAt.xy * 2.0 - 1.0;
       slope.y = - slope.y; // drawn with up as up; the picture is counted from the top
@@ -284,21 +434,95 @@ export function kitMaterial(t: HumanTextures, env: THREE.Texture, kit: KitColour
       normal = normalize( tbn * vec3( slope, sqrt( max( 0.05, 1.0 - dot( slope, slope ) ) ) ) );
     `);
     f = swap(f, '#include <aomap_fragment>', `
-      float open = openAt * openAt * 0.35 + openAt * 0.65;
-      // the inside of a sleeve or a leg is dark
-      if ( ! gl_FrontFacing ) open *= 0.5;
-      reflectedLight.indirectDiffuse *= open;
-      reflectedLight.directDiffuse *= mix( 1.0, open, 0.5 );
-      reflectedLight.indirectSpecular *= open;
-      reflectedLight.directSpecular *= open;
-      // the fuzz of cloth catches light at its edges
-      float rimAt = pow( 1.0 - saturate( dot( normal, normalize( vViewPosition ) ) ), 3.0 );
-      reflectedLight.indirectDiffuse += reflectedLight.indirectDiffuse * rimAt * 1.2 * ( 1.0 - boot );
+      ${CLOTH_LIGHT}
       ${FAR}
       farShade *= mix( 1.0, openAt * openAt, far * 0.6 );
-      reflectedLight.directDiffuse *= farShade;
-      reflectedLight.indirectDiffuse *= farShade;
-      reflectedLight.indirectDiffuse += farEdge * ( diffuseColor.rgb * 0.55 + vec3( 0.05, 0.06, 0.085 ) );
+      ${FAR_LIGHT('1.0')}
+    `);
+    shader.fragmentShader = f;
+  };
+  return m;
+}
+
+// ------------------------------------------------------------------------------------------------ from a distance: everybody at once
+
+/**
+ * Everybody in one drawing: each point says whose it is and what it is, and one picture holds where every bone of every player is.
+ * `bones`: twelve numbers a bone (three texels), a row a player.
+ */
+export function squadMaterial(w: Wardrobe, bones: THREE.DataTexture): THREE.MeshStandardMaterial {
+  const p = w.cast.pictures;
+  const m = new THREE.MeshStandardMaterial({ normalMap: p.kitForm, normalScale: new THREE.Vector2(1, 1), roughness: 1, envMap: w.cast.env, envMapIntensity: 0.6, side: THREE.DoubleSide });
+  m.onBeforeCompile = (shader) => {
+    dressUniforms(shader, w);
+    Object.assign(shader.uniforms, { bones: { value: bones }, skinStack: { value: p.skinStack }, masks: { value: p.masks }, hairTile: { value: p.hairTile } });
+    let v = `
+      attribute vec2 spot;
+      attribute vec4 info, boneAt, boneShare;
+      uniform highp sampler2D bones;
+      #define BACK_LEFT ${backLeft(w)}
+      ${ROWS}${DRESS_VERTEX}
+      flat varying int vWho;
+      varying float vOpen;
+      mat4 boneOf( int who, float b ) {
+        int x = int( b + 0.5 ) * 3;
+        return transpose( mat4( texelFetch( bones, ivec2( x, who ), 0 ), texelFetch( bones, ivec2( x + 1, who ), 0 ), texelFetch( bones, ivec2( x + 2, who ), 0 ), vec4( 0.0, 0.0, 0.0, 1.0 ) ) );
+      }
+      ${shader.vertexShader}`;
+    v = swap(v, '#include <skinbase_vertex>', `
+      int who = int( info.y + 0.5 );
+      mat4 place = boneShare.x * boneOf( who, boneAt.x ) + boneShare.y * boneOf( who, boneAt.y );
+      if ( boneShare.z > 0.0 ) place += boneShare.z * boneOf( who, boneAt.z ) + boneShare.w * boneOf( who, boneAt.w );
+    `);
+    v = swap(v, '#include <skinnormal_vertex>', 'objectNormal = mat3( place ) * objectNormal;');
+    v = swap(v, '#include <skinning_vertex>', `
+      transformed = ( place * vec4( transformed, 1.0 ) ).xyz;
+      dressPoint( who, int( info.x + 0.5 ), uv, spot * 2.0 );
+      vWho = who;
+      vOpen = info.z / 255.0;
+    `);
+    shader.vertexShader = v;
+    let f = `
+      uniform float farLight;
+      uniform mediump sampler2DArray skinStack;
+      flat varying int vWho;
+      varying float vOpen;
+      ${ROWS}${PAINT_SKIN}${DRESS}
+      float openAt = 1.0;
+      ${shader.fragmentShader}`;
+    f = swap(f, '#include <map_fragment>', `
+      vec4 formAt = vec4( 0.5, 0.5, 1.0, 1.0 );
+      bool cloth = vPart > 2;
+      openAt = vOpen;
+      if ( cloth ) {
+        diffuseColor.rgb = dress( vNormalMapUv, vWho );
+        formAt = texture2D( normalMap, vNormalMapUv );
+        openAt *= formAt.b;
+      } else if ( vPart == 2 ) {
+        float r = length( vNormalMapUv - 0.5 );
+        vec3 irisTone = rowAt( vWho, ${ROW.iris} ).rgb;
+        diffuseColor.rgb = mix( irisTone * 0.8, vec3( 0.5, 0.46, 0.42 ), smoothstep( ${num(w.cast.heads.meta.iris * 0.85)}, ${num(w.cast.heads.meta.iris * 1.1)}, r ) ) * smoothstep( 0.01, 0.06, r );
+        openAt *= 0.8;
+      } else {
+        vec4 toneRow = rowAt( vWho, ${ROW.skin} ), hairRow = rowAt( vWho, ${ROW.hair} );
+        diffuseColor.rgb = paintSkin( texture( skinStack, vec3( vNormalMapUv, toneRow.a ) ).rgb, vNormalMapUv, toneRow.rgb, hairRow.rgb * rowAt( vWho, ${ROW.hoop} ).a, vec3( hairRow.a, rowAt( vWho, ${ROW.iris} ).a, rowAt( vWho, ${ROW.trim} ).a ), rowAt( vWho, ${ROW.shorts} ).a, 0.35 );
+      }
+    `);
+    f = swap(f, '#include <roughnessmap_fragment>', 'float roughnessFactor = vPart == 7 ? mix( 0.36, 0.55, trimHere ) : vPart == 2 ? 0.2 : cloth ? mix( 0.78, 0.5, numberHere ) : mix( 0.56, 0.95, hairHere );');
+    f = swap(f, '#include <normal_fragment_maps>', `
+      if ( cloth ) {
+        vec2 slope = formAt.xy * 2.0 - 1.0;
+        slope.y = - slope.y;
+        normal = normalize( tbn * vec3( slope, sqrt( max( 0.05, 1.0 - dot( slope, slope ) ) ) ) );
+      }
+    `);
+    f = swap(f, '#include <aomap_fragment>', `
+      ${CLOTH_LIGHT}
+      ${FAR}
+      farShade *= mix( 1.0, openAt * openAt, far * ( cloth ? 0.6 : 0.25 ) );
+      reflectedLight.indirectSpecular *= 1.0 - 0.75 * hairHere;
+      reflectedLight.directSpecular *= 1.0 - 0.6 * hairHere;
+      ${FAR_LIGHT('1.0 - 0.8 * hairHere')}
     `);
     shader.fragmentShader = f;
   };

@@ -170,3 +170,39 @@ export function eyePicture(S, o) {
     }
   return out;
 }
+
+/**
+ * Short hair seen from above, as a tile: red, how tall the hair is at each point (a hair is a small cone, so higher layers keep
+ * only its middle); green, the same for tight curls, whose coils leave dark gaps; blue, the shade of each hair.
+ */
+export function hairTile(S, seed) {
+  const r = rng(seed);
+  const out = Buffer.alloc(S * S * 3);
+  const straight = new Float32Array(S * S);
+  const curly = new Float32Array(S * S);
+  const shade = new Float32Array(S * S).fill(0.6);
+  const stamp = (arr, x, y, rad, tall, tone) => {
+    for (let j = Math.floor(y - rad); j <= y + rad; j++) for (let i = Math.floor(x - rad); i <= x + rad; i++) {
+      const k = (((j % S) + S) % S) * S + (((i % S) + S) % S);
+      const v = tall * Math.sqrt(Math.max(0, 1 - Math.hypot(i - x, j - y) / rad));
+      if (v > arr[k]) { arr[k] = v; if (tone !== undefined) shade[k] = tone; }
+    }
+  };
+  for (let n = 0; n < S * S / 22; n++) stamp(straight, r() * S, r() * S, S * (0.008 + 0.006 * r()), 0.55 + 0.45 * r(), 0.45 + 0.55 * r());
+  // coils: small open rings lying every way
+  for (let n = 0; n < S * S / 120; n++) {
+    const [x, y, R, from, long, tall] = [r() * S, r() * S, S * (0.016 + 0.018 * r()), r() * 6.28, 3.4 + 2.6 * r(), 0.5 + 0.5 * r()];
+    const squash = 0.55 + 0.45 * r();
+    const turn = r() * 3.14;
+    for (let a = 0; a < long; a += 0.12) {
+      const [u, v] = [Math.cos(from + a) * R, Math.sin(from + a) * R * squash];
+      stamp(curly, x + u * Math.cos(turn) - v * Math.sin(turn), y + u * Math.sin(turn) + v * Math.cos(turn), S * 0.0075, tall * (0.75 + 0.25 * Math.sin(a * 2)));
+    }
+  }
+  for (let i = 0; i < S * S; i++) {
+    out[i * 3] = Math.round(straight[i] * 255);
+    out[i * 3 + 1] = Math.round(curly[i] * 255);
+    out[i * 3 + 2] = Math.round(shade[i] * 255);
+  }
+  return out;
+}

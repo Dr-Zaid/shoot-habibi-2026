@@ -25,11 +25,16 @@
     <label>Action <select id="action"></select></label>
     <label>Speed <input id="speed" type="range" min="0" max="9" step="0.1" value="0" /><span id="speedVal" class="val">0.0 m/s</span></label>
     <button id="bodies" type="button">Show: new and old</button>
+    <button id="who" type="button">Next player</button>
     <button id="camera" type="button">Camera: side</button>
     <button id="mode" type="button">Body</button>
     <button id="play" type="button">Pause</button>
     <span id="readout"></span>
   </div>
-  <script type="module" src="/src/review/main.ts"></script>
+  <script type="module">
+    // ?people opens the line-up room (src/review/people.ts, used by tools/people-sheet.mjs); anything else the movement page
+    if (new URLSearchParams(location.search).has('people')) import('/src/review/people.ts');
+    else import('/src/review/main.ts');
+  </script>
 </body>
 </html>

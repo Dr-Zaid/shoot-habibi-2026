@@ -52,6 +52,8 @@ export default defineConfig({
         codeSplitting: {
           groups: [
             { name: 'motion', test: /[\\/]src[\\/]motion[\\/]/ },
+            // on its own, so that no chunk of ours is both above and below the body's
+            { name: 'three', test: /[\\/]node_modules[\\/]three[\\/]/ },
             // only the body itself: its imports (three.js, the motion code) stay in their own chunks
             { name: 'character', test: /[\\/]src[\\/]render[\\/]character\.ts$/, includeDependenciesRecursively: false },
           ],

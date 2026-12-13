@@ -201,9 +201,9 @@ export class Stage {
     this.scene.add(buildGoal(-1, this.nets[0]), buildGoal(1, this.nets[1]));
 
     for (let i = 0; i < 2; i++) this.figures.push(this.buildFigure());
-    this.bodies = new PlayerBodies(this.scene, looks);
+    this.bodies = new PlayerBodies(this.scene, looks, this.renderer);
     this.crowd.teams(looks);
-    this.scene.onBeforeRender = () => this.bodies.shadows.update(this.graphics.level);
+    this.scene.onBeforeRender = (_renderer, _scene, camera) => this.bodies.beforeRender(this.renderer, camera, this.graphics.level);
     for (let i = 0; i < 2; i++) this.arrows.push(this.buildArrow(COLOURS[i] ?? 0xffffff));
     for (let h = 0; h < 2; h++) for (const kind of ['pass', 'through', 'long'] as const) this.marks.push({ mesh: this.buildMark(COLOURS[h] ?? 0xffffff, kind), kind, human: h, player: -1 });
 
@@ -282,7 +282,7 @@ export class Stage {
   /** Swaps the bodies: practice has two, a match has 22 (one look each, in the order of the simulation's players). */
   setPlayers(looks: readonly CharacterLook[]): void {
     this.bodies.dispose();
-    this.bodies = new PlayerBodies(this.scene, looks);
+    this.bodies = new PlayerBodies(this.scene, looks, this.renderer);
     this.crowd.teams(looks);
     this.remember();
   }
@@ -526,6 +526,11 @@ export class Stage {
     p.net = net < 0 ? null : this.nets[net as 0 | 1].shape;
     p.kicker = world.lastKick.step === world.steps - 1 ? world.lastKick.player : -1;
     rec.push(p);
+  }
+
+  /** Who is drawn: the realistic players or the classic ones, and the realistic squad itself (the speed test and the picture tools). */
+  get players(): { style: 'realistic' | 'classic'; settled: boolean; squad: PlayerBodies['realistic'] } {
+    return { style: this.bodies.style, settled: this.bodies.settled, squad: this.bodies.realistic };
   }
 
   /** The motion skeletons of the bodies, for the replay's cameras. */

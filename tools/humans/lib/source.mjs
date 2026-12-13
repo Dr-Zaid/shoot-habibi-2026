@@ -53,14 +53,17 @@ const thirds = (v, names) => [
 
 /**
  * The whole shape of a person, from his data file: a young man's body (muscle, weight, height, proportions), a mix of
- * the three face families, then single details. Details with a side are written once: "eyes/*-eye-scale-incr" does both.
+ * the three face families ("african", or "african/old" for an older face), then single details. Details with a side are written once: "eyes/*-eye-scale-incr" does both.
  */
 export function shapePerson(base, dataDir, person) {
   const pos = Float64Array.from(base.pos);
   const T = join(dataDir, 'targets');
   const b = person.body;
   const total = Object.values(person.families).reduce((s, v) => s + v, 0);
-  for (const [f, v] of Object.entries(person.families)) addTarget(pos, join(T, `macrodetails/${f}-male-young.target`), v / total);
+  for (const [f, v] of Object.entries(person.families)) {
+    const [family, age = 'young'] = f.split('/');
+    addTarget(pos, join(T, `macrodetails/${family}-male-${age}.target`), v / total);
+  }
   for (const [m, mw] of thirds(b.muscle, ['minmuscle', 'averagemuscle', 'maxmuscle']))
     for (const [w, ww] of thirds(b.weight, ['minweight', 'averageweight', 'maxweight'])) {
       const k = mw * ww;
