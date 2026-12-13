@@ -213,7 +213,8 @@ export class MatchEar {
       const above = Math.max(0, b.z - SIM.goal.height);
       const miss = Math.hypot(beside, above);
       if (miss < 4) strength = 1 - 0.14 * miss;
-      delay = 0.1;
+      // a soft ring off the frame on its way out still comes first: the gasp follows it
+      delay = ring ? 0.28 : 0.1;
     }
     if (!strength || m.steps - this.lastOoh < OOH_GAP) return;
     this.lastOoh = m.steps;
