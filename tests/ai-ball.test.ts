@@ -399,7 +399,7 @@ describe('blocking costs speed', () => {
   });
 });
 
-describe('defending: tackle only when the chance is good', () => {
+describe('defending: the tackle', () => {
   /** A human carrier (input given) with a computer defender in front of him; returns whether the defender had the ball after `seconds`. */
   function duel(seed: number, carrierInput: SimInput, seconds: number, extra?: (s: ReturnType<typeof scene>) => void) {
     const s = scene(seed, [20]);
@@ -419,17 +419,20 @@ describe('defending: tackle only when the chance is good', () => {
     return { took, s };
   }
 
-  it('a carrier who stands still with the ball tucked in front of him is contained, not tackled', () => {
+  it('a carrier who stands still with the ball in front of him loses it within a second of the defender getting to him', () => {
     for (let seed = 1; seed <= 6; seed++) {
       const s = scene(seed, [20]);
       s.inputs[9] = STILL;
       s.w.placePlayer(20, 3, 0, Math.PI);
       giveBall(s, 9, 0, 0, 0);
-      for (let k = 0; k < 10 * SECOND; k++) s.m.step(s.inputs);
-      expect(s.w.ball.owner).toBe(9);
-      const d = Math.hypot(s.w.players[20]!.x - s.w.players[9]!.x, s.w.players[20]!.y - s.w.players[9]!.y);
-      expect(d).toBeGreaterThan(1.0);
-      expect(d).toBeLessThan(2.6); // he stood off, close, goal side
+      let lost = -1;
+      for (let k = 0; k < 6 * SECOND && lost < 0; k++) {
+        s.m.step(s.inputs);
+        if (s.w.ball.owner !== 9) lost = k;
+      }
+      // he starts 3 m off: half a second to get there, then a second at most (a standing tackle, or he walks into a ball nobody moves)
+      expect(lost).toBeGreaterThanOrEqual(0);
+      expect(lost).toBeLessThan(1.5 * SECOND);
     }
   });
 
@@ -444,7 +447,7 @@ describe('defending: tackle only when the chance is good', () => {
     expect(won / N).toBeGreaterThanOrEqual(0.5);
   });
 
-  it('a defender has no slide tackle: the only button he ever presses is the Tackle button, and only with the ball held by an opponent', () => {
+  it('a defender never presses a pass button while an opponent has the ball, and tackles only a ball somebody holds', () => {
     const s = scene(3, [20, 21]);
     s.inputs[9] = { ...STILL, x: 1, sprint: 1 };
     s.w.placePlayer(20, 0, 0, Math.PI);
@@ -461,7 +464,7 @@ describe('defending: tackle only when the chance is good', () => {
         // the rule this test is about holds while an opponent holds the ball (as its title says), so it is checked only then
         const opponentHolds = s.w.ball.owner >= 0 && s.w.players[s.w.ball.owner]!.team !== s.w.players[i]!.team;
         if (opponentHolds) expect(inp.pass || inp.long || inp.through).toBe(false);
-        if (inp.shoot) expect(s.w.ball.owner).toBeGreaterThanOrEqual(0);
+        if (inp.shoot || inp.tackle) expect(s.w.ball.owner).toBeGreaterThanOrEqual(0);
       }
       s.m.step(s.inputs);
     }

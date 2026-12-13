@@ -41,7 +41,11 @@ describe('support play: a person has the ball and teammates offer options', () =
     const c = m.controlled(0);
     w.placePlayer(c, -5, 0, 0);
     w.placeBall(-4.4, 0);
-    for (let s = 0; s < 4 * SECOND; s++) m.step([], [NO_INPUT]);
+    // (he stands still for four seconds: the defenders would have the ball off him by then, and this is about the men who offer themselves)
+    for (let s = 0; s < 4 * SECOND; s++) {
+      w.ball.protect = 1;
+      m.step([], [NO_INPUT]);
+    }
     expect(w.ball.owner).toBe(c);
     const tb = m.brains!.teams[0];
     const roles = tb.players.map((p, s) => ({ s, role: p.supRole })).filter((x) => x.role !== null);
@@ -89,7 +93,13 @@ describe('support play: a person has the ball and teammates offer options', () =
     const c = m.controlled(0);
     w.placePlayer(c, -5, 0, 0);
     w.placeBall(-4.4, 0);
-    for (let s = 0; s < 8 * SECOND; s++) m.step([], [NO_INPUT]);
+    const keep = () => {
+      w.ball.protect = 1; // (he stands still for twelve seconds: nobody may take the ball off him meanwhile, this is about his teammates)
+    };
+    for (let s = 0; s < 8 * SECOND; s++) {
+      keep();
+      m.step([], [NO_INPUT]);
+    }
     const tb = m.brains!.teams[0];
     // an opponent shadows each of the three supporters (put on his shoulder at every step): they are all marked wherever they go
     const sup = tb.players.map((q, i) => (q.supRole !== null ? i : -1)).filter((i) => i > 0);
@@ -100,6 +110,7 @@ describe('support play: a person has the ball and teammates offer options', () =
         const p = w.players[i]!;
         w.placePlayer(14 + k, p.x + 1.2, p.y + 1.0, Math.PI);
       });
+      keep();
       m.step([], [NO_INPUT]);
       if (tb.players.some((q) => q.supRole !== null && q.checking)) checked = true;
     }

@@ -9,7 +9,7 @@ import { SIM } from '../src/sim/config';
 import { Match, type MatchOptions } from '../src/sim/match';
 
 /** Re-exported so `tools/balance.mjs --tune` can override a tuning value in the same bundle the matches run in. */
-export { AI } from '../src/sim/ai/tuning';
+export { AI, DEFENCE, STYLE } from '../src/sim/ai/tuning';
 
 const SPS = Math.round(1 / SIM.dt);
 

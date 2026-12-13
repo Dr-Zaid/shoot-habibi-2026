@@ -308,6 +308,59 @@ export const SIM = {
   },
 
   /**
+   * The standing tackle: a step and a poke with the foot nearest the ball. He stays on his feet. From the press of the button the foot is
+   * out from step `reachFrom` to step `reachUntil`; the first of those steps on which the ball is within reach decides it. The same for
+   * everybody: the computer, a person, any difficulty. What decides it is measured, never drawn (see `World.resolveStands`).
+   */
+  stand: {
+    reachFrom: 7,
+    reachUntil: 12,
+    /** How far from the middle of his body his foot gets to the ball (m), before his ratings and the two men's strength (`tackleReachOf`). */
+    reach: 1.15,
+    /** The ball may be this far round from where he faces (rad). */
+    arc: (115 * Math.PI) / 180,
+    /** He steps at the ball with the stick this far over (0 to 1: a jog), and after the foot has come back at `missStick`. */
+    stepStick: 1,
+    missStick: 0.25,
+    /** Steps from the ball won to free play, and from the last step of the foot to free play after a miss (0.45 s: the price of a miss). */
+    wonSteps: 5,
+    missSteps: 27,
+    /** He cannot tackle again for this long after one that did not win the ball (s). */
+    cooldown: 0.25,
+    /**
+     * The carrier's body is in the way when his middle is within `bodyHalf` m of the line from the tackler to the ball, between the two. A
+     * tackler who comes through him at `foulClosing` m/s or more (his own speed towards the man, less the man's away from him), within `manReach` m, has
+     * kicked the man (a challenge for the referee); slower than that the leg is only blocked by a back, and nothing happens. From `tripClosing` the man goes down.
+     */
+    bodyHalf: 0.28,
+    manReach: 0.95,
+    foulClosing: 2,
+    tripClosing: 4.2,
+    tripSeconds: 0.6,
+    /** A tackle that does not get enough of the ball (the carrier would keep it), from further round than `tripAngle` (rad) from his front at a man passing at `tripRush` m/s or more, takes his legs instead: a challenge on the man. */
+    tripAngle: (100 * Math.PI) / 180,
+    tripRush: 1.5,
+    /**
+     * How cleanly he gets it: a score from how near the ball is to him (`near`), how far it is from the carrier's feet beyond `tucked` m
+     * (`loose` a metre), his tackling against the carrier's dribbling (`skill`) and his strength against the carrier's (`power`), both for 99
+     * points of difference, less `behind` for coming from straight behind and `rush` for each m/s the two pass each other at.
+     * From `clean` up he has the ball at his feet; from `poke` up it is knocked loose; below, the carrier rides it and keeps the ball.
+     */
+    base: 0.36,
+    near: 0.45,
+    tucked: 0.45,
+    loose: 0.5,
+    skill: 0.6,
+    power: 0.45,
+    behind: 0.4,
+    rush: 0.03,
+    clean: 0.35,
+    poke: 0.12,
+    /** A ball knocked loose leaves at this speed (m/s), away from the carrier and the way the foot went. */
+    pokeSpeed: 3.2,
+  },
+
+  /**
    * The goalkeeper's body and hands (Milestone 3, step 4). Only a player marked as a keeper (`World.setKeeper`) has hands,
    * and only inside his own penalty area. The hands are an ellipsoid round his body centre: a ball inside it is his.
    * Numbers: the dive is sized to research section 10.5 (a side dive about 0.6 s over about 3 m, a stretch to the top

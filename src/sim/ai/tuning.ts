@@ -108,18 +108,31 @@ export const AI = {
   },
 
   press: {
-    /** The pressing defender stands this far from the carrier (m), goal side. */
-    standOff: 1.5,
     /** A new nearest defender replaces the one pressing only when he is this much nearer (m). */
     switchMargin: 3,
-    /** The carrier's speed is looked ahead by this long (s). */
-    lookAhead: 0.25,
-    /** While the ball is behind the front line, a striker counts as this much further from it (m) when choosing who presses and who covers. */
+    /** Where the carrier will be is looked ahead by this long for each metre to him (s), between these; `lookBeaten` at least when the presser has been passed. */
+    lookPerMetre: 0.07,
+    lookMin: 0.16,
+    lookBeaten: 0.45,
+    lookMax: 0.85,
+    /** He stands this far round (rad) to the middle's side of the line to goal, fully from `showFull` m off the middle: the carrier is shown the touchline. */
+    showAngle: 0.42,
+    showFull: 14,
+    /** Going for the ball: looked ahead by at most this long (s), arriving with this much speed (m/s) more than the carrier's. */
+    huntLook: 0.3,
+    huntSpeed: 2,
+    /** Round a carrier who shields the ball: this far round him at a time (rad), at this distance from his middle (m). */
+    roundAngle: 1.15,
+    roundRadius: 1.05,
+    /** The second man comes in this far round from the line to goal, on the side the first is not (rad). */
+    secondAngle: 1.5,
+    /** While the ball is behind the front line, a striker counts as this much further from it (m) when choosing who presses and who covers (none for a side that presses high). */
     strikerPenalty: 10,
-    /** A helper called by a human (Call help) stands this far (m) off to the side of the carrier's line to goal, so he comes in from the flank. */
-    helpAside: 1.8,
-    /** How long a Call help lasts (s). */
-    helpSeconds: 3,
+    /** How long one tap of Call help lasts (s); held, it lasts as long as it is held. */
+    helpSeconds: 1.5,
+    /** A person's man counts as the presser while he is no more than this much further from the carrier than the nearest teammate (m), within this range (m), and going for him. */
+    personMargin: 2.5,
+    personRange: 9,
   },
 
   cover: {
@@ -134,6 +147,8 @@ export const AI = {
     /** He stands this far goal side of him (m), but only goes this share of the way from his place (the shape stays compact). */
     goalSide: 2,
     blend: 0.55,
+    /** ... while the team hunts the ball it has just lost. */
+    hunt: 0.75,
   },
 
   /** step 5: a scrum (two players tackling the ball back and forth in one small place; found by the balance run, 11 s in one match of 600). */
@@ -319,12 +334,14 @@ export const AI = {
     shootRange: 30,
     /** A shot aims this far inside the post (m). */
     postMargin: 0.9,
+    /** A pass forward is worth this much more for each 10 m (from 10 m back to 20 m forward): against a side that presses, the safe ball is always the one back. */
+    forward: 0.12,
     /** He keeps dribbling this far (m) ahead of him when choosing a direction, and tries these angles (degrees) away from straight at goal. */
     dribbleLength: 8,
     dribbleAngles: [-80, -45, -20, 0, 20, 45, 80],
     /** The speed (m/s) of a dribble in the open, and under pressure; sprinting with the ball is a little slower than without it. */
     dribbleOpen: 6.8,
-    dribbleTight: 4.5,
+    dribbleTight: 5.8, // was 4.5: a presser who arrives in time catches a jog, so the man on the ball runs
     /** A dribble stays on its direction unless another is better by this much. */
     stickiness: 0.04,
     /** An opponent on the dribble's path is a threat that fades out over this distance (m). */
@@ -353,22 +370,36 @@ export const AI = {
   },
 
   defend: {
-    /** The carrier's ball is "away from his body" when it is this far (m) beyond his usual gap, and at least `exposedMin` from him. */
-    exposedExtra: 0.25,
-    exposedMin: 0.9,
-    /** The ball is "reached" when it is this close (m) to the defender's feet. */
-    reached: 0.7,
-    /** The carrier is "facing away" when the defender is more than this angle (degrees) off his front. */
-    awayAngle: 80,
-    /** A defender in reach tries the tackle with this chance at each decision once the chance is good (rises with his tackling rating, 1 to 99): lo + (hi - lo) x rating / 99. */
+    /** The ball is off the carrier's feet when it is this far (m) from his middle (a jog's touch swings to 0.83, a sprint's to 1.27). */
+    exposedFrom: 0.92,
+    /** A turn counts for this long (s) after he turned more than `turnAngle` (rad) within a quarter of a second. */
+    turnSeconds: 0.3,
+    turnAngle: 0.8,
+    /** A carrier slower than this (m/s) is there to be challenged. */
+    slowSpeed: 2.7,
+    /** He runs straight at the defender: within this angle of his front (rad). */
+    frontAngle: 0.6,
+    /** The defender is "on him" (his patience starts) within this distance (m). */
+    engage: 3,
+    /** He goes for the ball itself only from within this distance (m), and not while it cannot be won (a ball just won is protected: s still to go). */
+    huntFrom: 4.5,
+    huntProtect: 0.35,
+    /** Nobody looks for a tackle further than this from the ball (m). */
+    look: 3.2,
+    diveRange: 2.6,
+    throughRange: 1.6,
+    judgeSeconds: 1.2,
+    /** This near his own goal (m) nobody stands further off than `dangerStandOff` (m). */
+    dangerDistance: 27,
+    dangerStandOff: 1.2,
+    /** How much further off he stands (m) where his side does not press (see `TeamBrain.engageU`), and from a keeper with the ball in his hands (m). */
+    shadowStandOff: 2,
+    keeperStandOff: 8,
+    /** A defender near the ball sees the chance at each decision with this probability (rises with his tackling rating, 1 to 99): lo + (hi - lo) x rating / 99. */
     tackleChanceLo: 0.25,
     tackleChanceHi: 0.8,
-    /** A carrier who has stood still this long (s) is challenged anyway. */
-    stillSeconds: 15,
-    /** The tackle button is pressed only within this of the ball (m), a little inside the world's reach, so it works. */
-    reach: 1.2,
-    /** After a try, he waits this many steps before trying again. */
-    cooldownSteps: 24,
+    /** A ball won back and forth this many times without leaving one small place is a scrum: the defenders let the carrier play it away. */
+    scrumSwaps: 3,
   },
 
   /**
@@ -422,3 +453,79 @@ export const DIFFICULTY: Readonly<Record<Difficulty, DifficultyValues>> = {
   hard: { passOptions: 8, thinkSeconds: 0.3, noise: 0.035, reactSeconds: 0.2 },
   legend: { passOptions: 10, thinkSeconds: 0.12, noise: 0.01, reactSeconds: 0.1 },
 };
+
+/**
+ * How the computer defends, by difficulty. Only when and how well he decides; what his legs and his foot can do is the world's. Easy gives
+ * time, stands off and dives in; Normal closes down and challenges; Hard hunts in pairs and shuts the lanes; Legend reads the pass.
+ */
+export interface DefenceValues {
+  /** Seconds after a new man has the ball before the presser sets off at him, and the speed (m/s) he chooses to close down at. */
+  setOff: number;
+  closeSpeed: number;
+  /** How far off the carrier he stands (m), how long he stays there before he goes for the ball (s), and how long when the carrier is slow (s). */
+  standOff: number;
+  patience: number;
+  wait: number;
+  /** Reaction to a chance (s), how wrong he times his foot (up to, s), how long before he tries again (s). */
+  react: number;
+  timing: number;
+  again: number;
+  /** The chance at each decision that he dives in from too far, and that he goes through a carrier whose body is in the way (a foul if he does it at speed). */
+  dive: number;
+  through: number;
+  /** He waits for a tackle that will come off at least this well (`World.standScore`), for up to `judgeSeconds` more than his patience. */
+  judge: number;
+  /** The second man goes in once the first has been on the carrier this long (s). */
+  double: number;
+  /** A marker stands this far towards the passing lane (m), and goes this share of the way to his man. */
+  lane: number;
+  markBlend: number;
+  /** Seconds after a pass is struck before the man who can cut it out is the one who goes. */
+  read: number;
+  /** Added to the team's own pressing and line height (0 to 1). */
+  boost: number;
+  /** 1: the man in front gets on the line of a shot he sees coming. */
+  block: number;
+}
+export const DEFENCE: Readonly<Record<Difficulty, DefenceValues>> = {
+  easy: { setOff: 0.9, closeSpeed: 6, standOff: 2.1, patience: 2.6, wait: 1.5, react: 0.5, timing: 0.16, again: 1.3, dive: 0.03, through: 0.05, judge: -1, double: 8, lane: 0, markBlend: 0.45, read: 0.7, boost: -0.15, block: 0 },
+  normal: { setOff: 0.4, closeSpeed: 8.5, standOff: 1.5, patience: 1.2, wait: 0.3, react: 0.24, timing: 0.085, again: 0.8, dive: 0.006, through: 0.025, judge: 0, double: 2.2, lane: 0.6, markBlend: 0.55, read: 0.5, boost: 0, block: 1 },
+  hard: { setOff: 0.12, closeSpeed: 8.5, standOff: 1.3, patience: 0.6, wait: 0.12, react: 0.1, timing: 0.035, again: 0.6, dive: 0.002, through: 0.01, judge: 0.15, double: 1, lane: 1.2, markBlend: 0.62, read: 0.2, boost: 0.1, block: 1 },
+  legend: { setOff: 0, closeSpeed: 8.5, standOff: 1.2, patience: 0.3, wait: 0.05, react: 0.04, timing: 0.01, again: 0.5, dive: 0, through: 0.004, judge: 0.25, double: 0.4, lane: 1.8, markBlend: 0.68, read: 0.08, boost: 0.2, block: 1 },
+};
+
+/** How a team's `style` (src/data/team.ts, each 0 to 1, 0.5 neutral) becomes behaviour: the change from neutral to either end. */
+export const STYLE = {
+  /** The block: how much higher it stands (m, neutral to 1) for the line height and for pressing, and how much wider (m, whole width) with and without the ball. */
+  line: 8,
+  /** ... this share of it while it has the ball itself (where the ball is then decides where the team is). */
+  lineIn: 0.25,
+  /** A side that sits deep is tighter on its men by up to this much (added to `DefenceValues.markBlend` from neutral to 0). */
+  deepMark: 0.3,
+  pressUp: 2,
+  widthIn: 7,
+  widthOut: 2,
+  /** Below this pressing a side leaves the carrier alone in the far part of the pitch: from `engageLow` (u, pressing 0) up to the whole pitch. */
+  /** A side that presses high (pressing above 0.5, fully at 1): its strikers press too (this share of their usual holding back is dropped), and in the other half its second man goes in this share sooner. */
+  strikersPress: 1,
+  pairEarly: 0.5,
+  engageFull: 0.45,
+  engageLow: -5,
+  engageHigh: 45,
+  /** The counter-press after losing the ball: this many seconds for each point of pressing above `counterFrom`, at most `counterMax`. */
+  counterFrom: 0.4,
+  counterSeconds: 10,
+  counterMax: 5,
+  /** Tempo: thinking time and impatience change by this share; the distance (m) of an opponent at which he looks to pass. */
+  think: 0.6,
+  impatience: 1.2,
+  passRadius: 6,
+  /** Directness: the value added to a pass for each 10 m forward, and to a lofted ball. */
+  forward: 0.16,
+  long: 2,
+  /** Late in the match (from `lateFrom` minutes, fully at `lateFull`) a side that is behind leans this much forward (pressing, line, tempo, directness), one ahead this much back. */
+  lateFrom: 65,
+  lateFull: 85,
+  chase: 0.3,
+  protect: 0.22,
+} as const;

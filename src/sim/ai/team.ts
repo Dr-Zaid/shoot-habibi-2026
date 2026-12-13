@@ -8,11 +8,13 @@
  * image: world x and y are both multiplied by its direction (+1 or -1) to get u and v.
  */
 import { SIM } from '../config';
-import { STARTERS, type FormationName } from '../../data/team';
+import { NEUTRAL_STYLE, STARTERS, type FormationName, type TeamStyle } from '../../data/team';
 import { playSpots, type PlaySpot } from '../shorthanded';
 import type { Rng } from '../rng';
-import type { SimInput, World } from '../world';
-import { AI, type Difficulty } from './tuning';
+import { wrapPi, type Player, type SimInput, type World } from '../world';
+import { interceptPoint } from './ball';
+import { personPresses } from './defend';
+import { AI, DEFENCE, STYLE, type Difficulty } from './tuning';
 import type { KickKind } from '../world';
 import { keeperSpot } from './keeper';
 import { planSupport } from './support';
@@ -29,10 +31,15 @@ export interface AiMatch {
   readonly steps: number;
   /** The direction each team attacks along x: +1 towards the right-hand goal. */
   readonly attackDir: readonly [number, number];
-  readonly teams: readonly [{ readonly formation: FormationName }, { readonly formation: FormationName }];
+  readonly teams: readonly [{ readonly formation: FormationName; readonly style?: TeamStyle }, { readonly formation: FormationName; readonly style?: TeamStyle }];
+  /** The score and the match clock in seconds (0 to 5400), for how a team plays late in the match. Left out: level, at the start. */
+  readonly score?: readonly number[];
+  readonly matchSeconds?: number;
   readonly kickoffTeam: 0 | 1;
   /** How well the computer players play (default 'normal'). It changes their judgement and reactions, never their speed or stamina. */
   readonly difficulty?: Difficulty;
+  /** The level each team's computer players play at, when the two differ (a person's own teammates: see `Match.levels`). Left out: `difficulty` for both. */
+  readonly levels?: readonly [Difficulty, Difficulty];
   /** Step 3's ball play (passing, shooting, tackling, receiving) is on (the default of `Match` since step 5). Off: the carrier runs the step-2 stand-in dribble and nobody tackles. */
   readonly ballPlay?: boolean;
   /** Offside is judged (Milestone 4, step 4): attackers hold the line, passers look for it, the back four stand level (onside.ts). */
@@ -44,6 +51,9 @@ export interface AiMatch {
   readonly brains?: { readonly teams: readonly [TeamBrain, TeamBrain] } | null;
   readonly setPiece?: { readonly kind: 'throwIn' | 'goalKick' | 'corner' | 'droppedBall' | 'freeKick' | 'penalty'; readonly taker: number } | null;
 }
+
+/** How well the computer players of `team` play. */
+export const levelOf = (m: AiMatch, team: number): Difficulty => m.levels?.[team] ?? m.difficulty ?? 'normal';
 
 export type HumanInputs = ReadonlyArray<SimInput | null | undefined>;
 
@@ -141,9 +151,13 @@ export class PlayerBrain {
   /** The kick he is making, if any. */
   act: KickAct | null = null;
   // ---- defending
-  /** At his last decision he decided to try a tackle when the chance is good, and (a presser only) to go for the ball. */
+  /** At his last decision he sees a chance to tackle, dives in from too far (defend.ts), and how wrong he times his foot (s). */
   tackleGate = false;
-  lunge = false;
+  dive = false;
+  through = false;
+  timing = 0;
+  /** The speed (m/s) he still wants when he gets to his target: the man he presses is moving. */
+  flow = 0;
   /** The step the chance to tackle first appeared (-1: none now), and the step before which he does not press the button again. */
   chanceSince = -1;
   tackleAt = 0;
@@ -190,6 +204,23 @@ export class TeamBrain {
    */
   helper = -1;
   helpUntil = -1;
+  /** A person holds Press (until this step): his man is the one on the carrier. `personOn`: he counted as the presser at the last plan. */
+  personPressUntil = -1;
+  personOn = false;
+  /** Watching the carrier (`watch`, every step): who he is and since when, since when a presser has been on him, since when he has been slow (-1: not), and when he last turned sharply. */
+  private watched = -1;
+  watchedAt = 0;
+  engagedAt = -1;
+  slowAt = -1;
+  turnedAt = -1e9;
+  private readonly headings: number[] = new Array<number>(15).fill(Number.NaN);
+  /** The step this team last lost the ball to the other side, and whether it had it before. */
+  lostAt = -1e9;
+  private hadIt = false;
+  /** How the team plays now: its file's style, pushed by the score late in the match and (pressing and line) by the difficulty. Each 0 to 1. */
+  readonly style: TeamStyle = { ...NEUTRAL_STYLE };
+  /** Beyond this depth (u) the team does not press the man on the ball (it shadows him). */
+  engageU: number = STYLE.engageHigh;
   /** A human holds Call help: until this match step the keeper comes out towards an opponent's ball (see `keeperDecide`). */
   keeperOutUntil = -1;
   readonly supports: boolean[] = [];
@@ -208,6 +239,8 @@ export class TeamBrain {
   wpFor = -1;
   /** A pass on its way from this team's carrier, if any (null: none). */
   pass: PassRecord | null = null;
+  /** The ball has gone back and forth between the teams in that place: a scrum, not a man standing with the ball (see `AI.defend.scrumSwaps`). */
+  scrum = false;
   /** For how many steps the ball has stayed within `AI.scrum.radius` of one place in live play (the same number for both teams; `Brains` sets it). */
   scrumSteps = 0;
   /** How many times the carrier chose each kind of action so far (for tests and balance reports). */
@@ -276,6 +309,70 @@ export class TeamBrain {
     return human[i] == null;
   }
 
+  /** Every step: what the man on the ball has been doing, so a defender can have a reason to go in. */
+  watch(m: AiMatch): void {
+    const w = m.world;
+    const o = w.ball.owner;
+    const H = this.headings;
+    const k = m.steps % H.length;
+    const owner = o >= 0 ? (w.players[o] as Player) : null;
+    if (!owner || owner.team === this.team) {
+      if (owner) this.hadIt = true;
+      if (owner) this.watched = -1;
+      this.engagedAt = -1;
+      this.slowAt = -1;
+      H.fill(Number.NaN);
+      return;
+    }
+    if (this.hadIt) {
+      this.hadIt = false;
+      this.lostAt = m.steps;
+    }
+    if (this.watched !== o) {
+      this.watched = o;
+      this.watchedAt = m.steps;
+      this.engagedAt = -1;
+      this.slowAt = -1;
+      H.fill(Number.NaN);
+    }
+    const before = H[k] as number;
+    H[k] = owner.heading;
+    if (!Number.isNaN(before) && owner.speed > 1 && Math.abs(wrapPi(owner.heading - before)) > AI.defend.turnAngle) this.turnedAt = m.steps;
+    if (owner.speed >= AI.defend.slowSpeed) this.slowAt = -1;
+    else if (this.slowAt < 0) this.slowAt = m.steps;
+    let near = false;
+    for (const s of [this.presser, this.helper]) {
+      if (s < 1) continue;
+      const p = w.players[this.base + s] as Player;
+      const d = Math.hypot(p.x - owner.x, p.y - owner.y);
+      if (d < AI.defend.engage || (this.engagedAt >= 0 && d < AI.defend.engage + 1.5)) near = true;
+    }
+    if (!near) this.engagedAt = -1;
+    else if (this.engagedAt < 0) this.engagedAt = m.steps;
+  }
+
+  /** The style the team plays with now. */
+  private readStyle(m: AiMatch): void {
+    const own = m.teams[this.team].style ?? NEUTRAL_STYLE;
+    const D = DEFENCE[levelOf(m, this.team)];
+    const diff = m.score ? (m.score[this.team] as number) - (m.score[1 - this.team] as number) : 0;
+    const late = clamp(((m.matchSeconds ?? 0) / 60 - STYLE.lateFrom) / (STYLE.lateFull - STYLE.lateFrom), 0, 1);
+    const push = diff < 0 ? late * STYLE.chase : diff > 0 ? -late * STYLE.protect : 0;
+    const s = this.style;
+    s.pressing = clamp(own.pressing + D.boost + push, 0, 1);
+    s.lineHeight = clamp(own.lineHeight + D.boost * 0.5 + push, 0, 1);
+    s.tempo = clamp(own.tempo + push, 0, 1);
+    s.directness = clamp(own.directness + Math.max(0, push) * 0.7, 0, 1);
+    s.width = own.width;
+    this.engageU = s.pressing >= STYLE.engageFull ? STYLE.engageHigh + 10 : STYLE.engageLow + ((STYLE.engageHigh - STYLE.engageLow) * s.pressing) / STYLE.engageFull;
+  }
+
+  /** The team is hunting the ball it has just lost (the counter-press). */
+  countering(m: AiMatch): boolean {
+    const span = clamp((this.style.pressing - STYLE.counterFrom) * STYLE.counterSeconds, 0, STYLE.counterMax);
+    return !this.attack && (m.steps - this.lostAt) * SIM.dt < span;
+  }
+
   /** The shape and the roles for this moment. `possTeam` is the team in its attacking phase. */
   plan(m: AiMatch, possTeam: number, human: HumanInputs): void {
     const w = m.world;
@@ -284,13 +381,17 @@ export class TeamBrain {
     const T = AI.shape;
     this.attack = possTeam === this.team;
     this.sync(w);
+    this.readStyle(m);
+    const counter = this.countering(m);
 
     // ---- the block: where the ball is decides where it stands
     const L = this.attack ? T.lengthIn : T.lengthOut;
-    const H = (this.attack ? T.widthIn : T.widthOut) / 2;
+    const lean = this.style;
+    const H = (this.attack ? T.widthIn + STYLE.widthIn * 2 * (lean.width - 0.5) : T.widthOut + STYLE.widthOut * 2 * (lean.width - 0.5)) / 2;
+    const up = (lean.lineHeight - 0.5) * 2 * STYLE.line * (this.attack ? STYLE.lineIn : 1) + (this.attack ? 0 : (lean.pressing - 0.5) * 2 * STYLE.pressUp);
     const bu = ball.x * dir;
     const bv = ball.y * dir;
-    const bTarget = clamp(this.attack ? bu - T.attackBallShare * L : T.defendFollow * bu + T.defendFrontAhead - L, T.backLimit, T.frontLimit - L);
+    const bTarget = clamp((this.attack ? bu - T.attackBallShare * L : T.defendFollow * bu + T.defendFrontAhead - L) + up, T.backLimit, T.frontLimit - L);
     const shiftTarget = clamp(T.sideShift * bv, -T.sideShiftMax, T.sideShiftMax);
     if (!this.placed) {
       this.b = bTarget;
@@ -300,7 +401,8 @@ export class TeamBrain {
       this.placed = true;
     } else {
       const a = T.smoothing;
-      this.b += (bTarget - this.b) * a;
+      // (while it hunts the ball it has just lost, the team does not fall back)
+      this.b += (bTarget - this.b) * (counter && bTarget < this.b ? a * 0.15 : a);
       this.len += (L - this.len) * a;
       this.half += (H - this.half) * a;
       this.shift += (shiftTarget - this.shift) * a;
@@ -345,6 +447,7 @@ export class TeamBrain {
     this.cover = -1;
     this.chaser = -1;
     this.helper = -1;
+    this.personOn = false;
     this.supports.fill(false);
     this.marks.fill(-1);
 
@@ -355,7 +458,7 @@ export class TeamBrain {
       // a loose ball: the nearest player of each team goes for it, everybody else keeps his place; the receiver of a pass in flight goes for it first
       const to = this.pass ? this.pass.to - this.base : -1;
       if (to >= 1 && to < STARTERS && this.eligible(to, human)) this.chaser = to;
-      else this.chaser = this.nearest(w, ball.x, ball.y, -1, prevChaser, human);
+      else this.chaser = this.reader(m, prevChaser, human);
       return;
     }
     const owner = w.players[ball.owner]!;
@@ -367,11 +470,28 @@ export class TeamBrain {
 
     // they have it: the nearest presses, the next covers him, the others mark whoever is dangerous near their place
     // the strikers stay up as outlets while the ball is behind them: they count as further from it, so the midfield and defence close it down
-    const penalty = ball.x * dir < this.frontLine - 3 ? AI.press.strikerPenalty : 0;
-    this.presser = this.nearest(w, owner.x, owner.y, -1, prevPresser, human, penalty);
-    this.cover = this.nearest(w, owner.x, owner.y, this.presser, prevCover, human, penalty);
-    if (this.helpUntil > m.steps && this.cover >= 0) {
-      // Call help: the second nearest presses too, and the next nearest covers
+    const D = DEFENCE[levelOf(m, this.team)];
+    const press = clamp((this.style.pressing - 0.5) * 2, 0, 1);
+    const penalty = ball.x * dir < this.frontLine - 3 ? AI.press.strikerPenalty * (1 - STYLE.strikersPress * press) : 0;
+    let near = Infinity;
+    for (let s = 1; s < STARTERS; s++) {
+      if (!this.eligible(s, human)) continue;
+      const p = w.players[this.base + s] as Player;
+      near = Math.min(near, Math.hypot(p.x - owner.x, p.y - owner.y));
+    }
+    this.personOn = m.ballPlay === true && personPresses(m, this, owner, human, near);
+    if (this.personOn) {
+      // a person's man is on him: his teammates cover him, and leave the ball to him
+      this.cover = this.nearest(w, owner.x, owner.y, -1, prevCover, human, penalty);
+    } else {
+      this.presser = this.nearest(w, owner.x, owner.y, -1, prevPresser, human, penalty);
+      this.cover = this.nearest(w, owner.x, owner.y, this.presser, prevCover, human, penalty);
+    }
+    // a second man goes in: a person's Call help, the hunt after losing the ball, or a carrier the first has been on for long enough
+    const held = this.engagedAt >= 0 ? (m.steps - this.engagedAt) * SIM.dt : 0;
+    const wait = D.double * (owner.x * dir > 15 ? 1 - STYLE.pairEarly * press : 1);
+    const pair = m.ballPlay === true && !this.personOn && ball.protect <= 0.5 && !owner.keeper.holding && owner.x * dir <= this.engageU && (counter || held >= wait);
+    if ((this.helpUntil > m.steps || pair) && this.cover >= 0) {
       this.helper = this.cover;
       this.cover = this.nearest(w, owner.x, owner.y, this.presser, -1, human, penalty, this.helper);
     }
@@ -402,6 +522,35 @@ export class TeamBrain {
       }
       this.marks[s] = best;
     }
+  }
+
+  /**
+   * Who goes for a loose ball. The nearest man to it, until the team has had the time to read where it is going (`DefenceValues.read`
+   * after the kick); then the man who gets to it first.
+   */
+  private reader(m: AiMatch, previous: number, human: HumanInputs): number {
+    const w = m.world;
+    const ball = w.ball;
+    const D = DEFENCE[levelOf(m, this.team)];
+    const since = (w.steps - w.lastKick.step) * SIM.dt;
+    const theirs = ball.lastTouch >= 0 && (w.players[ball.lastTouch] as Player).team !== this.team;
+    if (m.ballPlay !== true || !theirs || since < D.read || Math.hypot(ball.vx, ball.vy) < 3) return this.nearest(w, ball.x, ball.y, -1, previous, human);
+    let best = -1;
+    let bestT = Infinity;
+    let prevT = Infinity;
+    for (let s = 1; s < STARTERS; s++) {
+      if (!this.eligible(s, human)) continue;
+      const p = w.players[this.base + s] as Player;
+      if (p.slide.active || p.knocked > 0) continue;
+      const at = interceptPoint(m, p);
+      const t = at.ok ? at.t : 5 + Math.hypot(p.x - at.x, p.y - at.y) / 8;
+      if (s === previous) prevT = t;
+      if (t < bestT) {
+        bestT = t;
+        best = s;
+      }
+    }
+    return previous >= 0 && prevT <= bestT + 0.15 ? previous : best;
   }
 
   /**

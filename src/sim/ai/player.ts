@@ -12,10 +12,11 @@ import { SIM } from '../config';
 import type { Rng } from '../rng';
 import { wrapPi, type Player, type SimInput } from '../world';
 import { carrierDecide, considerTackle, interceptPoint, isReceiver } from './ball';
+import { defenceOf, pressDecide } from './defend';
 import { keeperDecide } from './keeper';
 import { setMove } from './steer';
 import type { PlayerBrain, AiMatch, TeamBrain } from './team';
-import { AI } from './tuning';
+import { AI, STYLE } from './tuning';
 
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
 
@@ -100,17 +101,21 @@ export function decide(t: TeamBrain, slot: number, m: AiMatch, rng: Rng): void {
   const uy = gy / gd;
   if (play) considerTackle(t, pb, index, m, rng);
   if (t.presser === slot || t.helper === slot) {
-    // close him down: stand a short way off him, on the goal side, a little ahead of where he is going. A helper (a human's Call
-    // help) comes in from the side, so the two do not queue up behind one another.
-    pb.state = 'press';
-    const flank = t.helper === slot ? AI.press.helpAside * (((w.players[index]!.x - owner.x) * -uy + (w.players[index]!.y - owner.y) * ux) >= 0 ? 1 : -1) : 0;
-    pb.tx = owner.x + Math.cos(owner.heading) * owner.speed * AI.press.lookAhead + ux * AI.press.standOff + -uy * flank;
-    pb.ty = owner.y + Math.sin(owner.heading) * owner.speed * AI.press.lookAhead + uy * AI.press.standOff + ux * flank;
-    if (pb.lunge) {
-      // the chance is good (his touch took the ball away, or he is facing away): go for the ball itself
-      pb.tx = w.ball.x + w.ball.vx * 0.1;
-      pb.ty = w.ball.y + w.ball.vy * 0.1;
+    const me = w.players[index]!;
+    if (play) {
+      // he sets off a moment after the new man has the ball (his reaction); until then he holds his place between him and the goal
+      if ((m.steps - t.watchedAt) * SIM.dt < defenceOf(m, t.team).setOff && Math.hypot(me.x - owner.x, me.y - owner.y) > 4) {
+        hold(pb);
+        pb.state = 'press';
+        return;
+      }
+      return pressDecide(t, slot, pb, me, owner, m);
     }
+    // without ball play (the step-2 scenes): the old stand-off, a fixed 1.5 m goal side, a quarter of a second ahead of him
+    pb.state = 'press';
+    pb.tx = owner.x + Math.cos(owner.heading) * owner.speed * 0.25 + ux * 1.5;
+    pb.ty = owner.y + Math.sin(owner.heading) * owner.speed * 0.25 + uy * 1.5;
+    pb.flow = 0;
     return;
   }
   if (t.cover === slot) {
@@ -132,8 +137,15 @@ export function decide(t: TeamBrain, slot: number, m: AiMatch, rng: Rng): void {
     const px = op.x + (mx / md) * AI.mark.goalSide;
     const py = op.y + (my / md) * AI.mark.goalSide;
     pb.state = 'mark';
-    pb.tx = pb.spotX + (px - pb.spotX) * AI.mark.blend;
-    pb.ty = pb.spotY + (py - pb.spotY) * AI.mark.blend;
+    // ... a step over towards the line from the ball to him, so the pass to him is not free (how far, and how tight, by difficulty)
+    const D = defenceOf(m, t.team);
+    const bx = ball.x - op.x;
+    const by = ball.y - op.y;
+    const bl = Math.hypot(bx, by) || 1;
+    const lane = play ? D.lane : 0;
+    const blend = play ? (t.countering(m) ? Math.max(D.markBlend, AI.mark.hunt) : clamp(D.markBlend + STYLE.deepMark * 2 * (0.5 - t.style.lineHeight), 0.3, 0.9)) : AI.mark.blend;
+    pb.tx = pb.spotX + (px + (bx / bl) * lane - pb.spotX) * blend;
+    pb.ty = pb.spotY + (py + (by / bl) * lane - pb.spotY) * blend;
     return;
   }
   hold(pb);
@@ -141,6 +153,7 @@ export function decide(t: TeamBrain, slot: number, m: AiMatch, rng: Rng): void {
 
 function hold(pb: PlayerBrain): void {
   pb.state = 'hold';
+  pb.flow = 0;
   pb.tx = pb.spotX;
   pb.ty = pb.spotY;
 }
@@ -224,13 +237,14 @@ function standInCarry(t: TeamBrain, pb: PlayerBrain, index: number, m: AiMatch, 
   pb.speedCmd = C.speed;
 }
 
-/** Every step: turn the state and target into stick and sprint. */
-export function steer(pb: PlayerBrain, me: Player, out: SimInput): void {
+/** Every step: turn the state and target into stick and sprint. `closeSpeed`: the most a presser chooses to run at. */
+export function steer(pb: PlayerBrain, me: Player, out: SimInput, closeSpeed: number = SIM.player.sprintSpeed): void {
   const S = AI.steer;
   const dx = pb.tx - me.x;
   const dy = pb.ty - me.y;
   const d = Math.hypot(dx, dy);
-  if (pb.moving ? d < S.stop : d < S.start) pb.moving = false;
+  const flow = pb.state === 'press' ? pb.flow : 0;
+  if ((pb.moving ? d < S.stop : d < S.start) && flow < 0.5) pb.moving = false;
   else pb.moving = true;
   if (!pb.moving) {
     setMove(out, 0, 0, 0);
@@ -247,12 +261,13 @@ export function steer(pb: PlayerBrain, me: Player, out: SimInput): void {
     speed = pb.tired ? Math.min(pb.speedCmd, SIM.player.jogSpeed) : pb.speedCmd;
     if (speed > SIM.player.jogSpeed && Math.abs(wrapPi(Math.atan2(dy, dx) - me.heading)) > 1) speed = SIM.player.jogSpeed;
   }
+  else if (pb.state === 'press') speed = pb.tired ? Math.max(SIM.player.jogSpeed, Math.min(S.fastSpeed, flow)) : closeSpeed;
   else if (eager) speed = pb.tired ? SIM.player.jogSpeed : SIM.player.sprintSpeed;
   else if (pb.tired) speed = SIM.player.jogSpeed;
   else speed = d >= S.sprintFrom ? SIM.player.sprintSpeed : d >= S.fastFrom ? S.fastSpeed : SIM.player.jogSpeed;
   // arrive: slow down so he can stop on the spot
   // (a player going for a ball does not stop on its place: he runs on through it and takes it as it comes, `chaseDecelFactor` times as hard a stop;
   // slowing to stop on the spot put a receiver a step short of a pass that was meant to reach him)
-  speed = Math.min(speed, Math.sqrt(2 * S.arriveDecel * (pb.state === 'chase' ? S.chaseDecelFactor : 1) * Math.max(0, d - S.stop)));
-  setMove(out, dx / d, dy / d, speed);
+  speed = Math.min(speed, Math.sqrt(2 * S.arriveDecel * (pb.state === 'chase' ? S.chaseDecelFactor : 1) * Math.max(0, d - S.stop)) + flow);
+  setMove(out, dx / (d || 1), dy / (d || 1), speed);
 }

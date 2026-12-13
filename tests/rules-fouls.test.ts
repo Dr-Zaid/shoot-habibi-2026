@@ -491,29 +491,50 @@ describe('the defending buttons (PRD section 6), a human on team 1 while team 0 
     expect(m.control!.ctrl[0]).toBe(before);
   });
 
-  it('Shoot is a slide tackle along the stick (or the way he faces): a fresh press only', () => {
+  /** Holds Tackle for `steps` steps with this stick, then lets go: what his man is doing on the step it is let go. */
+  const tackle = (m: Match, steps: number, stick: Partial<SimInput> = {}): void => {
+    for (let s = 0; s < steps; s++) {
+      m.step([], [tilt({ shoot: true, ...stick })]);
+      expect(pl(m, DEF).slide.active || pl(m, DEF).stand.active).toBe(false); // nothing happens until it is let go
+    }
+    m.step([], [tilt(stick)]);
+  };
+
+  it('Tackle let go before a quarter of a second is the standing tackle: he stays on his feet', () => {
+    for (const steps of [1, 5, 14]) {
+      const m = defending();
+      place(m, DEF, 1.6, 0, Math.PI);
+      tackle(m, steps);
+      expect(pl(m, DEF).stand.active).toBe(true);
+      expect(pl(m, DEF).slide.active).toBe(false);
+      for (let s = 0; s < 20; s++) m.step([], [NO_INPUT]);
+      expect(m.world.stands.won + m.world.stands.loose + m.world.stands.kept).toBe(1); // the foot got to the ball, aimed by itself
+    }
+  });
+
+  it('Tackle held a quarter of a second and let go is the slide, along the stick (or the way he faces)', () => {
     const m = defending();
     place(m, DEF, 3, 0, Math.PI);
-    m.step([], [tilt({ shoot: true, x: -1, y: 0 })]);
+    tackle(m, 15);
     expect(pl(m, DEF).slide.active).toBe(true);
     expect(pl(m, DEF).slide.dirX).toBeLessThan(-0.99);
-    // a Shoot already down when the ball changed hands is not a slide
     const m2 = defending();
-    m2.control!.ctrl[0] = DEF;
-    // (the button was down on the previous step as well: no fresh press)
-    m2.step([], [tilt({ shoot: false })]);
-    m2.step([], [tilt({ shoot: true })]);
+    place(m2, DEF, 8, 0, Math.PI / 2);
+    tackle(m2, 20, { x: 0, y: 1 });
     expect(pl(m2, DEF).slide.active).toBe(true);
+    expect(pl(m2, DEF).slide.dirY).toBeGreaterThan(0.9);
+  });
+
+  it('a Shoot already down when the ball changed hands is neither, now or when it is let go', () => {
     const m3 = defending();
-    // held through a whole switch of possession: it never starts a slide by itself
-    m3.world.ball.owner = -1;
-    m3.world.placeBall(30, 20);
-    for (let s = 0; s < 5; s++) m3.step([], [tilt({ shoot: true })]);
+    m3.world.ball.owner = DEF; // his own man has it: the press is a shot being charged
+    m3.step([], [tilt({ shoot: true })]);
     m3.world.placePlayer(ATT, 0, 0, 0);
     m3.world.placeBall(0.5, 0);
     for (let s = 0; s < 3; s++) m3.step([], [tilt({ shoot: true })]);
     expect(m3.world.ball.owner).toBe(ATT);
-    expect(pl(m3, DEF).slide.active).toBe(false);
+    m3.step([], [NO_INPUT]);
+    expect(pl(m3, DEF).slide.active || pl(m3, DEF).stand.active).toBe(false);
   });
 
   it('Through switches to the best placed teammate', () => {

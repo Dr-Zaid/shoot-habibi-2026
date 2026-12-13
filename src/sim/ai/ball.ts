@@ -6,13 +6,11 @@
  *    chance it fails times what losing the ball there costs (`valueAt`, `lossAt`). He takes the best, with a little
  *    noise. A kick is made through the world's own rules: the button is held for the hold time that gives the power
  *    (kickmath.ts) and let go with the stick on the aim, turned by the random error of the error model.
- *  - A defender contains first (the team brain's press and cover states do that) and tries the tackle only when the
- *    chance is good: the carrier's touch has taken the ball away from his body, or he is facing away. The tackle itself
- *    is the world's (the Tackle button within reach); there is no slide.
+ *  - A defender's standing tackle is defend.ts; his slide is here (`wantsSlide`).
  *  - A receiver runs to where the ball will be (`interceptPoint`).
  * Everything here ends in a SimInput: a stick, a sprint amount and buttons held then let go.
  */
-import { STARTERS } from '../../data/team';
+import { STARTERS, type TeamStyle } from '../../data/team';
 import { SIM } from '../config';
 import { passStopTime, passTime, pathOf } from '../ballphysics';
 import { tiredFactor } from '../body';
@@ -39,10 +37,11 @@ import {
   type Body,
   type KickPlan,
 } from './kickmath';
+import { defendDraw, standTackle } from './defend';
 import { receiverOffside } from './onside';
 import { setMove } from './steer';
-import type { AiMatch, KickAct, PlayerBrain, TeamBrain } from './team';
-import { AI, DIFFICULTY, type DifficultyValues } from './tuning';
+import { levelOf, type AiMatch, type KickAct, type PlayerBrain, type TeamBrain } from './team';
+import { AI, DIFFICULTY, STYLE, type DifficultyValues } from './tuning';
 
 const L = SIM.pitch.length;
 const W = SIM.pitch.width;
@@ -50,8 +49,8 @@ const B = AI.ball;
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
 const sigmoid = (x: number) => 1 / (1 + Math.exp(-x));
 
-export function difficultyOf(m: AiMatch): DifficultyValues {
-  return DIFFICULTY[m.difficulty ?? 'normal'];
+export function difficultyOf(m: AiMatch, team: number): DifficultyValues {
+  return DIFFICULTY[levelOf(m, team)];
 }
 
 // ------------------------------------------------------------------ what a place is worth
@@ -89,6 +88,8 @@ export interface Ctx {
   /** Distance to the nearest opponent (m). */
   near: number;
   diff: DifficultyValues;
+  /** How his team plays now (tempo, directness). */
+  style: TeamStyle;
 }
 
 export function buildCtx(m: AiMatch, t: TeamBrain, slot: number): Ctx {
@@ -114,7 +115,8 @@ export function buildCtx(m: AiMatch, t: TeamBrain, slot: number): Ctx {
     dir: m.attackDir[t.team] as number,
     opps,
     near,
-    diff: difficultyOf(m),
+    diff: difficultyOf(m, t.team),
+    style: t.style,
   };
 }
 
@@ -270,7 +272,10 @@ function evalPass(ctx: Ctx, mi: number, rng: Rng, loft: boolean): Action | null 
   const dir = ctx.dir;
   const target = valueAt(plan.ax, dir) - B.openPenalty * (1 - open);
   const lost = lossAt((plan.ox + plan.ax) / 2, dir);
-  const score = pSucc * target + (1 - pSucc) * lost + rng.range(-ctx.diff.noise, ctx.diff.noise);
+  // a direct side likes the ball forward, and over the top; a side of short passes does not
+  const direct = (ctx.style.directness - 0.5) * 2;
+  const taste = direct * (STYLE.forward * clamp(((plan.ax - ctx.me.x) * dir) / 10, -1, 3) + (loft ? STYLE.long * pSucc : 0));
+  const score = pSucc * target + (1 - pSucc) * lost + taste + B.forward * clamp(((plan.ax - ctx.me.x) * dir) / 10, -1, 2) + rng.range(-ctx.diff.noise, ctx.diff.noise);
   return { type: loft ? 'long' : 'pass', score, receiver: mi, plan, angle: 0, speed: 0, tx: plan.ax, ty: plan.ay, info: { pSucc, risk, acc: pAcc, open, distance: D, sigmaDeg: (sigma * 180) / Math.PI } };
 }
 
@@ -425,7 +430,8 @@ export function evaluateOptions(ctx: Ctx, pb: PlayerBrain, rng: Rng, thinking: b
   if (dribble) out.push({ ...dribble, allowed: true });
   if (thinking && dribble) return out;
 
-  const pressed = ctx.near <= B.passRadius;
+  const tempo = (ctx.style.tempo - 0.5) * 2;
+  const pressed = ctx.near <= B.passRadius + STYLE.passRadius * tempo * 0.5;
   const w = ctx.m.world;
   const mates: number[] = [];
   for (let s = 0; s < STARTERS; s++) {
@@ -476,7 +482,7 @@ export function evaluateOptions(ctx: Ctx, pb: PlayerBrain, rng: Rng, thinking: b
     if (safe) {
       const toGoal = L / 2 - ctx.me.x * ctx.dir;
       const fade = clamp((toGoal - B.impatienceNear) / (B.impatienceFar - B.impatienceNear), 0, 1);
-      dribble.score -= B.impatience * fade * Math.max(0, (ctx.m.steps - pb.heldSince) * SIM.dt);
+      dribble.score -= B.impatience * Math.max(0.2, 1 + STYLE.impatience * tempo * 0.5) * fade * Math.max(0, (ctx.m.steps - pb.heldSince) * SIM.dt);
       (out[0] as Action).score = dribble.score;
     }
   }
@@ -630,7 +636,7 @@ export function carrierDecide(t: TeamBrain, pb: PlayerBrain, index: number, m: A
   if (!pb.hadBall) {
     pb.hadBall = true;
     pb.heldSince = m.steps;
-    pb.thinkUntil = m.steps + Math.round(ctx.diff.thinkSeconds / SIM.dt);
+    pb.thinkUntil = m.steps + Math.round((ctx.diff.thinkSeconds * (1 - STYLE.think * (ctx.style.tempo - 0.5))) / SIM.dt);
     if (Number.isNaN(pb.dribbleDir)) pb.dribbleDir = Math.atan2(ctx.me.y * -0.5, (L / 2) * ctx.dir - ctx.me.x);
   }
   const sp = m.setPiece;
@@ -746,35 +752,12 @@ export function applyBall(m: AiMatch, t: TeamBrain, slot: number, index: number,
   }
   // step 5: in a scrum (the ball has stayed in one small place for `scrumSeconds`) the defenders hold their tackles, so the carrier can get the ball away:
   // two players taking it off each other every half second, 10 s on end, was the longest stuck state the balance run found
-  if (t.scrumSteps * SIM.dt > B.scrumSeconds) {
+  if (t.scrum && t.scrumSteps * SIM.dt > B.scrumSeconds) {
     pb.chanceSince = -1;
     return;
   }
   if (wantsSlide(m, t, pb, me, index, owner, out)) return;
-  const dBall = Math.hypot(ball.x - me.x, ball.y - me.y);
-  if (dBall > AI.defend.reach) {
-    if (dBall > 3) pb.chanceSince = -1;
-    return;
-  }
-  if (!tackleChanceGood(m, me, owner)) {
-    pb.chanceSince = -1;
-    return;
-  }
-  if (pb.chanceSince < 0) pb.chanceSince = m.steps;
-  const react = Math.round(difficultyOf(m).reactSeconds / SIM.dt);
-  const fromOwner = Math.abs(wrapPi(Math.atan2(me.y - owner.y, me.x - owner.x) - owner.heading));
-  if (
-    pb.tackleGate &&
-    m.steps - pb.chanceSince >= react &&
-    m.steps >= pb.tackleAt &&
-    me.tackleLock <= 0 &&
-    ball.protect <= 0 &&
-    fromOwner <= SIM.possession.tackleArc - 0.1
-  ) {
-    out.shoot = true; // one step of the Tackle button
-    pb.tackleAt = m.steps + AI.defend.cooldownSteps;
-    pb.tackleGate = false;
-  }
+  standTackle(m, t, slot, pb, me, index, owner, out);
 }
 
 /**
@@ -822,7 +805,7 @@ function wantsSlide(m: AiMatch, t: TeamBrain, pb: PlayerBrain, me: Player, index
     }
     if (!covered && Math.hypot(-d * (L / 2) - owner.x, owner.y) > S.desperateDistance) return false;
     if (pb.slideSince < 0) pb.slideSince = m.steps;
-    if (m.steps - pb.slideSince < Math.round((difficultyOf(m).reactSeconds * 0.5) / SIM.dt)) return false;
+    if (m.steps - pb.slideSince < Math.round((difficultyOf(m, t.team).reactSeconds * 0.5) / SIM.dt)) return false;
     go = true;
   }
   if (!go) return false;
@@ -858,28 +841,11 @@ function usualGap(o: Player): number {
   return gap * Math.min(1, o.height / pl.height);
 }
 
-/**
- * "Tackle only when the chance is good": the carrier's touch has taken the ball away from his body, or the defender has
- * reached the ball (it is at his feet), or the carrier is facing away from the defender (the defender is more than
- * `awayAngle` off his front), or he has stood still a long time.
- */
-export function tackleChanceGood(m: AiMatch, me: Player, owner: Player): boolean {
-  const ball = m.world.ball;
-  const D = AI.defend;
-  const away = Math.hypot(ball.x - owner.x, ball.y - owner.y);
-  if (away > Math.max(D.exposedMin, usualGap(owner) + D.exposedExtra)) return true;
-  // he has reached the ball: it is at his feet, between the two of them
-  if (Math.hypot(ball.x - me.x, ball.y - me.y) <= D.reached) return true;
-  const off = Math.abs(wrapPi(Math.atan2(me.y - owner.y, me.x - owner.x) - owner.heading));
-  if (off > (D.awayAngle * Math.PI) / 180) return true;
-  return owner.stillTime > D.stillSeconds;
-}
-
-/** At a decision tick: does this defender go for the ball if the chance is good (his tackling rating and luck), and does the presser lunge now. */
+/** At a decision tick: does this defender see a chance to tackle (his tackling rating and luck), does he slide in or dive in rashly, how well does he time it. */
 export function considerTackle(t: TeamBrain, pb: PlayerBrain, index: number, m: AiMatch, rng: Rng): void {
   const w = m.world;
   const ball = w.ball;
-  pb.lunge = false;
+  pb.dive = false;
   if (ball.owner < 0) {
     pb.tackleGate = false;
     return;
@@ -897,8 +863,8 @@ export function considerTackle(t: TeamBrain, pb: PlayerBrain, index: number, m: 
   // is taken, so the match's sequence of random numbers is exactly what it was.
   const u = rng.next();
   pb.tackleGate = u < p;
-  pb.rash = u >= 1 - AI.slide.rash[m.difficulty ?? 'normal'];
-  if (pb.tackleGate && tackleChanceGood(m, me, owner)) pb.lunge = true;
+  pb.rash = u >= 1 - AI.slide.rash[levelOf(m, t.team)];
+  defendDraw(m, t, pb, me, owner, rng);
 }
 
 // ------------------------------------------------------------------ receiving

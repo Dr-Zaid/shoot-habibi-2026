@@ -32,6 +32,12 @@ export interface SimInput {
    */
   slide?: boolean;
   /**
+   * The standing tackle: a press starts a step and a poke along the stick (or the way he faces when the stick is at rest), on his feet
+   * (`SIM.stand`). Left out means up. (`shoot` against a ball somebody else holds is still the practice pitch's and the goalkeeper's
+   * instant tackle; in a match outfield players use this one.)
+   */
+  tackle?: boolean;
+  /**
    * The phone's tilt for aiming (Milestone 4, step 3), left out when the input has none (a keyboard, a computer player, an old phone):
    * `x` degrees the phone is tilted to the right of neutral (negative: left), `y` degrees it is tilted forward (flatter; negative: back),
    * `twist` the turning speed of a quick twist in degrees a second (positive: to the right). A match reads it only while a penalty or a
@@ -139,6 +145,24 @@ export interface SlideState {
   step: number;
   total: number;
   resolved: boolean;
+}
+
+/** What came of a standing tackle: still 'open', the ball 'won' at his feet, knocked 'loose', 'kept' by the carrier, the leg 'blocked' by his back, the 'man' kicked (a challenge for the referee), or a 'miss'. */
+export type StandOutcome = 'open' | 'won' | 'loose' | 'kept' | 'blocked' | 'man' | 'miss';
+
+/**
+ * A standing tackle in progress (the numbers are `SIM.stand`). For the drawing: `step` counts from its start, the foot (`foot`, the one
+ * nearest the ball when it started) goes along (dirX, dirY) and meets the ball on step `contact` (the planned step until it does), and it is over after `total`.
+ */
+export interface StandState {
+  active: boolean;
+  step: number;
+  contact: number;
+  total: number;
+  foot: Foot;
+  dirX: number;
+  dirY: number;
+  outcome: StandOutcome;
 }
 
 /** Where a slide is: 'slide' while he is still moving, 'down' lying, 'rise' in the last `riseSeconds` getting up; 'none' when he is not sliding. */
@@ -298,6 +322,10 @@ export interface Player {
   readonly kick: PendingKick;
   /** The slide tackle he is making (Milestone 4, step 1). */
   readonly slide: SlideState;
+  /** The standing tackle he is making. */
+  readonly stand: StandState;
+  /** The tackle button was down on the last step. */
+  tackleHeld: boolean;
   /** Seconds he is still down after being brought down by a slide (he does nothing until it is 0). */
   knocked: number;
   /** The slide button was down on the last step (a slide starts on the step it goes down). */
@@ -369,6 +397,8 @@ export const wrapPi = (a: number) => {
   while (x < -Math.PI) x += 2 * Math.PI;
   return x;
 };
+/** The foot's own way counts a little in where a ball it knocks loose goes. */
+const s2 = (v: number) => v * 0.3;
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
@@ -441,6 +471,8 @@ function newPlayer(team: number, x: number, y: number, heading: number): Player 
       style: 'plain',
     },
     slide: { active: false, dirX: 1, dirY: 0, speed: 0, step: 0, total: 0, resolved: false },
+    stand: { active: false, step: 0, contact: 0, total: 0, foot: 'right', dirX: 1, dirY: 0, outcome: 'open' },
+    tackleHeld: false,
     knocked: 0,
     slideHeld: false,
     targetSpeed: 0,
@@ -549,6 +581,8 @@ export class World {
   restartLock: RestartLock | null = null;
   /** The challenges that made contact on the last step (slides and standing tackles), in the order they happened. Cleared at the start of every step. */
   readonly lastChallenges: ChallengeEvent[] = [];
+  /** How every standing tackle so far ended (for the tests and the balance reports). */
+  readonly stands: Record<StandOutcome, number> = { open: 0, won: 0, loose: 0, kept: 0, blocked: 0, man: 0, miss: 0 };
   /** Scratch for `separatePlayers`: how far each player was pushed this step (m). */
   private pushX: number[] = [];
   private pushY: number[] = [];
@@ -612,6 +646,8 @@ export class World {
     p.slide.resolved = false;
     p.knocked = 0;
     p.slideHeld = false;
+    p.stand.active = false;
+    p.tackleHeld = false;
   }
 
   /** Puts the ball at rest on the pitch, loose, nobody holding it and no kick pending. Its last toucher is forgotten (-1). */
@@ -676,6 +712,7 @@ export class World {
       p.kick.active = false;
       p.power = 0;
       p.feintSteps = 0;
+      p.stand.active = false;
       for (const k of KINDS) {
         p.hold[k] = 0;
         p.prev[k] = false;
@@ -786,6 +823,9 @@ export class World {
       const want = (inputs[i] ?? NO_INPUT).slide === true;
       if (want && !p.slideHeld && this.canSlide(i)) this.beginSlide(i, p, inputs[i] as SimInput);
       p.slideHeld = want;
+      const poke = (inputs[i] ?? NO_INPUT).tackle === true;
+      if (poke && !p.tackleHeld && this.canTackle(i)) this.beginStand(p, inputs[i] as SimInput);
+      p.tackleHeld = poke;
     });
 
     if (this.collision) {
@@ -812,6 +852,7 @@ export class World {
       });
     }
     this.resolveSlides();
+    this.resolveStands(ev);
     this.updatePossession(inputs, dt, ev);
     if (this.ball.owner >= 0) this.heldBallChecks(prevX, dt, ev);
     else this.stepBall(dt, ev);
@@ -851,6 +892,7 @@ export class World {
         return;
       }
     }
+    if (p.stand.active) inp = this.standInput(p, inp);
     const mag = Math.min(1, Math.hypot(inp.x, inp.y));
     const active = mag > c.stickDeadzone;
     // One curve, applied once: dead zone, smooth rise, full above 92 percent.
@@ -933,7 +975,7 @@ export class World {
   canSlide(index: number): boolean {
     const p = this.players[index];
     if (!p || !p.active || this.dead || this.restartLock) return false;
-    return p.keeper.side === 0 && !p.slide.active && p.knocked <= 0 && p.tackleLock <= 0 && !p.kick.active && this.ball.owner !== index;
+    return p.keeper.side === 0 && !p.slide.active && !p.stand.active && p.knocked <= 0 && p.tackleLock <= 0 && !p.kick.active && this.ball.owner !== index;
   }
 
   /** Where a slide is, from the step counts: 'slide' while he still moves, 'rise' in the last `riseSeconds`, 'down' between. */
@@ -1097,6 +1139,183 @@ export class World {
         }
       }
     }
+  }
+
+  // ------------------------------------------------------------------ the standing tackle
+
+  /** True when this player may start a standing tackle now: on his feet, not in another tackle or a kick, not with the ball himself, play on. A keeper has his own (the smother). */
+  canTackle(index: number): boolean {
+    return this.canSlide(index);
+  }
+
+  /** How far (m) this tackler's foot gets to a ball `carrier` has. */
+  standReach(tackler: Player, carrier: Player): number {
+    return (tackleReachOf(this.bodyOf(tackler), this.bodyOf(carrier)) / SIM.possession.tackleReach) * SIM.stand.reach;
+  }
+
+  private beginStand(p: Player, inp: SimInput): void {
+    const c = SIM.stand;
+    const s = p.stand;
+    const dir = Math.hypot(inp.x, inp.y) > SIM.player.stickDeadzone ? Math.atan2(inp.y, inp.x) : p.heading;
+    const toBall = wrapPi(Math.atan2(this.ball.y - p.y, this.ball.x - p.x) - p.heading);
+    s.active = true;
+    s.step = 0;
+    s.contact = c.reachFrom;
+    s.total = c.reachUntil + c.missSteps;
+    s.foot = toBall >= 0 ? 'left' : 'right';
+    s.dirX = Math.cos(dir);
+    s.dirY = Math.sin(dir);
+    s.outcome = 'open';
+    p.feintSteps = 0;
+    p.power = 0;
+  }
+
+  /** While he tackles, his legs are the tackle's: a step along it while the foot goes out, nearly standing while he gathers himself after a miss. */
+  private standInput(p: Player, inp: SimInput): SimInput {
+    const c = SIM.stand;
+    const s = p.stand;
+    if (s.outcome === 'won' || s.outcome === 'loose') return { ...inp, sprint: 0, close: 0 };
+    const mag = s.outcome === 'open' ? c.stepStick : c.missStick;
+    return { ...inp, x: s.dirX * mag, y: s.dirY * mag, sprint: 0, close: 0 };
+  }
+
+  /** The carrier's body is between the tackler and the ball (he shields it). */
+  shielded(tackler: { x: number; y: number }, carrier: { x: number; y: number }, bx: number, by: number): boolean {
+    const dx = bx - tackler.x;
+    const dy = by - tackler.y;
+    const d = Math.hypot(dx, dy);
+    if (d < 1e-6) return false;
+    const along = ((carrier.x - tackler.x) * dx + (carrier.y - tackler.y) * dy) / d;
+    if (along <= 0 || along >= d) return false;
+    return Math.abs((carrier.x - tackler.x) * dy - (carrier.y - tackler.y) * dx) / d < SIM.stand.bodyHalf;
+  }
+
+  /**
+   * Every standing tackle whose foot is out: the first step on which it reaches something decides it. The man first, when his body is
+   * between the foot and the ball: kicked if the tackler comes through him at speed, else the leg is just blocked. The ball: won, knocked
+   * loose or kept by the carrier, by how cleanly he got there (`SIM.stand`). Nothing is drawn at random: the same scene always ends the same way.
+   */
+  private resolveStands(ev: SimEvents): void {
+    const c = SIM.stand;
+    const b = this.ball;
+    for (let i = 0; i < this.players.length; i++) {
+      const p = this.players[i] as Player;
+      const s = p.stand;
+      if (!s.active) continue;
+      if (!p.active || b.owner === i || p.knocked > 0) {
+        // (won on an earlier step: the few steps of following through; a loose ball he ran on to: over)
+        if (s.outcome !== 'won') {
+          s.active = false;
+          continue;
+        }
+      }
+      s.step++;
+      if (s.outcome === 'open' && s.step >= c.reachFrom) {
+        const o = b.owner >= 0 ? (this.players[b.owner] as Player) : null;
+        if (o && o !== p && o.team !== p.team && !o.keeper.holding && b.protect <= 0 && !this.restartLock) this.tryStand(i, p, b.owner, o, ev);
+        if (s.outcome === 'open' && (s.step >= c.reachUntil || (o !== null && o.team === p.team))) this.endStand(p, 'miss');
+      }
+      if (s.step >= s.total) {
+        s.active = false;
+        if (s.outcome !== 'won' && s.outcome !== 'loose') p.tackleLock = Math.max(p.tackleLock, c.cooldown);
+      }
+    }
+  }
+
+  /**
+   * How cleanly a standing tackle gets the ball (see `SIM.stand.base`): `near` is the ball's distance as a share of his reach, `rush` how fast
+   * the two pass each other (m/s). From `clean` up it is his, from `poke` up it is loose.
+   */
+  standScore(p: Player, o: Player, near: number, rush: number): number {
+    const c = SIM.stand;
+    const b = this.ball;
+    const from = Math.abs(wrapPi(Math.atan2(p.y - o.y, p.x - o.x) - o.heading));
+    const A = p.ratings;
+    const B = o.ratings;
+    return (
+      c.base +
+      c.near * (1 - near) +
+      c.loose * Math.max(0, Math.hypot(b.x - o.x, b.y - o.y) - c.tucked) +
+      (c.skill * ((A.tackling ?? 75) - (B.dribbling ?? 75))) / 99 +
+      (c.power * ((A.strength ?? 75) - (B.strength ?? 75))) / 99 -
+      c.behind * clamp((from - Math.PI / 2) / (Math.PI / 2), 0, 1) -
+      c.rush * rush
+    );
+  }
+
+  private endStand(p: Player, outcome: StandOutcome): void {
+    const s = p.stand;
+    s.outcome = outcome;
+    s.contact = s.step;
+    s.total = s.step + (outcome === 'won' || outcome === 'loose' ? SIM.stand.wonSteps : SIM.stand.missSteps);
+    this.stands[outcome]++;
+  }
+
+  private tryStand(i: number, p: Player, carrier: number, o: Player, ev: SimEvents): void {
+    const c = SIM.stand;
+    const b = this.ball;
+    const d = Math.hypot(b.x - p.x, b.y - p.y);
+    const manD = Math.hypot(o.x - p.x, o.y - p.y);
+    const pvx = Math.cos(p.heading) * p.speed;
+    const pvy = Math.sin(p.heading) * p.speed;
+    const ovx = Math.cos(o.heading) * o.speed;
+    const ovy = Math.sin(o.heading) * o.speed;
+    const reach = this.standReach(p, o);
+    if (this.shielded(p, o, b.x, b.y)) {
+      if (manD > c.manReach || d > reach + 0.4) return;
+      const closing = ((pvx - ovx) * (o.x - p.x) + (pvy - ovy) * (o.y - p.y)) / (manD || 1);
+      if (closing < c.foulClosing) {
+        this.endStand(p, 'blocked');
+        return;
+      }
+      this.pushChallenge('stand', i, carrier, false, true, d);
+      this.endStand(p, 'man');
+      if (closing >= c.tripClosing) {
+        this.dispossess(carrier);
+        o.knocked = c.tripSeconds;
+        o.speed *= 0.4;
+        this.leaving[i] = this.leaving[carrier] = true;
+        b.owner = -1;
+        b.vx = ovx * 0.6;
+        b.vy = ovy * 0.6;
+        b.vz = 0;
+        b.wz = 0;
+        setRolling(b);
+      } else o.speed *= 0.6;
+      return;
+    }
+    if (d > reach || Math.abs(wrapPi(Math.atan2(b.y - p.y, b.x - p.x) - p.heading)) > c.arc) return;
+    const rush = Math.hypot(pvx - ovx, pvy - ovy);
+    const from = Math.abs(wrapPi(Math.atan2(p.y - o.y, p.x - o.x) - o.heading));
+    const score = this.standScore(p, o, d / reach, rush);
+    this.pushChallenge('stand', i, carrier, true, true, d);
+    if (score >= c.clean) {
+      this.endStand(p, 'won');
+      this.transfer(i, true, ev);
+    } else if (score >= c.poke) {
+      this.endStand(p, 'loose');
+      this.dispossess(carrier);
+      this.leaving[i] = this.leaving[carrier] = true;
+      let x = b.x - o.x + s2(p.stand.dirX);
+      let y = b.y - o.y + s2(p.stand.dirY);
+      const l = Math.hypot(x, y) || 1;
+      x /= l;
+      y /= l;
+      b.owner = -1;
+      b.vx = x * c.pokeSpeed;
+      b.vy = y * c.pokeSpeed;
+      b.vz = 0;
+      b.wz = 0;
+      b.protect = 0;
+      b.lastTouch = b.lastContact = i;
+      setRolling(b);
+      ev.touches++;
+    } else if (from > c.tripAngle && rush >= c.tripRush) {
+      // he did not get enough of the ball, from the side or behind, at a man on the run: his leg takes the man's legs
+      this.endStand(p, 'man');
+      this.pushChallenge('stand', i, carrier, false, true, d);
+      o.speed *= 0.6;
+    } else this.endStand(p, 'kept');
   }
 
   /** The carrier loses the ball to a challenge: his kick is off, his buttons are used up, and he cannot take it back for a moment. */
@@ -1263,8 +1482,8 @@ export class World {
   }
 
   private chargeAndKick(index: number, p: Player, inp: SimInput, dt: number, ev: SimEvents): void {
-    if (p.slide.active || p.knocked > 0 || (p.keeper.side !== 0 && p.keeper.mode !== 'ready')) {
-      // a player in a slide or on the ground, or a keeper in the air or on the ground, cannot kick: nothing charges, nothing is waiting
+    if (p.slide.active || p.stand.active || p.knocked > 0 || (p.keeper.side !== 0 && p.keeper.mode !== 'ready')) {
+      // a player in a tackle or on the ground, or a keeper in the air or on the ground, cannot kick: nothing charges, nothing is waiting
       for (const kind of KINDS) {
         p.hold[kind] = 0;
         p.prev[kind] = false;
@@ -1320,7 +1539,7 @@ export class World {
     const p = this.players[index];
     if (!p || !p.active) return false;
     if (p.keeper.side !== 0 && p.keeper.mode !== 'ready') return false;
-    if (p.slide.active || p.knocked > 0) return false;
+    if (p.slide.active || p.stand.active || p.knocked > 0) return false;
     if (p.swallow[kind] || p.kick.active) return false;
     return this.ballKickable(index, p);
   }
@@ -2202,6 +2421,7 @@ export class World {
         closeAmount: p.closeAmount,
         power: p.power,
         kick: { ...p.kick },
+        stand: p.stand.active ? { ...p.stand } : null,
         slide: p.slide.active ? { ...p.slide, phase: this.slidePhase(p) } : null,
         knocked: p.knocked,
         keeper: p.keeper.side === 0 ? null : { side: p.keeper.side, mode: p.keeper.mode, holding: p.keeper.holding, cz: p.keeper.cz, diving: p.keeper.mode === 'diving', down: p.keeper.mode === 'down' },

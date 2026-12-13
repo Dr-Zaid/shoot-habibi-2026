@@ -17,7 +17,7 @@ import { pathOf, type BallMotion } from '../ballphysics';
 import type { Rng } from '../rng';
 import { wrapPi, type SimInput } from '../world';
 import { carrierDecide, interceptPoint } from './ball';
-import type { AiMatch, PlayerBrain, TeamBrain } from './team';
+import { levelOf, type AiMatch, type PlayerBrain, type TeamBrain } from './team';
 import { AI } from './tuning';
 
 const K = AI.keeper;
@@ -222,7 +222,7 @@ export function keeperAct(t: TeamBrain, pb: PlayerBrain, index: number, m: AiMat
     mem.threat = true;
     mem.decided = false;
     mem.setY = Number.NaN;
-    const react = reactionSeconds(me.ratings.goalkeeping ?? AI.error.defaultRating, m.difficulty ?? 'normal');
+    const react = reactionSeconds(me.ratings.goalkeeping ?? AI.error.defaultRating, levelOf(m, t.team));
     mem.actAt = m.steps + Math.max(1, Math.round(react / SIM.dt));
   } else if (!shot && mem.threat) {
     mem.threat = false;

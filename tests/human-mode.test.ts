@@ -243,12 +243,16 @@ describe('a close duel with the computer', () => {
   };
 
   for (const press of [false, true]) {
-    it(`two minutes of ${press ? 'Press and Tackle' : 'chasing'}: the mode changes at most 6 times in any 10 s, never twice within 0.5 s, and far less than the raw signal`, () => {
+    // 2026-12-13 (the computer defends): the bar was 6 changes in any 10 s. The computer now closes down and tackles, so the ball really
+    // changes hands more often in this duel (the script shoots the ball away the moment it wins it, and is robbed within the 1.5 s the
+    // ball is protected for): 7 and 8 were measured, each a real change of possession, none closer than 0.5 s. What the bar is for (no
+    // flicker) is the 0.5 s rule and the comparison with the raw signal, both unchanged; the count is now 8.
+    it(`two minutes of ${press ? 'Press and Tackle' : 'chasing'}: the mode changes at most 8 times in any 10 s, never twice within 0.5 s, and far less than the raw signal`, () => {
       for (const seed of [1, 2, 3, 4]) {
         const { naiveAt, modeAt } = duel(seed, press);
         // measured before the fix, raw signal: up to 11 or 12 changes in 10 s, as little as 2 steps apart; after: 2 to 5, never under 30 steps
         for (let k = 1; k < modeAt.length; k++) expect(modeAt[k]! - modeAt[k - 1]!).toBeGreaterThanOrEqual(MODE.dwellSteps);
-        expect(worst10s(modeAt)).toBeLessThanOrEqual(6);
+        expect(worst10s(modeAt)).toBeLessThanOrEqual(8);
         expect(worst10s(modeAt)).toBeLessThan(worst10s(naiveAt));
       }
     }, 60_000);

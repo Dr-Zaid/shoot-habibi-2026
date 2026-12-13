@@ -171,6 +171,12 @@ export class Match {
   readonly brains: Brains | null = null;
   /** How well the computer players play. */
   readonly difficulty: Difficulty;
+  /**
+   * The level each team's computer players play at. The chosen difficulty is the OPPONENT's: a person's own teammates always play at Normal,
+   * or Legend would give him ten better teammates too (measured: a scripted person won 40 % on Easy and 85 % on Legend). With a person on
+   * each side, or none, both teams play at the chosen level.
+   */
+  readonly levels: readonly [Difficulty, Difficulty];
   /** Step 3's ball play is on (see `MatchOptions.ballPlay`). */
   readonly ballPlay: boolean;
   /** The two goalkeepers have hands, dives and a hold (step 4): on when the match is built with `brains` and `ballPlay`. */
@@ -257,6 +263,9 @@ export class Match {
     if (!HALF_MINUTES_OPTIONS.includes(halfMinutes)) throw new Error(`halfMinutes must be one of ${HALF_MINUTES_OPTIONS.join(', ')}, got ${String(halfMinutes)}`);
     this.halfMinutes = halfMinutes;
     this.difficulty = opts.difficulty ?? 'normal';
+    const seats = opts.humans ?? [];
+    const mates = (team: number): Difficulty => (seats.some((s) => s.team === team) && !seats.some((s) => s.team !== team) ? 'normal' : this.difficulty);
+    this.levels = [mates(0), mates(1)];
     const brains = opts.brains ?? true;
     this.ballPlay = opts.ballPlay ?? true;
     this.keepers = brains && this.ballPlay;
@@ -1257,7 +1266,7 @@ export class Match {
 
   /** A computer penalty keeper's guess, at the moment the kick begins: sometimes he commits to a side before he can have seen the ball. */
   private guessDive(keeper: number): void {
-    const g = keeperGuess(this.setPieceRng, this.difficulty);
+    const g = keeperGuess(this.setPieceRng, this.levels[this.teamOf(keeper)]);
     if (g === 0) return;
     const w = this.world;
     const k = w.players[keeper] as (typeof w.players)[number];

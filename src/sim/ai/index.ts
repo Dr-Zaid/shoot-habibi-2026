@@ -7,6 +7,7 @@ import { STARTERS } from '../../data/team';
 import type { Rng } from '../rng';
 import type { SimInput } from '../world';
 import { applyBall } from './ball';
+import { defenceOf } from './defend';
 import { keeperAct } from './keeper';
 import { limitedTarget } from './onside';
 import { decide, steer } from './player';
@@ -17,6 +18,8 @@ import { AI } from './tuning';
 export { AI, DIFFICULTIES, DIFFICULTY, type Difficulty } from './tuning';
 export type { AiMatch, HumanInputs, PlayerState } from './team';
 export { TeamBrain, PlayerBrain } from './team';
+
+const t2 = (i: number) => (i < STARTERS ? 0 : 1);
 
 export class Brains {
   readonly teams: readonly [TeamBrain, TeamBrain];
@@ -31,6 +34,9 @@ export class Brains {
   private anchorY = 0;
   private anchorStep = 0;
   private anchorFresh = true;
+  /** How often the ball has changed teams in that place, and the team that had it last. */
+  private swaps = 0;
+  private anchorSide = -1;
   private readonly rng: Rng;
 
   constructor(m: AiMatch, rng: Rng) {
@@ -53,7 +59,8 @@ export class Brains {
       for (const p of t.players) {
         p.act = null;
         p.hadBall = false;
-        p.lunge = false;
+        p.dive = false;
+        p.through = false;
         p.tackleGate = false;
         p.rash = false;
         p.slideSince = -1;
@@ -87,8 +94,18 @@ export class Brains {
       this.anchorY = b.y;
       this.anchorStep = m.steps;
       this.anchorFresh = false;
+      this.swaps = 0;
     }
-    for (const t of this.teams) t.scrumSteps = m.steps - this.anchorStep;
+    if (owner >= 0 && m.steps > 0) {
+      const side = owner < STARTERS ? 0 : 1;
+      if (this.anchorSide >= 0 && side !== this.anchorSide) this.swaps++;
+      this.anchorSide = side;
+    }
+    for (const t of this.teams) {
+      t.scrumSteps = m.steps - this.anchorStep;
+      t.scrum = this.swaps >= AI.defend.scrumSwaps;
+      t.watch(m);
+    }
     const all = this.everything;
     this.everything = false;
     const n = AI.decisionSteps;
@@ -115,6 +132,8 @@ export class Brains {
       out.shoot = false;
       out.through = false;
       out.long = false;
+      out.tackle = false;
+      out.slide = false;
       // offside and the back line (onside.ts) limit where he walks, not what he plans
       const pb = team.players[slot]!;
       const limited = limitedTarget(team, slot, m);
@@ -124,7 +143,7 @@ export class Brains {
         pb.tx = limited.x;
         pb.ty = limited.y;
       }
-      steer(pb, w.players[i]!, out);
+      steer(pb, w.players[i]!, out, defenceOf(m, t2(i)).closeSpeed);
       pb.tx = planX;
       pb.ty = planY;
       if (m.ballPlay === true) {

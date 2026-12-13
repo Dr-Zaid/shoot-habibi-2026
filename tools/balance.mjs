@@ -6,7 +6,7 @@
  *
  *   node tools/balance.mjs                     all 200 seeds, writes the report
  *   node tools/balance.mjs --seeds 1-40        a quick look (does not write the report)
- *   node tools/balance.mjs --tune '{"ball.passRadius":5}'   overrides AI tuning values for this run only (does not write the report)
+ *   node tools/balance.mjs --tune '{"ball.passRadius":5}'   overrides AI tuning values (or DEFENCE.* and STYLE.*) for this run only (does not write the report)
  *   node tools/balance.mjs --difficulty hard   another difficulty (does not write the report)
  *
  * Bundles tools/balance-lib.ts with vite (a throw-away folder in the OS temp directory, removed at the end) and runs the
@@ -23,11 +23,13 @@ const root = resolve(import.meta.dirname, '..');
 if (!isMainThread) {
   // ---- worker: play the seeds it is given and send each report back
   const { lib, seeds, tune, difficulty } = workerData;
-  const { playBalanced, AI } = await import(pathToFileURL(lib).href);
+  const L = await import(pathToFileURL(lib).href);
+  const { playBalanced } = L;
   if (tune) {
     for (const [path, value] of Object.entries(tune)) {
       const keys = path.split('.');
-      let o = AI;
+      // 'DEFENCE.normal.react' or 'STYLE.line' reach those tables; anything else is under AI
+      let o = keys[0] === 'DEFENCE' || keys[0] === 'STYLE' ? L[keys.shift()] : L.AI;
       for (const k of keys.slice(0, -1)) o = o[k];
       o[keys[keys.length - 1]] = value;
     }

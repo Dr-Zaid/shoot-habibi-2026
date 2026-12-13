@@ -17,7 +17,7 @@ import { STARTERS } from '../../data/team';
 import { FORMATIONS } from '../formations';
 import { offsideLine, OFFSIDE } from '../rules/offside';
 import type { Player } from '../world';
-import type { AiMatch, PlayerBrain, TeamBrain } from './team';
+import { levelOf, type AiMatch, type PlayerBrain, type TeamBrain } from './team';
 import type { Difficulty } from './tuning';
 
 export const ONSIDE = {
@@ -33,7 +33,7 @@ export const ONSIDE = {
   markSlack: 0,
 };
 
-const marginOf = (m: AiMatch): number => ONSIDE.margin[m.difficulty ?? 'normal'];
+const marginOf = (m: AiMatch, team: number): number => ONSIDE.margin[levelOf(m, team)];
 
 /** The back line of a formation: which outfield slots are on the deepest line (within a hair of the smallest depth), and the one depth they all stand at (the deepest line's own, a share of the team's length). */
 const backLines = new Map<string, { flags: readonly boolean[]; depth: number }>();
@@ -73,7 +73,7 @@ export function limitedTarget(t: TeamBrain, slot: number, m: AiMatch): { x: numb
     if (ball.owner === index || (t.pass !== null && t.pass.to === index && t.pass.from !== index)) return null;
     // an attacker: inside the line (his target's furthest part, not his middle)
     const line = offsideLine(w, t.team, dir);
-    const limit = line.u - marginOf(m) - ONSIDE.bodyReach;
+    const limit = line.u - marginOf(m, t.team) - ONSIDE.bodyReach;
     return pb.tx * dir > limit ? { x: limit * dir, y: pb.ty } : null;
   }
   // the other team has the ball, or it is loose: the back four stand level
@@ -91,9 +91,9 @@ export function receiverOffside(m: AiMatch, t: TeamBrain, mate: Player, releaseS
   const dir = m.attackDir[t.team] as number;
   const w = m.world;
   const line = offsideLine(w, t.team, dir);
-  const look = Math.min(ONSIDE.lookAhead[m.difficulty ?? 'normal'], releaseSeconds);
+  const look = Math.min(ONSIDE.lookAhead[levelOf(m, t.team)], releaseSeconds);
   const ux = Math.cos(mate.heading) * mate.speed;
   const x = mate.x + ux * look;
   const extent = x * dir + ONSIDE.bodyReach;
-  return extent > line.u + ONSIDE.tolerance[m.difficulty ?? 'normal'] + OFFSIDE.epsilon;
+  return extent > line.u + ONSIDE.tolerance[levelOf(m, t.team)] + OFFSIDE.epsilon;
 }
