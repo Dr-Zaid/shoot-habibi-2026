@@ -1,0 +1,80 @@
+
+=== vsync off, waiting for the chip: Chromium 156.0.8078.4
+  vsync off, waiting for the chip Medium repeat 1 of 3 done, load 20.3
+  vsync off, waiting for the chip Medium repeat 2 of 3 done, load 22.5
+  vsync off, waiting for the chip Medium repeat 3 of 3 done, load 10.4
+  vsync off, waiting for the chip High repeat 1 of 3 done, load 16.0
+  vsync off, waiting for the chip High repeat 2 of 3 done, load 17.1
+  vsync off, waiting for the chip High repeat 3 of 3 done, load 22.0
+  vsync off, waiting for the chip Ultra repeat 1 of 3 done, load 20.5
+  vsync off, waiting for the chip Ultra repeat 2 of 3 done, load 19.0
+  vsync off, waiting for the chip Ultra repeat 3 of 3 done, load 9.2
+
+## vsync off, waiting for the chip, page 1440x810, device pixel ratio 1, renderer: ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)
+
+### Medium  (1440x810)
+
+| Switched off | Frame ms | Saves frame ms | Chip ms | Saves chip ms | Draw (CPU) ms | Saves draw ms | Draw calls | Triangles |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| (all on) | 4.07 |  | 1.68 |  | 0.67 |  | 64 | 192k |
+| crowd | 3.93 | 0.14 | 1.57 | 0.11 | 0.63 | 0.04 | 63 | 161k |
+| shadows | 3.93 | 0.14 | 1.63 | 0.05 | 0.61 | 0.05 | 62 | 192k |
+| players | 2.84 | 1.23 | 1.23 | 0.45 | 0.36 | 0.30 | 20 | 79k |
+| net | 3.97 | 0.10 | 1.67 | 0.01 | 0.62 | 0.05 | 62 | 192k |
+| boards | 3.98 | 0.09 | 1.68 | -0.00 | 0.63 | 0.04 | 63 | 192k |
+| shafts | 3.82 | 0.25 | 1.56 | 0.12 | 0.61 | 0.06 | 60 | 192k |
+| floodlights | 4.07 | -0.00 | 1.72 | -0.04 | 0.63 | 0.04 | 63 | 188k |
+| lamps | 3.41 | 0.66 | 1.18 | 0.50 | 0.59 | 0.07 | 64 | 192k |
+| bowl | 3.88 | 0.19 | 1.57 | 0.11 | 0.62 | 0.05 | 63 | 152k |
+| sky | 4.06 | 0.01 | 1.68 | 0.01 | 0.61 | 0.06 | 63 | 191k |
+| pitch | 3.28 | 0.79 | 0.98 | 0.71 | 0.63 | 0.04 | 63 | 192k |
+| goals | 3.96 | 0.11 | 1.68 | 0.01 | 0.61 | 0.06 | 59 | 192k |
+| scene | 1.41 | 2.66 | 0.24 | 1.45 | 0.15 | 0.52 | 0 | 0k |
+
+### High  (1440x810)
+
+| Switched off | Frame ms | Saves frame ms | Chip ms | Saves chip ms | Draw (CPU) ms | Saves draw ms | Draw calls | Triangles |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| (all on) | 4.86 |  | 4.43 |  | 0.72 |  | 70 | 268k |
+| crowd | 4.94 | -0.08 | 4.56 | -0.13 | 0.73 | -0.00 | 69 | 227k |
+| shadows | 4.67 | 0.19 | 4.31 | 0.12 | 0.69 | 0.04 | 68 | 268k |
+| grass | 4.94 | -0.08 | 4.62 | -0.19 | 0.72 | 0.01 | 69 | 203k |
+| players | 3.76 | 1.10 | 4.16 | 0.27 | 0.45 | 0.27 | 26 | 155k |
+| net | 4.86 | 0.00 | 4.50 | -0.07 | 0.69 | 0.04 | 68 | 268k |
+| boards | 4.77 | 0.09 | 4.52 | -0.09 | 0.69 | 0.03 | 69 | 268k |
+| shafts | 4.70 | 0.16 | 4.28 | 0.14 | 0.68 | 0.04 | 63 | 268k |
+| floodlights | 4.78 | 0.08 | 4.37 | 0.06 | 0.72 | 0.00 | 69 | 264k |
+| lamps | 4.39 | 0.47 | 3.24 | 1.19 | 0.71 | 0.02 | 70 | 268k |
+| bowl | 4.80 | 0.07 | 4.44 | -0.01 | 0.72 | 0.00 | 69 | 228k |
+| sky | 5.01 | -0.14 | 4.57 | -0.14 | 0.72 | 0.00 | 69 | 267k |
+| pitch | 4.14 | 0.73 | 2.45 | 1.98 | 0.70 | 0.03 | 69 | 268k |
+| goals | 4.75 | 0.11 | 4.36 | 0.07 | 0.69 | 0.03 | 66 | 268k |
+| bloom | 4.71 | 0.15 | 3.18 | 1.25 | 0.72 | 0.01 | 69 | 268k |
+| ao | 4.67 | 0.20 | 4.31 | 0.12 | 0.71 | 0.01 | 70 | 268k |
+| haze | 4.56 | 0.30 | 4.42 | 0.01 | 0.71 | 0.01 | 70 | 268k |
+| scene | 2.60 | 2.26 | 1.81 | 2.62 | 0.28 | 0.45 | 2 | 0k |
+
+### Ultra  (1440x810)
+
+| Switched off | Frame ms | Saves frame ms | Chip ms | Saves chip ms | Draw (CPU) ms | Saves draw ms | Draw calls | Triangles |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| (all on) | 5.03 |  | 4.45 |  | 0.74 |  | 70 | 350k |
+| crowd | 4.91 | 0.13 | 4.49 | -0.04 | 0.72 | 0.03 | 69 | 309k |
+| shadows | 4.84 | 0.20 | 4.30 | 0.15 | 0.67 | 0.07 | 68 | 350k |
+| grass | 4.74 | 0.29 | 4.28 | 0.17 | 0.71 | 0.03 | 69 | 203k |
+| players | 3.89 | 1.15 | 4.24 | 0.21 | 0.45 | 0.30 | 26 | 237k |
+| net | 4.86 | 0.17 | 4.57 | -0.12 | 0.66 | 0.08 | 68 | 350k |
+| boards | 4.84 | 0.19 | 4.50 | -0.05 | 0.73 | 0.01 | 69 | 350k |
+| shafts | 4.75 | 0.28 | 4.26 | 0.19 | 0.71 | 0.03 | 63 | 350k |
+| floodlights | 4.75 | 0.29 | 4.43 | 0.02 | 0.70 | 0.04 | 69 | 346k |
+| lamps | 4.34 | 0.70 | 3.12 | 1.33 | 0.68 | 0.06 | 70 | 350k |
+| bowl | 4.76 | 0.27 | 4.42 | 0.03 | 0.69 | 0.05 | 69 | 310k |
+| sky | 4.74 | 0.30 | 4.45 | -0.00 | 0.69 | 0.05 | 69 | 349k |
+| pitch | 4.00 | 1.04 | 2.51 | 1.94 | 0.67 | 0.07 | 69 | 350k |
+| goals | 4.74 | 0.30 | 4.48 | -0.03 | 0.67 | 0.07 | 66 | 350k |
+| bloom | 4.67 | 0.37 | 3.31 | 1.14 | 0.70 | 0.04 | 69 | 350k |
+| ao | 4.56 | 0.47 | 4.33 | 0.12 | 0.70 | 0.04 | 70 | 350k |
+| haze | 4.47 | 0.57 | 4.37 | 0.08 | 0.69 | 0.05 | 70 | 350k |
+| scene | 2.15 | 2.89 | 1.07 | 3.38 | 0.23 | 0.51 | 2 | 0k |
+
+ALLDONE

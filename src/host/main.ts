@@ -757,4 +757,6 @@ function boot(): void {
   };
 }
 
-boot();
+// ?bench=1, ?bench=all or ?bench=api: the speed test (src/host/bench.ts) runs instead of the lobby. It loads only with this parameter.
+if (params.has('bench')) void import('./bench').then((m) => m.startBench(params));
+else boot();

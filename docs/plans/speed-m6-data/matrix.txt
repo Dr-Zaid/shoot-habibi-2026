@@ -1,0 +1,228 @@
+
+=== vsync on: Chromium 156.0.8078.4
+  vsync on 1440x810@1 Minimum rep 1: 60.0 fps, frame 16.67 ms, chip 1.00 ms, page 1.33 ms, load 10.9
+  vsync on 1440x810@1 Low rep 1: 60.0 fps, frame 16.67 ms, chip 1.23 ms, page 1.20 ms, load 9.6
+  vsync on 1440x810@1 Medium rep 1: 60.0 fps, frame 16.67 ms, chip 1.62 ms, page 1.04 ms, load 8.9
+  vsync on 1440x810@1 High rep 1: 60.0 fps, frame 16.67 ms, chip 4.42 ms, page 1.16 ms, load 9.7
+  vsync on 1440x810@1 Ultra rep 1: 60.0 fps, frame 16.67 ms, chip 3.65 ms, page 0.99 ms, load 10.2
+  vsync on 1440x810@1 Minimum rep 2: 60.0 fps, frame 16.67 ms, chip 0.97 ms, page 0.91 ms, load 10.3
+  vsync on 1440x810@1 Low rep 2: 60.0 fps, frame 16.67 ms, chip 1.20 ms, page 0.97 ms, load 10.3
+  vsync on 1440x810@1 Medium rep 2: 60.0 fps, frame 16.67 ms, chip 1.60 ms, page 1.02 ms, load 10.5
+  vsync on 1440x810@1 High rep 2: 60.0 fps, frame 16.67 ms, chip 4.28 ms, page 1.04 ms, load 10.7
+  vsync on 1440x810@1 Ultra rep 2: 60.0 fps, frame 16.67 ms, chip 4.53 ms, page 1.07 ms, load 10.6
+  vsync on 1440x810@1 Minimum rep 3: 60.0 fps, frame 16.67 ms, chip 1.10 ms, page 0.96 ms, load 10.7
+  vsync on 1440x810@1 Low rep 3: 60.0 fps, frame 16.67 ms, chip 1.39 ms, page 0.97 ms, load 10.6
+  vsync on 1440x810@1 Medium rep 3: 60.0 fps, frame 16.67 ms, chip 1.82 ms, page 0.93 ms, load 10.2
+  vsync on 1440x810@1 High rep 3: 60.0 fps, frame 16.67 ms, chip 4.21 ms, page 1.00 ms, load 9.8
+  vsync on 1440x810@1 Ultra rep 3: 60.0 fps, frame 16.67 ms, chip 4.15 ms, page 0.99 ms, load 9.3
+
+## vsync on, page 1440x810, device pixel ratio 1, renderer: ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version), 3 runs, medians
+
+| Level | Pixels | Frames/s | Frame ms | Slowest 1% ms | Longest ms | Page ms (match/move/draw) | Chip ms | Wait ms | Draw calls | Triangles | Programs | Textures | Tex MB | Targets MB |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Minimum | 1007x567 | 60.0 | 16.67 | 16.8 | 16.8 | 0.96 (0.09/0.17/0.70) | 1.00 | n/a | 57 | 161k | 33 | 51 | 91.6 | 20 |
+| Low | 1152x648 | 60.0 | 16.67 | 16.8 | 16.8 | 0.97 (0.09/0.18/0.72) | 1.23 | n/a | 59 | 182k | 33 | 51 | 91.6 | 26 |
+| Medium | 1440x810 | 60.0 | 16.67 | 16.8 | 16.8 | 1.02 (0.09/0.18/0.75) | 1.62 | n/a | 63 | 192k | 33 | 51 | 91.6 | 40 |
+| High | 1440x810 | 60.0 | 16.67 | 16.8 | 16.8 | 1.04 (0.08/0.17/0.78) | 4.28 | n/a | 70 | 268k | 33 | 54 | 91.6 | 54 |
+| Ultra | 1440x810 | 60.0 | 16.67 | 16.8 | 16.8 | 0.99 (0.08/0.17/0.75) | 4.15 | n/a | 70 | 350k | 33 | 54 | 91.6 | 54 |
+
+Biggest textures (estimate): Mesh (MeshStandardMaterial) 2808x1920, about 27.4 MB; Supporters (ShaderMaterial) 1024x768, about 4.0 MB; SkinnedMesh (MeshStandardMaterial) 1024x512, about 2.7 MB; SkinnedMesh (MeshStandardMaterial) 1024x512, about 2.7 MB; SkinnedMesh (MeshStandardMaterial) 1024x512, about 2.7 MB; SkinnedMesh (MeshStandardMaterial) 1024x512, about 2.7 MB
+
+  vsync on 1440x810@2 Minimum rep 1: 60.0 fps, frame 16.67 ms, chip 1.01 ms, page 1.08 ms, load 9.1
+  vsync on 1440x810@2 Low rep 1: 60.0 fps, frame 16.67 ms, chip 1.44 ms, page 1.05 ms, load 11.5
+  vsync on 1440x810@2 Medium rep 1: 60.0 fps, frame 16.67 ms, chip 2.13 ms, page 1.02 ms, load 11.6
+  vsync on 1440x810@2 High rep 1: 60.0 fps, frame 16.67 ms, chip 7.50 ms, page 1.14 ms, load 11.7
+  vsync on 1440x810@2 Ultra rep 1: 60.0 fps, frame 16.67 ms, chip 11.65 ms, page 1.09 ms, load 12.2
+  vsync on 1440x810@2 Minimum rep 2: 60.0 fps, frame 16.67 ms, chip 1.09 ms, page 0.95 ms, load 12.2
+  vsync on 1440x810@2 Low rep 2: 60.0 fps, frame 16.67 ms, chip 1.33 ms, page 0.99 ms, load 12.1
+  vsync on 1440x810@2 Medium rep 2: 60.0 fps, frame 16.67 ms, chip 2.11 ms, page 1.00 ms, load 12.3
+  vsync on 1440x810@2 High rep 2: 60.0 fps, frame 16.67 ms, chip 7.68 ms, page 1.07 ms, load 12.4
+  vsync on 1440x810@2 Ultra rep 2: 60.0 fps, frame 16.67 ms, chip 10.38 ms, page 0.98 ms, load 12.3
+  vsync on 1440x810@2 Minimum rep 3: 60.0 fps, frame 16.67 ms, chip 0.86 ms, page 0.92 ms, load 12.9
+  vsync on 1440x810@2 Low rep 3: 60.0 fps, frame 16.67 ms, chip 1.07 ms, page 0.93 ms, load 12.1
+  vsync on 1440x810@2 Medium rep 3: 60.0 fps, frame 16.67 ms, chip 1.45 ms, page 0.91 ms, load 11.8
+  vsync on 1440x810@2 High rep 3: 60.0 fps, frame 16.67 ms, chip 6.30 ms, page 1.04 ms, load 11.7
+  vsync on 1440x810@2 Ultra rep 3: 60.0 fps, frame 16.67 ms, chip 10.07 ms, page 1.02 ms, load 14.5
+
+## vsync on, page 1440x810, device pixel ratio 2, renderer: ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version), 3 runs, medians
+
+| Level | Pixels | Frames/s | Frame ms | Slowest 1% ms | Longest ms | Page ms (match/move/draw) | Chip ms | Wait ms | Draw calls | Triangles | Programs | Textures | Tex MB | Targets MB |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Minimum | 1007x567 | 60.0 | 16.67 | 16.8 | 16.8 | 0.95 (0.09/0.18/0.69) | 1.01 | n/a | 57 | 161k | 33 | 51 | 91.6 | 20 |
+| Low | 1296x729 | 60.0 | 16.67 | 16.8 | 16.8 | 0.99 (0.09/0.18/0.72) | 1.33 | n/a | 59 | 182k | 33 | 51 | 91.6 | 32 |
+| Medium | 1620x911 | 60.0 | 16.67 | 16.8 | 16.8 | 1.00 (0.09/0.18/0.73) | 2.11 | n/a | 63 | 192k | 33 | 51 | 91.6 | 51 |
+| High | 2160x1215 | 60.0 | 16.67 | 16.8 | 16.8 | 1.07 (0.09/0.19/0.79) | 7.50 | n/a | 70 | 268k | 33 | 54 | 91.6 | 122 |
+| Ultra | 2880x1620 | 60.0 | 16.67 | 16.8 | 16.8 | 1.02 (0.09/0.17/0.75) | 10.38 | n/a | 70 | 350k | 33 | 54 | 91.6 | 217 |
+
+Biggest textures (estimate): Mesh (MeshStandardMaterial) 2808x1920, about 27.4 MB; Supporters (ShaderMaterial) 1024x768, about 4.0 MB; SkinnedMesh (MeshStandardMaterial) 1024x512, about 2.7 MB; SkinnedMesh (MeshStandardMaterial) 1024x512, about 2.7 MB; SkinnedMesh (MeshStandardMaterial) 1024x512, about 2.7 MB; SkinnedMesh (MeshStandardMaterial) 1024x512, about 2.7 MB
+
+  vsync on 1920x1080@1 Minimum rep 1: 60.0 fps, frame 16.67 ms, chip 1.06 ms, page 1.05 ms, load 14.4
+  vsync on 1920x1080@1 Low rep 1: 60.0 fps, frame 16.67 ms, chip 1.47 ms, page 1.01 ms, load 13.7
+  vsync on 1920x1080@1 Medium rep 1: 60.0 fps, frame 16.67 ms, chip 1.86 ms, page 0.99 ms, load 13.5
+  vsync on 1920x1080@1 High rep 1: 60.0 fps, frame 16.67 ms, chip 6.62 ms, page 1.08 ms, load 13.7
+  vsync on 1920x1080@1 Ultra rep 1: 60.0 fps, frame 16.67 ms, chip 6.89 ms, page 1.01 ms, load 14.0
+  vsync on 1920x1080@1 Minimum rep 2: 60.0 fps, frame 16.67 ms, chip 1.29 ms, page 0.93 ms, load 15.2
+  vsync on 1920x1080@1 Low rep 2: 60.0 fps, frame 16.67 ms, chip 1.59 ms, page 0.95 ms, load 15.6
+  vsync on 1920x1080@1 Medium rep 2: 60.0 fps, frame 16.67 ms, chip 2.31 ms, page 0.92 ms, load 15.4
+  vsync on 1920x1080@1 High rep 2: 60.0 fps, frame 16.67 ms, chip 4.90 ms, page 0.99 ms, load 14.8
+  vsync on 1920x1080@1 Ultra rep 2: 60.0 fps, frame 16.67 ms, chip 5.31 ms, page 0.99 ms, load 14.3
+  vsync on 1920x1080@1 Minimum rep 3: 60.0 fps, frame 16.67 ms, chip 1.14 ms, page 1.94 ms, load 13.5
+  vsync on 1920x1080@1 Low rep 3: 60.0 fps, frame 16.67 ms, chip 1.53 ms, page 1.85 ms, load 11.6
+  vsync on 1920x1080@1 Medium rep 3: 60.0 fps, frame 16.67 ms, chip 2.35 ms, page 0.91 ms, load 11.1
+  vsync on 1920x1080@1 High rep 3: 60.0 fps, frame 16.67 ms, chip 5.55 ms, page 0.95 ms, load 10.5
+  vsync on 1920x1080@1 Ultra rep 3: 60.0 fps, frame 16.67 ms, chip 5.91 ms, page 0.96 ms, load 9.6
+
+## vsync on, page 1920x1080, device pixel ratio 1, renderer: ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version), 3 runs, medians
+
+| Level | Pixels | Frames/s | Frame ms | Slowest 1% ms | Longest ms | Page ms (match/move/draw) | Chip ms | Wait ms | Draw calls | Triangles | Programs | Textures | Tex MB | Targets MB |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Minimum | 1344x756 | 60.0 | 16.67 | 16.8 | 16.8 | 1.05 (0.10/0.25/0.70) | 1.14 | n/a | 57 | 161k | 33 | 51 | 91.6 | 35 |
+| Low | 1536x864 | 60.0 | 16.67 | 16.8 | 16.8 | 1.01 (0.10/0.20/0.71) | 1.53 | n/a | 59 | 181k | 33 | 51 | 91.6 | 46 |
+| Medium | 1920x1080 | 60.0 | 16.67 | 16.8 | 16.8 | 0.92 (0.09/0.16/0.68) | 2.31 | n/a | 63 | 192k | 33 | 51 | 91.6 | 71 |
+| High | 1920x1080 | 60.0 | 16.67 | 16.8 | 16.8 | 0.99 (0.09/0.17/0.73) | 5.55 | n/a | 70 | 268k | 33 | 54 | 91.6 | 96 |
+| Ultra | 1920x1080 | 60.0 | 16.67 | 16.8 | 16.8 | 0.99 (0.08/0.17/0.73) | 5.91 | n/a | 70 | 350k | 33 | 54 | 91.6 | 96 |
+
+Biggest textures (estimate): Mesh (MeshStandardMaterial) 2808x1920, about 27.4 MB; Supporters (ShaderMaterial) 1024x768, about 4.0 MB; SkinnedMesh (MeshStandardMaterial) 1024x512, about 2.7 MB; SkinnedMesh (MeshStandardMaterial) 1024x512, about 2.7 MB; SkinnedMesh (MeshStandardMaterial) 1024x512, about 2.7 MB; SkinnedMesh (MeshStandardMaterial) 1024x512, about 2.7 MB
+
+  vsync on 1920x1080@2 Minimum rep 1: 60.0 fps, frame 16.67 ms, chip 1.19 ms, page 1.10 ms, load 9.1
+  vsync on 1920x1080@2 Low rep 1: 60.0 fps, frame 16.67 ms, chip 1.56 ms, page 1.01 ms, load 8.8
+  vsync on 1920x1080@2 Medium rep 1: 60.0 fps, frame 16.67 ms, chip 2.23 ms, page 0.99 ms, load 10.1
+  vsync on 1920x1080@2 High rep 1: 60.0 fps, frame 16.67 ms, chip 10.15 ms, page 1.14 ms, load 11.2
+  vsync on 1920x1080@2 Ultra rep 1: 60.0 fps, frame 16.67 ms, chip 18.41 ms, page 1.10 ms, load 11.4
+  vsync on 1920x1080@2 Minimum rep 2: 60.0 fps, frame 16.67 ms, chip 1.12 ms, page 0.98 ms, load 12.0
+  vsync on 1920x1080@2 Low rep 2: 60.0 fps, frame 16.67 ms, chip 1.81 ms, page 1.01 ms, load 13.4
+  vsync on 1920x1080@2 Medium rep 2: 60.0 fps, frame 16.67 ms, chip 2.20 ms, page 0.97 ms, load 14.5
+  vsync on 1920x1080@2 High rep 2: 60.0 fps, frame 16.67 ms, chip 9.66 ms, page 1.01 ms, load 17.0
+  vsync on 1920x1080@2 Ultra rep 2: 60.0 fps, frame 16.67 ms, chip 17.11 ms, page 1.05 ms, load 19.2
+  vsync on 1920x1080@2 Minimum rep 3: 60.0 fps, frame 16.67 ms, chip 1.30 ms, page 0.98 ms, load 20.1
+  vsync on 1920x1080@2 Low rep 3: 60.0 fps, frame 16.67 ms, chip 1.92 ms, page 1.01 ms, load 19.7
+  vsync on 1920x1080@2 Medium rep 3: 60.0 fps, frame 16.67 ms, chip 2.45 ms, page 0.98 ms, load 20.2
+  vsync on 1920x1080@2 High rep 3: 60.0 fps, frame 16.67 ms, chip 10.86 ms, page 1.07 ms, load 20.5
+  vsync on 1920x1080@2 Ultra rep 3: 60.0 fps, frame 16.67 ms, chip 15.76 ms, page 1.00 ms, load 20.1
+
+## vsync on, page 1920x1080, device pixel ratio 2, renderer: ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version), 3 runs, medians
+
+| Level | Pixels | Frames/s | Frame ms | Slowest 1% ms | Longest ms | Page ms (match/move/draw) | Chip ms | Wait ms | Draw calls | Triangles | Programs | Textures | Tex MB | Targets MB |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Minimum | 1344x756 | 60.0 | 16.67 | 16.8 | 16.8 | 0.98 (0.10/0.18/0.70) | 1.19 | n/a | 57 | 161k | 33 | 51 | 91.6 | 35 |
+| Low | 1728x972 | 60.0 | 16.67 | 16.8 | 16.8 | 1.01 (0.10/0.18/0.73) | 1.81 | n/a | 59 | 181k | 33 | 51 | 91.6 | 58 |
+| Medium | 2160x1215 | 60.0 | 16.67 | 16.8 | 16.8 | 0.98 (0.09/0.18/0.71) | 2.23 | n/a | 63 | 192k | 33 | 51 | 91.6 | 90 |
+| High | 2880x1620 | 60.0 | 16.67 | 16.8 | 16.8 | 1.07 (0.10/0.19/0.78) | 10.15 | n/a | 70 | 268k | 33 | 54 | 91.6 | 217 |
+| Ultra | 3840x2160 | 60.0 | 16.67 | 16.8 | 16.8 | 1.05 (0.10/0.18/0.78) | 17.11 | n/a | 70 | 350k | 33 | 54 | 91.6 | 385 |
+
+Biggest textures (estimate): Mesh (MeshStandardMaterial) 2808x1920, about 27.4 MB; Supporters (ShaderMaterial) 1024x768, about 4.0 MB; SkinnedMesh (MeshStandardMaterial) 1024x512, about 2.7 MB; SkinnedMesh (MeshStandardMaterial) 1024x512, about 2.7 MB; SkinnedMesh (MeshStandardMaterial) 1024x512, about 2.7 MB; SkinnedMesh (MeshStandardMaterial) 1024x512, about 2.7 MB
+
+
+=== vsync off, waiting for the chip: Chromium 156.0.8078.4
+  vsync off, waiting for the chip 1440x810@1 Minimum rep 1: 473.1 fps, frame 2.11 ms, chip 0.52 ms, page 0.80 ms, load 19.1
+  vsync off, waiting for the chip 1440x810@1 Low rep 1: 454.1 fps, frame 2.20 ms, chip 0.57 ms, page 0.66 ms, load 17.1
+  vsync off, waiting for the chip 1440x810@1 Medium rep 1: 383.5 fps, frame 2.61 ms, chip 0.79 ms, page 0.69 ms, load 15.9
+  vsync off, waiting for the chip 1440x810@1 High rep 1: 353.7 fps, frame 2.83 ms, chip 1.77 ms, page 0.82 ms, load 14.8
+  vsync off, waiting for the chip 1440x810@1 Ultra rep 1: 199.7 fps, frame 5.01 ms, chip 4.49 ms, page 1.02 ms, load 13.0
+  vsync off, waiting for the chip 1440x810@1 Minimum rep 2: 313.0 fps, frame 3.19 ms, chip 1.02 ms, page 0.89 ms, load 14.1
+  vsync off, waiting for the chip 1440x810@1 Low rep 2: 287.7 fps, frame 3.48 ms, chip 1.24 ms, page 0.89 ms, load 14.4
+  vsync off, waiting for the chip 1440x810@1 Medium rep 2: 241.5 fps, frame 4.14 ms, chip 1.64 ms, page 0.94 ms, load 14.2
+  vsync off, waiting for the chip 1440x810@1 High rep 2: 208.7 fps, frame 4.79 ms, chip 4.33 ms, page 1.00 ms, load 14.7
+  vsync off, waiting for the chip 1440x810@1 Ultra rep 2: 202.6 fps, frame 4.94 ms, chip 4.50 ms, page 1.00 ms, load 14.7
+  vsync off, waiting for the chip 1440x810@1 Minimum rep 3: 326.0 fps, frame 3.07 ms, chip 1.01 ms, page 0.82 ms, load 14.6
+  vsync off, waiting for the chip 1440x810@1 Low rep 3: 289.5 fps, frame 3.45 ms, chip 1.23 ms, page 0.88 ms, load 15.0
+  vsync off, waiting for the chip 1440x810@1 Medium rep 3: 247.3 fps, frame 4.04 ms, chip 1.64 ms, page 0.90 ms, load 14.7
+  vsync off, waiting for the chip 1440x810@1 High rep 3: 206.7 fps, frame 4.84 ms, chip 4.30 ms, page 0.99 ms, load 16.3
+  vsync off, waiting for the chip 1440x810@1 Ultra rep 3: 203.6 fps, frame 4.91 ms, chip 4.49 ms, page 0.98 ms, load 17.0
+
+## vsync off, waiting for the chip, page 1440x810, device pixel ratio 1, renderer: ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version), 3 runs, medians
+
+| Level | Pixels | Frames/s | Frame ms | Slowest 1% ms | Longest ms | Page ms (match/move/draw) | Chip ms | Wait ms | Draw calls | Triangles | Programs | Textures | Tex MB | Targets MB |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Minimum | 1007x567 | 326.0 | 3.07 | 3.8 | 4.6 | 0.82 (0.10/0.18/0.57) | 1.01 | 2.15 | 57 | 161k | 33 | 51 | 91.6 | 20 |
+| Low | 1152x648 | 289.5 | 3.45 | 4.1 | 4.4 | 0.88 (0.09/0.17/0.62) | 1.23 | 2.47 | 59 | 182k | 33 | 51 | 91.6 | 26 |
+| Medium | 1440x810 | 247.3 | 4.04 | 5.1 | 5.5 | 0.90 (0.09/0.17/0.64) | 1.64 | 3.03 | 63 | 192k | 33 | 51 | 91.6 | 40 |
+| High | 1440x810 | 208.7 | 4.79 | 5.5 | 6.6 | 0.99 (0.09/0.17/0.72) | 4.30 | 3.67 | 70 | 268k | 33 | 54 | 91.6 | 54 |
+| Ultra | 1440x810 | 202.6 | 4.94 | 6.1 | 6.7 | 1.00 (0.10/0.18/0.72) | 4.49 | 3.80 | 70 | 350k | 33 | 54 | 91.6 | 54 |
+
+Biggest textures (estimate): Mesh (MeshStandardMaterial) 2808x1920, about 27.4 MB; Supporters (ShaderMaterial) 1024x768, about 4.0 MB; SkinnedMesh (MeshStandardMaterial) 1024x512, about 2.7 MB; SkinnedMesh (MeshStandardMaterial) 1024x512, about 2.7 MB; SkinnedMesh (MeshStandardMaterial) 1024x512, about 2.7 MB; SkinnedMesh (MeshStandardMaterial) 1024x512, about 2.7 MB
+
+  vsync off, waiting for the chip 1440x810@2 Minimum rep 1: 351.0 fps, frame 2.85 ms, chip 1.00 ms, page 0.93 ms, load 17.3
+  vsync off, waiting for the chip 1440x810@2 Low rep 1: 287.1 fps, frame 3.48 ms, chip 1.37 ms, page 0.85 ms, load 16.9
+  vsync off, waiting for the chip 1440x810@2 Medium rep 1: 236.3 fps, frame 4.23 ms, chip 1.89 ms, page 0.88 ms, load 15.8
+  vsync off, waiting for the chip 1440x810@2 High rep 1: 165.2 fps, frame 6.05 ms, chip 7.42 ms, page 0.98 ms, load 16.5
+  vsync off, waiting for the chip 1440x810@2 Ultra rep 1: 112.0 fps, frame 8.93 ms, chip 12.78 ms, page 0.94 ms, load 17.0
+  vsync off, waiting for the chip 1440x810@2 Minimum rep 2: 377.8 fps, frame 2.65 ms, chip 0.99 ms, page 0.64 ms, load 15.7
+  vsync off, waiting for the chip 1440x810@2 Low rep 2: 297.3 fps, frame 3.36 ms, chip 1.36 ms, page 0.77 ms, load 14.9
+  vsync off, waiting for the chip 1440x810@2 Medium rep 2: 243.5 fps, frame 4.11 ms, chip 1.90 ms, page 0.79 ms, load 14.1
+  vsync off, waiting for the chip 1440x810@2 High rep 2: 157.7 fps, frame 6.34 ms, chip 7.83 ms, page 0.88 ms, load 12.6
+  vsync off, waiting for the chip 1440x810@2 Ultra rep 2: 121.0 fps, frame 8.26 ms, chip 11.04 ms, page 1.02 ms, load 12.2
+  vsync off, waiting for the chip 1440x810@2 Minimum rep 3: 350.9 fps, frame 2.85 ms, chip 0.99 ms, page 0.73 ms, load 11.7
+  vsync off, waiting for the chip 1440x810@2 Low rep 3: 295.4 fps, frame 3.39 ms, chip 1.37 ms, page 0.77 ms, load 11.3
+  vsync off, waiting for the chip 1440x810@2 Medium rep 3: 249.2 fps, frame 4.01 ms, chip 1.89 ms, page 0.76 ms, load 11.6
+  vsync off, waiting for the chip 1440x810@2 High rep 3: 159.7 fps, frame 6.26 ms, chip 7.74 ms, page 0.86 ms, load 11.7
+  vsync off, waiting for the chip 1440x810@2 Ultra rep 3: 116.5 fps, frame 8.58 ms, chip 12.05 ms, page 0.95 ms, load 11.3
+
+## vsync off, waiting for the chip, page 1440x810, device pixel ratio 2, renderer: ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version), 3 runs, medians
+
+| Level | Pixels | Frames/s | Frame ms | Slowest 1% ms | Longest ms | Page ms (match/move/draw) | Chip ms | Wait ms | Draw calls | Triangles | Programs | Textures | Tex MB | Targets MB |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Minimum | 1007x567 | 351.0 | 2.85 | 3.8 | 4.3 | 0.73 (0.08/0.17/0.49) | 0.99 | 2.05 | 57 | 161k | 33 | 51 | 91.6 | 20 |
+| Low | 1296x729 | 295.4 | 3.39 | 4.4 | 4.9 | 0.77 (0.08/0.17/0.52) | 1.37 | 2.54 | 59 | 182k | 33 | 51 | 91.6 | 32 |
+| Medium | 1620x911 | 243.5 | 4.11 | 4.9 | 5.4 | 0.79 (0.08/0.16/0.55) | 1.89 | 3.21 | 63 | 192k | 33 | 51 | 91.6 | 51 |
+| High | 2160x1215 | 159.7 | 6.26 | 7.7 | 9.0 | 0.88 (0.09/0.17/0.63) | 7.74 | 5.25 | 70 | 268k | 33 | 54 | 91.6 | 122 |
+| Ultra | 2880x1620 | 116.5 | 8.58 | 10.7 | 11.3 | 0.95 (0.09/0.17/0.70) | 12.05 | 7.57 | 70 | 350k | 33 | 54 | 91.6 | 217 |
+
+Biggest textures (estimate): Mesh (MeshStandardMaterial) 2808x1920, about 27.4 MB; Supporters (ShaderMaterial) 1024x768, about 4.0 MB; SkinnedMesh (MeshStandardMaterial) 1024x512, about 2.7 MB; SkinnedMesh (MeshStandardMaterial) 1024x512, about 2.7 MB; SkinnedMesh (MeshStandardMaterial) 1024x512, about 2.7 MB; SkinnedMesh (MeshStandardMaterial) 1024x512, about 2.7 MB
+
+  vsync off, waiting for the chip 1920x1080@1 Minimum rep 1: 299.5 fps, frame 3.34 ms, chip 1.32 ms, page 0.93 ms, load 10.6
+  vsync off, waiting for the chip 1920x1080@1 Low rep 1: 255.0 fps, frame 3.92 ms, chip 1.64 ms, page 0.86 ms, load 10.6
+  vsync off, waiting for the chip 1920x1080@1 Medium rep 1: 199.5 fps, frame 5.01 ms, chip 2.38 ms, page 0.90 ms, load 10.9
+  vsync off, waiting for the chip 1920x1080@1 High rep 1: 176.3 fps, frame 5.67 ms, chip 6.37 ms, page 1.01 ms, load 11.0
+  vsync off, waiting for the chip 1920x1080@1 Ultra rep 1: 172.8 fps, frame 5.79 ms, chip 6.70 ms, page 0.83 ms, load 10.8
+  vsync off, waiting for the chip 1920x1080@1 Minimum rep 2: 307.1 fps, frame 3.26 ms, chip 1.32 ms, page 0.72 ms, load 10.0
+  vsync off, waiting for the chip 1920x1080@1 Low rep 2: 266.7 fps, frame 3.75 ms, chip 1.63 ms, page 0.76 ms, load 9.4
+  vsync off, waiting for the chip 1920x1080@1 Medium rep 2: 206.2 fps, frame 4.85 ms, chip 2.35 ms, page 0.83 ms, load 8.8
+  vsync off, waiting for the chip 1920x1080@1 High rep 2: 179.7 fps, frame 5.56 ms, chip 6.50 ms, page 0.84 ms, load 8.0
+  vsync off, waiting for the chip 1920x1080@1 Ultra rep 2: 166.5 fps, frame 6.01 ms, chip 6.73 ms, page 0.92 ms, load 8.4
+  vsync off, waiting for the chip 1920x1080@1 Minimum rep 3: 296.0 fps, frame 3.38 ms, chip 1.32 ms, page 0.78 ms, load 9.4
+  vsync off, waiting for the chip 1920x1080@1 Low rep 3: 268.6 fps, frame 3.72 ms, chip 1.63 ms, page 0.74 ms, load 9.7
+  vsync off, waiting for the chip 1920x1080@1 Medium rep 3: 206.3 fps, frame 4.85 ms, chip 2.39 ms, page 0.82 ms, load 9.4
+  vsync off, waiting for the chip 1920x1080@1 High rep 3: 181.7 fps, frame 5.50 ms, chip 6.49 ms, page 0.81 ms, load 8.9
+  vsync off, waiting for the chip 1920x1080@1 Ultra rep 3: 175.4 fps, frame 5.70 ms, chip 6.64 ms, page 0.80 ms, load 9.1
+
+## vsync off, waiting for the chip, page 1920x1080, device pixel ratio 1, renderer: ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version), 3 runs, medians
+
+| Level | Pixels | Frames/s | Frame ms | Slowest 1% ms | Longest ms | Page ms (match/move/draw) | Chip ms | Wait ms | Draw calls | Triangles | Programs | Textures | Tex MB | Targets MB |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Minimum | 1344x756 | 299.5 | 3.34 | 4.3 | 4.9 | 0.78 (0.08/0.17/0.53) | 1.32 | 2.50 | 57 | 161k | 33 | 51 | 91.6 | 35 |
+| Low | 1536x864 | 266.7 | 3.75 | 4.6 | 5.3 | 0.76 (0.08/0.17/0.51) | 1.63 | 2.90 | 59 | 182k | 33 | 51 | 91.6 | 46 |
+| Medium | 1920x1080 | 206.2 | 4.85 | 6.1 | 6.9 | 0.83 (0.09/0.17/0.58) | 2.38 | 3.89 | 63 | 192k | 33 | 51 | 91.6 | 71 |
+| High | 1920x1080 | 179.7 | 5.56 | 6.6 | 7.2 | 0.84 (0.10/0.16/0.58) | 6.49 | 4.59 | 70 | 268k | 33 | 54 | 91.6 | 96 |
+| Ultra | 1920x1080 | 172.8 | 5.79 | 6.8 | 7.9 | 0.83 (0.08/0.16/0.58) | 6.70 | 4.81 | 70 | 350k | 33 | 54 | 91.6 | 96 |
+
+Biggest textures (estimate): Mesh (MeshStandardMaterial) 2808x1920, about 27.4 MB; Supporters (ShaderMaterial) 1024x768, about 4.0 MB; SkinnedMesh (MeshStandardMaterial) 1024x512, about 2.7 MB; SkinnedMesh (MeshStandardMaterial) 1024x512, about 2.7 MB; SkinnedMesh (MeshStandardMaterial) 1024x512, about 2.7 MB; SkinnedMesh (MeshStandardMaterial) 1024x512, about 2.7 MB
+
+  vsync off, waiting for the chip 1920x1080@2 Minimum rep 1: 298.1 fps, frame 3.35 ms, chip 1.33 ms, page 0.90 ms, load 9.3
+  vsync off, waiting for the chip 1920x1080@2 Low rep 1: 226.4 fps, frame 4.42 ms, chip 1.97 ms, page 0.84 ms, load 8.8
+  vsync off, waiting for the chip 1920x1080@2 Medium rep 1: 184.9 fps, frame 5.41 ms, chip 2.77 ms, page 0.85 ms, load 8.8
+  vsync off, waiting for the chip 1920x1080@2 High rep 1: 128.5 fps, frame 7.78 ms, chip 10.45 ms, page 1.03 ms, load 9.3
+  vsync off, waiting for the chip 1920x1080@2 Ultra rep 1: 106.1 fps, frame 9.42 ms, chip 13.48 ms, page 1.00 ms, load 9.3
+  vsync off, waiting for the chip 1920x1080@2 Minimum rep 2: 273.8 fps, frame 3.65 ms, chip 1.32 ms, page 0.89 ms, load 9.7
+  vsync off, waiting for the chip 1920x1080@2 Low rep 2: 226.8 fps, frame 4.41 ms, chip 1.91 ms, page 0.88 ms, load 10.2
+  vsync off, waiting for the chip 1920x1080@2 Medium rep 2: 182.9 fps, frame 5.47 ms, chip 2.78 ms, page 0.87 ms, load 11.1
+  vsync off, waiting for the chip 1920x1080@2 High rep 2: 115.5 fps, frame 8.66 ms, chip 12.34 ms, page 0.97 ms, load 10.6
+  vsync off, waiting for the chip 1920x1080@2 Ultra rep 2: 108.1 fps, frame 9.25 ms, chip 13.11 ms, page 1.00 ms, load 10.8
+  vsync off, waiting for the chip 1920x1080@2 Minimum rep 3: 289.5 fps, frame 3.45 ms, chip 1.32 ms, page 0.82 ms, load 11.1
+  vsync off, waiting for the chip 1920x1080@2 Low rep 3: 232.1 fps, frame 4.31 ms, chip 1.92 ms, page 0.85 ms, load 10.9
+  vsync off, waiting for the chip 1920x1080@2 Medium rep 3: 191.8 fps, frame 5.21 ms, chip 2.41 ms, page 0.95 ms, load 10.7
+  vsync off, waiting for the chip 1920x1080@2 High rep 3: 125.3 fps, frame 7.98 ms, chip 10.91 ms, page 0.99 ms, load 11.4
+  vsync off, waiting for the chip 1920x1080@2 Ultra rep 3: 107.7 fps, frame 9.28 ms, chip 13.15 ms, page 1.01 ms, load 11.9
+
+## vsync off, waiting for the chip, page 1920x1080, device pixel ratio 2, renderer: ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version), 3 runs, medians
+
+| Level | Pixels | Frames/s | Frame ms | Slowest 1% ms | Longest ms | Page ms (match/move/draw) | Chip ms | Wait ms | Draw calls | Triangles | Programs | Textures | Tex MB | Targets MB |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Minimum | 1344x756 | 289.5 | 3.45 | 4.6 | 5.3 | 0.89 (0.09/0.18/0.55) | 1.32 | 2.57 | 57 | 161k | 33 | 51 | 91.6 | 35 |
+| Low | 1728x972 | 226.8 | 4.41 | 5.6 | 6.4 | 0.85 (0.09/0.18/0.58) | 1.92 | 3.40 | 59 | 182k | 33 | 51 | 91.6 | 58 |
+| Medium | 2160x1215 | 184.9 | 5.41 | 7.0 | 7.8 | 0.87 (0.09/0.18/0.61) | 2.77 | 4.42 | 63 | 192k | 33 | 51 | 91.6 | 90 |
+| High | 2880x1620 | 125.3 | 7.98 | 11.2 | 11.8 | 0.99 (0.09/0.18/0.72) | 10.91 | 6.94 | 70 | 268k | 33 | 54 | 91.6 | 217 |
+| Ultra | 3840x2160 | 107.7 | 9.28 | 11.8 | 12.6 | 1.00 (0.09/0.18/0.72) | 13.15 | 8.20 | 70 | 350k | 33 | 54 | 91.6 | 385 |
+
+Biggest textures (estimate): Mesh (MeshStandardMaterial) 2808x1920, about 27.4 MB; Supporters (ShaderMaterial) 1024x768, about 4.0 MB; SkinnedMesh (MeshStandardMaterial) 1024x512, about 2.7 MB; SkinnedMesh (MeshStandardMaterial) 1024x512, about 2.7 MB; SkinnedMesh (MeshStandardMaterial) 1024x512, about 2.7 MB; SkinnedMesh (MeshStandardMaterial) 1024x512, about 2.7 MB
+

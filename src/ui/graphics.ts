@@ -4,6 +4,8 @@
  */
 const levels = ['Minimum', 'Low', 'Medium', 'High', 'Ultra'] as const;
 export type GraphicsLevel = (typeof levels)[number];
+/** Every level, lowest first (the speed test, src/host/bench.ts, walks them). */
+export const GRAPHICS_LEVELS: readonly GraphicsLevel[] = levels;
 type Choice = 'Auto' | GraphicsLevel;
 const storageKey = 'shoot-habibi.graphics';
 /** Frame time (ms) a level must hold to count as smooth: 60 Hz, with one missed refresh allowed in the short sample. */
@@ -26,6 +28,10 @@ function preference(): Choice {
 
 /** Average actual display intervals. Skip canvas reallocations and the initial shader compilation. */
 export class Graphics {
+  /**
+   * The newest instance. The stage builds its own `Graphics`, so the speed test (src/host/bench.ts) reaches it here. Nothing else reads it.
+   */
+  static current: Graphics | null = null;
   private readonly overlay = document.getElementById('overlay')!;
   private readonly buttons = document.querySelectorAll<HTMLButtonElement>('#graphicsSeg button');
   private readonly times: Partial<Record<GraphicsLevel, number>> = {};
@@ -50,6 +56,30 @@ export class Graphics {
     }
     this.select(this.choice);
     document.addEventListener('visibilitychange', this.resetSample);
+    Graphics.current = this;
+  }
+
+  /**
+   * For the speed test: start Auto's own probe now, whatever was stored, and store nothing. Same code path as a first visit.
+   */
+  benchAuto(): void {
+    for (const level of levels) delete this.times[level];
+    this.select('Auto');
+  }
+
+  /** For the speed test: hold one level (Minimum too) with no probing and no automatic step down. Stores nothing. */
+  benchHold(level: GraphicsLevel): void {
+    this.select(level);
+  }
+
+  /** True while Auto is still walking up the levels to find the one to keep. */
+  get probingNow(): boolean {
+    return this.probing;
+  }
+
+  /** What Auto's probe saw so far: milliseconds a frame at each level it has tried. */
+  probeTimes(): Partial<Record<GraphicsLevel, number>> {
+    return { ...this.times };
   }
 
   private select(choice: Choice): void {
