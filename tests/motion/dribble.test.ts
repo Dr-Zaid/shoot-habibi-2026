@@ -118,8 +118,10 @@ describe('the touch rhythm is on the gait clock', () => {
       const r = run(c);
       const settled = r.pushes.filter((i) => r.steps[i]!.segment === 'dribble');
       const period = (r.steps[settled[settled.length - 1]!]!.t - r.steps[settled[0]!]!.t) / (settled.length - 1);
-      const stride = (2 * stepLength(c.speed)) / c.speed;
-      rows.push(`${group(c)} ${fmt(c.speed)} m/s: ${fmt(period, 3)} s (stride ${fmt(stride, 3)} s)`);
+      // his real speed: with the ball a full sprint is slower than without it (Round 7: 0.90 of his top at dribbling 75)
+      const speed = r.steps[settled[settled.length - 1]!]!.speed;
+      const stride = (2 * stepLength(speed)) / speed;
+      rows.push(`${group(c)} ${fmt(speed)} m/s: ${fmt(period, 3)} s (stride ${fmt(stride, 3)} s)`);
       expect(Math.abs(period - stride) / stride, r.name).toBeLessThan(0.03);
     }
     console.log(`[step5] push period measured: ${rows.join('; ')}; before (own clock): 0.45 s at walk and jog, 0.30 s at sprint`);

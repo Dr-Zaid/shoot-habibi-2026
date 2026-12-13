@@ -37,6 +37,8 @@ describe('support play: a person has the ball and teammates offer options', () =
   it('the three supporters take the three roles (ahead, square, behind), at a sensible distance, one on each side of the carrier or spread', () => {
     const m = new Match(HOME_TEST, AWAY_TEST, { seed: 4, kickoffTeam: 0, humans: [{ team: 0 }] });
     const w = m.world;
+    // (Round 7: the kick-off now waits for the whistle and its taker; the scene is set once it has been played, as it was before)
+    for (let i = 0; i < 12 * SECOND && m.kickoffSetup; i++) m.step([], [NO_INPUT]);
     for (let i = 0; i < 20; i++) m.step([], [NO_INPUT]);
     const c = m.controlled(0);
     w.placePlayer(c, -5, 0, 0);

@@ -790,6 +790,9 @@ export function runTrace(def: TraceDef): TraceStep[] {
     world.ball.owner = 0;
     world.setRestartLock(0, true);
   }
+  // a trace without the ball keeps it out of his way (the world starts with it on the centre spot, on the line traces 1 and 6 run along:
+  // picked up there, it held him to the speed with the ball)
+  if (!def.withBall && !def.throwIn && !(def.p2 && def.p2Ball)) world.placeBall(0, SIM.pitch.width / 2 - 4);
   if (def.withBall) {
     world.ball.x = def.startX + Math.cos(def.startHeading) * SIM.possession.gapWalk;
     world.ball.y = def.startY + Math.sin(def.startHeading) * SIM.possession.gapWalk;

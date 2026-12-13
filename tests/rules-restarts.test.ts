@@ -622,8 +622,8 @@ describe('set-ups in whole matches', () => {
   });
 
   it('half-time in the middle of a set-up cancels it: the kick-off takes over, nothing stays locked', () => {
-    // (seed 2: in seed 1 a foul happened on the very step the ball was put out, once the ball cost the carrier speed (Round 7, A); the sim changed, not the rule)
-    const m = newMatch({ halfMinutes: 3, seed: 2 });
+    // (the seed only has to give a throw-in that is still being set up at half-time; Round 7 changed the flow twice, seed 1 does again after the merge)
+    const m = newMatch({ halfMinutes: 3, seed: 1 });
     while (m.stepInHalf < m.halfSteps - 40) m.step();
     sendOut(m, 0, W / 2 + 0.3, 3);
     let sawSetPiece = false;

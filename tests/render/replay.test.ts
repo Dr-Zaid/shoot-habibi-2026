@@ -71,9 +71,11 @@ function tapeMatch(seed: number, pick: (m: Match) => boolean): Taped | null {
   return { rec, skeletons, facts, match: m, seed, headed };
 }
 
+// (Round 7 merge: seed 6's first goal became a tackle that rolled the ball in, with no kick to find; the fourth tape now takes the first goal
+// struck by a kick in the two seconds before it, which is what this tape is for)
 const goals: Taped[] = [];
 beforeAll(() => {
-  goals.push(tape(1, (m) => m.world.ball.inNet === -1), tape(1, (m) => m.world.ball.inNet === 1), tape(4, (m) => Math.abs(m.world.lastKick.y) > 8), tape(6, () => true));
+  goals.push(tape(1, (m) => m.world.ball.inNet === -1), tape(1, (m) => m.world.ball.inNet === 1), tape(4, (m) => Math.abs(m.world.lastKick.y) > 8), tape(6, (m) => m.world.lastKick.step >= m.world.steps - 120));
 }, 60_000);
 
 describe('the recorder', () => {
@@ -261,9 +263,9 @@ describe('slow motion', () => {
 
 describe('the director', () => {
   it('finds the kick, the man and the net in real goals', () => {
-    for (const { rec, facts, headed } of goals) {
+    for (const { rec, facts, headed, seed } of goals) {
       const s = tellGoal(rec, facts);
-      expect(rec.kicker(s.contact)).toBe(facts.scorer);
+      expect(rec.kicker(s.contact), `seed ${seed}, goal frame ${facts.frame}, contact ${s.contact}, scorer ${facts.scorer}`).toBe(facts.scorer);
       expect(s.contact).toBeLessThan(s.frame);
       expect(s.hit).toBeGreaterThan(s.frame);
       expect(Math.abs(s.crossY)).toBeLessThan(SIM.goal.width / 2);

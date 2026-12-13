@@ -61,9 +61,14 @@ function play(seed: number, withOfficials: boolean): Run {
       const dBall = Math.hypot(ref.x - b.x, ref.y - b.y);
       r.minToBall = Math.min(r.minToBall, dBall);
       for (const p of w.players) if (p.active) r.minToPlayer = Math.min(r.minToPlayer, Math.hypot(ref.x - p.x, ref.y - p.y));
-      if (!w.dead && w.restartLock === null && b.inNet === 0) r.live.push(dBall);
-      if (dBall <= 30) r.within30++;
-      else if (dBall > 40) r.beyond40++;
+      // live play only (Round 7 merge): after a goal everybody now walks back for a kick-off while the ball waits on the centre spot, and the
+      // referee walks with them, so a dead ball says nothing about keeping up with play
+      const live = !w.dead && w.restartLock === null && b.inNet === 0 && m.kickoffSetup === null;
+      if (live) {
+        r.live.push(dBall);
+        if (dBall <= 30) r.within30++;
+        else if (dBall > 40) r.beyond40++;
+      }
       if (last) {
         const speed: number = Math.hypot(ref.x - last.x, ref.y - last.y) / SIM.dt;
         const v = speed;
@@ -119,7 +124,7 @@ describe('the referee keeps out of the way', () => {
   it('prints the figures', () => {
     for (const seed of SEEDS) {
       const r = run(seed);
-      console.log(`seed ${seed}: frames ${r.frames}, min to ball ${r.minToBall.toFixed(2)} m, min to a player ${r.minToPlayer.toFixed(2)} m, within 30 m ${(100 * r.within30 / r.frames).toFixed(2)} %, beyond 40 m ${r.beyond40}, live median ${median(r.live).toFixed(1)} m (p10 ${pct(r.live, 0.1).toFixed(1)}, p90 ${pct(r.live, 0.9).toFixed(1)}), over 8 m/s ${(100 * r.over8 / r.frames).toFixed(2)} %, jumps ${r.jumps}, assistants level median ${median(r.levelErr).toFixed(2)} m (p80 ${pct(r.levelErr, 0.8).toFixed(1)}), goal walks ${JSON.stringify(r.goalWalks.map((w) => [Math.round(w.from), Math.round(w.to)]))}`);
+      console.log(`seed ${seed}: frames ${r.frames}, min to ball ${r.minToBall.toFixed(2)} m, min to a player ${r.minToPlayer.toFixed(2)} m, within 30 m in live play ${(100 * r.within30 / r.live.length).toFixed(2)} %, beyond 40 m ${r.beyond40}, live median ${median(r.live).toFixed(1)} m (p10 ${pct(r.live, 0.1).toFixed(1)}, p90 ${pct(r.live, 0.9).toFixed(1)}), over 8 m/s ${(100 * r.over8 / r.frames).toFixed(2)} %, jumps ${r.jumps}, assistants level median ${median(r.levelErr).toFixed(2)} m (p80 ${pct(r.levelErr, 0.8).toFixed(1)}), goal walks ${JSON.stringify(r.goalWalks.map((w) => [Math.round(w.from), Math.round(w.to)]))}`);
     }
   }, 240_000);
 
@@ -137,8 +142,11 @@ describe('the referee keeps out of the way', () => {
       const r = run(seed);
       // (a ball that is hit across the pitch at 15 to 22 m/s outruns a man who sprints at 7.8 m/s: the plan's "always within 30 m" cannot hold
       // for a human-speed referee; these are the figures that do, and they are printed above)
-      expect(r.within30 / r.frames).toBeGreaterThan(0.985);
-      expect(r.beyond40 / r.frames).toBeLessThan(0.001);
+      // Round 7 merge: keepers now kick long out of their hands and a man with the ball runs at 7.65 m/s; traced in seed 3, every frame
+      // still beyond 30 m is the referee at full sprint (7.7 to 7.8 m/s) after a long ball switched 40 m across the pitch at about 13 m/s.
+      // So: never beyond 40 m in live play (stricter than before), and within 30 m in at least 97.5 % of it (it was 98.5 % of all frames).
+      expect(r.within30 / r.live.length).toBeGreaterThan(0.975);
+      expect(r.beyond40).toBe(0);
     }
   }, 240_000);
 

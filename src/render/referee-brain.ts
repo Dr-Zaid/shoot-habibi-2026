@@ -252,8 +252,17 @@ export class Officials {
     const b = world.ball;
     // look a little ahead of a moving ball (the referee reads the play), and trail the way it goes
     const fast = clamp((Math.hypot(this.bvx, this.bvy) - 4) / 5, 0, 1); // a ball that is really travelling: he goes to where it is going
-    const look = 1.1 + 0.8 * fast;
-    const ax = clamp(b.x + clamp(this.bvx * look, -30, 30), -L / 2, L / 2);
+    let look = 1.1 + 0.8 * fast;
+    let reach = 30;
+    // a ball in the air (a keeper's long kick, a long pass, a clearance): he runs for where it will come down, as a referee reads a long
+    // ball, instead of chasing it (time to land without drag; the air slows it, so a little short of the vacuum landing)
+    if (b.z > 0.5 && b.vz > -20) {
+      const g = 9.81;
+      const t = (b.vz + Math.sqrt(b.vz * b.vz + 2 * g * b.z)) / g;
+      look = Math.max(look, 0.85 * t);
+      reach = 50;
+    }
+    const ax = clamp(b.x + clamp(this.bvx * look, -reach, reach), -L / 2, L / 2);
     const ay = clamp(b.y + clamp(this.bvy * look, -W, W), -W / 2, W / 2);
     this.lead += (clamp(this.bvx, -9, 9) - this.lead) * 0.04;
     // the diagonal runs from one corner to the opposite one, the side he stands on changes slowly (no flicker when the ball crosses it)
@@ -381,8 +390,9 @@ export class Officials {
     dvy = this.wy;
     let want = Math.hypot(dvx, dvy);
     want = Math.min(want, vcap);
-    // a far run is a sprint only when it is a long way; otherwise a jog
-    if (want > REF.jog && d < 9) want = Math.max(REF.jog, Math.min(want, 2 + d * 0.5));
+    // a far run is a sprint only when it is a long way; otherwise a jog. Not when the referee is far behind the play (`urgent`): then his
+    // target runs on with the ball a few metres in front of him, and a jog towards it would leave him 30 m behind for seconds on end
+    if (want > REF.jog && d < 9 && !(keepClear && this.urgent)) want = Math.max(REF.jog, Math.min(want, 2 + d * 0.5));
 
     let hd = want > 0.05 ? Math.atan2(dvy, dvx) : m.heading;
     let diff = wrap(hd - m.heading);
