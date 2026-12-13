@@ -1,3 +1,4 @@
+import { flagWeight } from './actions';
 /**
  * The movement review page: one player on an empty pitch, drawn from the solver's own output.
  * Step 1 drew a stick figure (lines and joint dots); step 7 draws the body (src/render/character.ts). The button
@@ -399,6 +400,14 @@ function toThree(out: THREE.Vector3, o: number): THREE.Vector3 {
   return out.set(fk.pos[o]!, fk.pos[o + 2]!, -fk.pos[o + 1]!);
 }
 
+const flag = new THREE.Group();
+const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.49), new THREE.MeshBasicMaterial({ color: 0xfef4be }));
+pole.position.y = 0.22;
+const cloth = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.21, 0.012), new THREE.MeshBasicMaterial({ color: 0xff830f }));
+cloth.position.set(0.13, 0.36, 0);
+flag.add(pole, cloth);
+scene.add(flag);
+
 function drawFigure(): void {
   forwardKinematics(skel, pose, fk);
   const bodyMode = state.mode === 'body';
@@ -407,6 +416,11 @@ function drawFigure(): void {
   nose.visible = figure.visible;
   shadow.visible = !bodyMode;
   placePair();
+  flag.visible = state.action === 'flag';
+  if (flag.visible) {
+    toThree(flag.position, J.wristR * 3).add(humanAt);
+    flag.rotation.x = Math.PI * (0.94 - 0.9 * flagWeight(state.frame));
+  }
   const both = showsBoth();
   const showHuman = bodyMode && !isLineup && !!human && state.bodies !== 'old';
   body.root.visible = bodyMode && !isLineup && (both || !showHuman);
@@ -537,6 +551,11 @@ function placeCamera(which: CameraName, aspect: number): void {
       camera.position.set(px + dist * Math.cos(t), lookH + 0.15, pz - dist * Math.sin(t));
       camera.lookAt(px, lookH, pz);
     }
+  } else if (which === 'side34' && state.action === 'flag') {
+    camera.fov = GAME_FOV;
+    const d = 1.65 / Math.tan(GAME_FOV * Math.PI / 360);
+    camera.position.set(px + d * 0.8, 1.55, pz + d * 0.6);
+    camera.lookAt(px, 1.34, pz);
   } else if (which === 'side34') {
     camera.fov = GAME_FOV;
     const dist = roomy(skel.height / SIDE_FILL / (2 * Math.tan((GAME_FOV * Math.PI) / 360)), GAME_FOV);

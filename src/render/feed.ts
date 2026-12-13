@@ -405,11 +405,14 @@ export class SolverFeed {
     const released = r.player === i && r.step === world.steps - 1 && r.kind !== 'throw' && r.part === 'foot';
     v.canKick = (b.owner === i || (b.owner < 0 && Math.hypot(b.x - p.x, b.y - p.y) <= SIM.kick.kickReach)) && b.z <= 0.8 && b.inNet === 0;
     v.strongFoot = p.strongFoot === 'left' ? 0 : 1;
-    v.chargeStyle = chargeKind ? styleOf(chargeKind) : INSTEP;
+    const style: string = k.active ? k.style : world.strikeStyle[i] ?? 'plain';
+    v.finish = (k.active ? k.kind : chargeKind) !== 'shoot' ? 'plain'
+      : style === 'chip' ? 'chip' : style === 'finesse' || style === 'curl' ? 'finesse' : 'plain';
+    v.chargeStyle = v.finish === 'finesse' ? SIDE_FOOT : chargeKind ? styleOf(chargeKind) : INSTEP;
     v.charge = chargeKind ? Math.min(1, chargeTime / HOLD_MAX[chargeKind]) : 0;
     v.chargeTime = chargeKind ? chargeTime : 0;
     v.pending = k.active;
-    v.style = styleOf(k.kind);
+    v.style = v.finish === 'finesse' ? SIDE_FOOT : styleOf(k.kind);
     v.foot = k.foot === 'left' ? 0 : 1;
     v.stepsLeft = k.stepsLeft;
     v.steps = k.steps;

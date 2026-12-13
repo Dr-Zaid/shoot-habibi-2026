@@ -4,3 +4,9 @@
 Adjusted foot placement on starts, stops, turns and strikes. Added pace and height variation, fatigue, incoming pass checks, off-ball scans, possession loss and a braced recovery. Compared 13 sheets with `01-before/`. All 1,145 tests passed.
 
 Reviewed headless captures in `making-of/stages/07-codex/shots/01-after/`. Frame ms on M1 Max at 1440×810, DPR 1, uncapped, Minimum through Ultra in order — 3.61 / 2.95 / 3.73 / 4.13 / 4.46. Fast verification including timing, production build and chunk budgets passed.
+
+## 2. Animate shot finishes, distribution and official signals · 2026-12-13
+
+Chip and open side-foot finishes, lower keeper release, drop to long kick, official arm motion and a full flag arc. Finesse preview uses curl. Official integration and the change from a hand roll to a foot pass depend on Claude’s hooks requested on the board. Use `framed-flag` for the full view.
+
+Reviewed headless captures in `making-of/stages/07-codex/shots/02-after/`. Frame ms on M1 Max at 1440×810, DPR 1, uncapped, Minimum through Ultra in order — 3.48 / 2.91 / 3.64 / 4.24 / 4.17. Fast verification including timing, production build and chunk budgets passed.

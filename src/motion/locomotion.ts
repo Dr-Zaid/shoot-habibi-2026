@@ -742,6 +742,7 @@ export class Locomotion {
   kickMode = 0;
   /** The kicking foot (0 left, 1 right) and the style of the current or last kick. */
   kickFoot = 1;
+  private finish: KickView['finish'];
   kickStyle: KickStyle = INSTEP;
   /** Steps since the kick began, and the step of contact (-1 until the button is let go). */
   kickStep = 0;
@@ -3030,6 +3031,7 @@ export class Locomotion {
     this.kickStep = 0;
     this.kickContactStep = -1;
     this.kickFoot = mode === 1 ? view.strongFoot : view.foot;
+    this.finish = view.finish;
     this.kickStyle = mode === 1 ? view.chargeStyle : view.style;
     this.kPStepped = false;
     this.kHopDone = false;
@@ -3098,6 +3100,7 @@ export class Locomotion {
         this.kFpitch0[pf] = this.footPitch[pf]!;
       }
     }
+    this.finish = view.finish;
     if (view.style !== this.kickStyle || view.foot !== this.kickFoot) {
       // (charged with another button): the striking point is redefined where the foot is now
       this.kickStyle = view.style;
@@ -3368,17 +3371,18 @@ export class Locomotion {
       this.kLand = n + Math.max(1, Math.ceil(left - 1e-6));
       this.kTop = Math.min(this.kTop, Math.max(n, this.kLand - K.landMin), Math.max(n, contactAt + Math.round((this.kLand - contactAt) * K.topShare)));
     }
-    const plantarC = K.plantarContact[st]!;
+    const chip = this.finish === 'chip';
+    const plantarC = chip ? 17 * DEG : K.plantarContact[st]!;
     const twistC = st === SIDE_FOOT ? ks * K.twistSide : 0;
     if (this.kState[kf] === K_STRIKE) {
       // the kicking hip's spot on the ground
       const sKx = -sPx;
       const sKy = -sPy;
       if (this.kickMode === 1) {
-        const back = (K.backReach[st] ?? 0.3) * k * charge;
+        const back = (chip ? 0.42 : 1) * (K.backReach[st] ?? 0.3) * k * charge;
         const hx = this.kP[0]! + sKx * this.hipHalf;
         const hy = this.kP[1]! + sKy * this.hipHalf;
-        const tz = 0.07 * k + (K.backLift[st] ?? 0.3) * k * charge;
+        const tz = 0.07 * k + (chip ? 0.55 : 1) * (K.backLift[st] ?? 0.3) * k * charge;
         // a shorter leg takes the wind-up a little more gently (step 7a: at 1.65 m the knee turned 25.3 degrees a step at its start)
         const wn = K.chargeFreq * Math.min(1, k);
         this.kC[0] = springStep(this.kC[0]!, this.kCv, 0, hx - ux * back, wn, dt);
@@ -3455,8 +3459,10 @@ export class Locomotion {
         this.kPlantar = lerp(plantarC, K.plantarFollow, smooth((n - contactAt) / Math.max(1, this.kTop - contactAt)));
         this.kTwist = twistC * (1 - smooth((n - contactAt) / Math.max(1, this.kTop - contactAt)));
         const t = (this.kTop - n) * dt;
-        const sKx = -sPx * this.hipHalf;
-        const sKy = -sPy * this.hipHalf;
+        if (chip) { ahead *= 0.64; up *= 0.56; }
+        const cross = this.finish === 'finesse' ? 0.24 * k : 0;
+        const sKx = sPx * (cross - this.hipHalf);
+        const sKy = sPy * (cross - this.hipHalf);
         // (Milestone 3: along the kick, but never further than `followMaxOff` from where he now runs: the simulation can
         // turn him away from the kick straight after it)
         const fa = heading + clamp(wrapPi(dirA - heading), -L.followMaxOff, L.followMaxOff);
@@ -3954,13 +3960,15 @@ export class Locomotion {
     // (Milestone 3: a kick behind him, as the simulation turns him away after it, fades the turn out rather than flipping it
     // from one side to the other)
     const off = wrapPi(dirA - this.kv[0]!);
-    const turn = clamp(off, -40 * DEG, 40 * DEG) * 0.5 * (1 - smooth((Math.abs(off) - 90 * DEG) / (60 * DEG)));
+    let turn = clamp(off, -40 * DEG, 40 * DEG) * 0.5 * (1 - smooth((Math.abs(off) - 90 * DEG) / (60 * DEG)));
     let pitch = K.trunkPitch[this.kickStyle] ?? 0;
     // a shot: over the ball at contact, then the trunk comes up as the leg swings up in front
     if (this.kickStyle === INSTEP && this.kickContactStep >= 0 && this.kickStep > this.kickContactStep) {
       const u = smooth((this.kickStep - this.kickContactStep) / Math.max(1, this.kTop - this.kickContactStep));
       pitch = lerp(pitch, K.trunkFollow, u);
     }
+    if (this.finish === 'chip') pitch = -13 * DEG;
+    if (this.finish === 'finesse') turn += sideOf(this.kickFoot) * 12 * DEG;
     // (the lean bends from low in the back, so the chest goes forward over the plant foot)
     const low = K.trunkLow[this.kickStyle] ?? 0.5;
     const roll = -this.kv[2]! * 0.5;

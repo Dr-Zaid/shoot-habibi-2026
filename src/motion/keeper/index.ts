@@ -493,7 +493,7 @@ export class KeeperLocomotion extends Locomotion {
       this.worldToChest(w.ballX, w.ballY, w.ballZ, -1);
       // (swung past his hip, not through it)
       const clearOf = w.out === OUT.roll ? -0.3 * this.size * smooth((w.outLeft - 1) / 3) : 0;
-      this.go3(BALL, p[9]!, Math.min(p[10]!, p[10]! + clearOf), p[11]!, Math.max(1, w.outLeft), 0.3);
+      this.go3(BALL, p[9]!, Math.min(p[10]!, p[10]! + clearOf), p[11]! + (w.out === OUT.punt ? 0.22 * smooth(w.outLeft / 6) : 0), Math.max(1, w.outLeft), 0.3);
     }
     if (this.lookN > 0) {
       this.worldToChest(w.ballX, w.ballY, w.ballZ, -1);
@@ -806,7 +806,7 @@ export class KeeperLocomotion extends Locomotion {
     const low = struck ? 1 : 0.35 + 0.35 * w.charge;
     this.upright(n);
     this.go(HZ, lerp(0.9, 0.6, low) * k, n, 0.06);
-    this.trunk(lerp(6, 32, low) * DEG, lerp(6, 30, low) * DEG, 0, struck ? 10 * DEG : -22 * DEG, n);
+    this.trunk(lerp(6, 36, low) * DEG, lerp(6, 30, low) * DEG, 0, struck ? 10 * DEG : -22 * DEG, n);
     this.feetAt(0.17);
     const c = Math.cos(this.s[FACE]!) * lerp(0.1, 0.34, low) * k;
     const s = Math.sin(this.s[FACE]!) * lerp(0.1, 0.34, low) * k;
@@ -840,13 +840,13 @@ export class KeeperLocomotion extends Locomotion {
       this.v.fill(0, BALL, BALL + 3);
     } else if (w.outLeft >= 0) {
       // (see `afterTrunk`)
-    } else if (w.out === OUT.roll) this.go3(BALL, lerp(0.1, -0.12, w.charge) * k, -0.34 * k, -0.42 * k, 12, 0.07);
-    else if (w.out === OUT.punt) this.go3(BALL, 0.46 * k, -0.05 * k, -0.16 * k, 12, 0.06);
+    } else if (w.out === OUT.roll) this.go3(BALL, lerp(0.23, 0.06, w.charge) * k, -0.21 * k, -0.5 * k, 12, 0.07);
+    else if (w.out === OUT.punt) this.go3(BALL, 0.48 * k, -0.09 * k, -0.09 * k, 12, 0.06);
     else this.go3(BALL, 0.245 * k, 0, (w.mode === KEEPER.ready ? -0.1 : -0.06) * k, Math.max(4, 16 - this.since), 0.1);
     this.gripIn = Math.max(0, this.gripIn - 1);
     const s = this.s;
-    if (w.out === OUT.punt && w.outLeft >= 0 && w.outLeft < 5) {
-      for (let f = 0; f < 2; f++) this.go3(PALM + f * 3, 0.36 * k, (f === 0 ? 1 : -1) * 0.42 * k, -0.14 * k, 10, 0.08);
+    if (w.out === OUT.punt && w.outLeft >= 0 && w.outLeft < 6) {
+      for (let f = 0; f < 2; f++) this.go3(PALM + f * 3, 0.29 * k, (f === 0 ? 1 : -1) * 0.49 * k, -0.07 * k, 10, 0.08);
       return;
     }
     if (w.out === OUT.roll) {
