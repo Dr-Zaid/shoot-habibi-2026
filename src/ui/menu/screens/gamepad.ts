@@ -25,6 +25,7 @@ export function gamepad(v: View): string {
     line(g.r1, g.finesse, g.finesseSay) +
     line(g.l1, g.chip, g.chipSay) +
     line(g.rightStick, g.aim, g.aimSay) +
+    line(g.view, g.camera, g.cameraSay) +
     line(g.options, g.pause) +
     `</ul></section>`;
   return `<div class="shade"></div><div class="board controls two gpad">${heading(g.heading, g.sub)}<div class="cols">${buttons}${more}</div><div class="foot">${button(v, 'back', c.back, 'big')}</div></div>${helpLine(v)}`;

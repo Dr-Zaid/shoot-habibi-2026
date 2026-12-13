@@ -2,6 +2,7 @@
 import { resolveKits } from '../../../render/kits';
 import { crest, key, marks, painting, phone, shirt } from '../art';
 import { cx, esc } from '../html';
+import { nextAngle } from '../../../render/camera-angles';
 import { getLang } from '../../lang';
 import { LESSON_STEPS } from '../lesson';
 import type { SideNumbers } from '../stats';
@@ -12,6 +13,18 @@ import { button, helpLine, type View } from '../view';
 
 const colours = (team: MenuTeam): string => `--bg:${team.kits.home.main};--ink:${inkOn(team.kits.home.main)}`;
 
+/**
+ * The camera's angle on the pause screen: one line, "Camera: TV", that goes to the next angle when pressed (a click, OK); left and right
+ * step through them too (it is a choice in the menu machine).
+ */
+function cameraButton(v: View): string {
+  const s = t.settings;
+  const now = v.s.options.camera;
+  const next = nextAngle(now);
+  const on = v.s.focus === 'camera';
+  return `<button type="button" tabindex="-1" data-f="camera" data-v="${next}" class="${cx('btn', 'cam', on && 'f')}"><i class="nq"></i><span>${s.camera}: <b>${s.cameras[now]}</b></span></button>`;
+}
+
 export function pause(v: View): string {
   const p = t.pause;
   const m = v.f.playing === 'match' ? v.match : null;
@@ -19,7 +32,7 @@ export function pause(v: View): string {
   const sure = v.s.armed;
   const fs = v.f.fullscreen ? button(v, 'fullscreen', v.f.fullscreen === 'on' ? lk.exitFullscreen : lk.fullscreen) : '';
   const list = m
-    ? `${button(v, 'resume', p.resume)}${v.f.canSubstitute ? button(v, 'subs', p.subs) : ''}${button(v, 'settings', p.settings)}${button(v, 'controls', p.controls)}${fs}${button(v, 'restart', sure === 'restart' ? p.restartSure : p.restart, sure === 'restart' ? 'sure' : '')}${button(v, 'quit', sure === 'quit' ? p.quitSure : p.quit, sure === 'quit' ? 'sure' : '')}`
+    ? `${button(v, 'resume', p.resume)}${v.f.canSubstitute ? button(v, 'subs', p.subs) : ''}${button(v, 'settings', p.settings)}${button(v, 'controls', p.controls)}${v.f.canZoom ? cameraButton(v) : ''}${fs}${button(v, 'restart', sure === 'restart' ? p.restartSure : p.restart, sure === 'restart' ? 'sure' : '')}${button(v, 'quit', sure === 'quit' ? p.quitSure : p.quit, sure === 'quit' ? 'sure' : '')}`
     : `${button(v, 'resume', p.resume)}${button(v, 'lesson', p.lesson)}${button(v, 'controls', p.controls)}${button(v, 'settings', p.settings)}${fs}${button(v, 'quit', p.quit)}`;
   return `<div class="shade left"></div><div class="pauseBox"><h1>${p.heading}</h1>${line}<nav class="list">${list}</nav></div>${helpLine(v)}`;
 }

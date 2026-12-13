@@ -11,7 +11,7 @@
  *   Square   / X         shoot, tackle     R1 / RB   with Shoot: finesse (curls the way the right stick is pushed)
  *   Triangle / Y         through, switch   L1 / LB   with Shoot: chip
  *   Circle   / B         long ball, help   right stick  aims penalties and free kicks, and the keeper's dive
- *   Options  / Menu      pause
+ *   Options  / Menu      pause             View / Share / Select   the next camera angle
  * In a menu the same controller is arrows, OK (Cross / A) and Back (Circle / B), like a phone.
  */
 import { AIM } from '../sim/aim';
@@ -74,6 +74,8 @@ export interface Mapped {
   held: boolean;
   /** Options is down. */
   start: boolean;
+  /** View / Share / Select is down (button 8 of the standard mapping): the camera's next angle. */
+  select: boolean;
 }
 
 /** What a controller says right now. `menu`: the screen is a menu, where Cross is OK and Circle is Back. */
@@ -122,7 +124,7 @@ export function mapGamepad(pad: PadLike, menu: boolean): Mapped {
   let held = false;
   for (let i = 0; i < pad.buttons.length && !held; i++) held = down(pad, i);
   const any = held || Math.hypot(pad.axes[0] ?? 0, pad.axes[1] ?? 0) > 0.5 || aimed;
-  return { stickX: Math.round(x * 127) || 0, stickY: Math.round(y * 127) || 0, buttons, tilt, aim, any, held, start: down(pad, GP.start) };
+  return { stickX: Math.round(x * 127) || 0, stickY: Math.round(y * 127) || 0, buttons, tilt, aim, any, held, start: down(pad, GP.start), select: down(pad, GP.select) };
 }
 
 /** PlayStation, Xbox, Nintendo or some other make, from the id string the browser gives (the vendor number is the dependable part). */
@@ -231,6 +233,8 @@ interface Entry {
   menuSeen: boolean;
   /** The Options button was down at the last look. */
   startWas: boolean;
+  /** The View / Share / Select button was down at the last look. */
+  selectWas: boolean;
   told: 'full' | 'unsupported' | null;
 }
 
@@ -240,6 +244,8 @@ export interface HubHooks {
   /** The pads the browser knows right now (`navigator.getGamepads()`), by index. */
   pads(): ArrayLike<PadLike | null>;
   notify(e: PadEvent): void;
+  /** A seated controller's View / Share / Select was pressed (the camera's next angle). Like Options, never held back. */
+  view?(player: number): void;
 }
 
 export class GamepadHub {
@@ -267,7 +273,7 @@ export class GamepadHub {
   }
 
   connected(pad: PadLike): void {
-    this.entries.set(pad.index, this.entries.get(pad.index) ?? { pad, link: null, armed: false, menuSeen: false, startWas: false, told: null });
+    this.entries.set(pad.index, this.entries.get(pad.index) ?? { pad, link: null, armed: false, menuSeen: false, startWas: false, selectWas: false, told: null });
     this.tryJoin(pad.index, pad);
   }
 
@@ -320,7 +326,7 @@ export class GamepadHub {
       let e = this.entries.get(pad.index);
       if (!e) {
         // a controller the browser showed us without the event (a page that loaded with it already awake)
-        this.entries.set(pad.index, (e = { pad, link: null, armed: false, menuSeen: false, startWas: false, told: null }));
+        this.entries.set(pad.index, (e = { pad, link: null, armed: false, menuSeen: false, startWas: false, selectWas: false, told: null }));
         this.tryJoin(pad.index, pad);
         e = this.entries.get(pad.index)!;
       }
@@ -346,6 +352,8 @@ export class GamepadHub {
       if (m.aim) link.pushAim(m.aim, nowMs);
       if (m.start && !e.startWas) link.say({ t: 'pause' });
       e.startWas = m.start;
+      if (m.select && !e.selectWas) this.hooks.view?.(link.player);
+      e.selectWas = m.select;
     }
   }
 }

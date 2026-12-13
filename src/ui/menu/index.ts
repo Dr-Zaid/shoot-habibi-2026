@@ -11,6 +11,7 @@ import { PadNav, type PauseKey, type PauseMenu } from '../../host/pause';
 import type { PadState } from '../../net/protocol';
 import type { Difficulty } from '../../sim/ai';
 import type { HalfMinutes, Match } from '../../sim/match';
+import type { CameraAngle } from '../../render/camera-angles';
 import { key as keycap } from './art';
 import { patch } from './html';
 import { Lesson } from './lesson';
@@ -60,6 +61,8 @@ export interface MatchChoice {
 export interface StageHooks {
   /** 1 is the normal view, smaller is nearer. */
   cameraZoom?: number;
+  /** The match camera's angle (src/render/camera-rig.ts). */
+  cameraAngle?: CameraAngle;
   /** True on the title: a slow drift round the stadium instead of following the ball. */
   flyover?: boolean;
   setMarkerColours?: (one: number, two: number) => void;
@@ -116,7 +119,7 @@ const KEYS: Record<string, PauseKey> = {
   ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', KeyW: 'up', KeyS: 'down', KeyA: 'left', KeyD: 'right',
   Enter: 'confirm', NumpadEnter: 'confirm', Space: 'confirm', Escape: 'back', Backspace: 'back',
 };
-const ZOOMS = { near: 0.84, normal: 1, far: 1.25 } as const;
+const ZOOMS = { near: 0.8, normal: 1, far: 1.3 } as const;
 /** The last whistle is shown over the pitch this long before the result screen opens. */
 const RESULT_AFTER_MS = 2600;
 const CLOSE_MS = 470;
@@ -295,6 +298,16 @@ export class Front {
   clean(player: 0 | 1, state: PadState): PadState {
     const h = (this.held[player]! &= state.buttons);
     return h === 0 ? state : { ...state, buttons: state.buttons & ~h };
+  }
+
+  /**
+   * The V key or a controller's View button: the match camera turns to its next angle, and the choice is remembered. Returns the new angle,
+   * or null when the scene has no camera to turn.
+   */
+  cycleCamera(): CameraAngle | null {
+    const before = this.options.camera;
+    this.send({ t: 'camera' });
+    return this.options.camera === before ? null : this.options.camera;
   }
 
   /** A key on the keyboard. True: it was the menu's. */
@@ -597,6 +610,7 @@ export class Front {
     this.coachKey = '';
     const stage = this.port.stage();
     if (stage?.cameraZoom !== undefined) stage.cameraZoom = ZOOMS[o.zoom];
+    if (stage?.cameraAngle !== undefined) stage.cameraAngle = o.camera;
     stage?.setMarkerColours?.(o.safeMarkers ? 0x56b4e9 : 0x3b82f6, o.safeMarkers ? 0xe69f00 : 0xef4444);
   }
 
