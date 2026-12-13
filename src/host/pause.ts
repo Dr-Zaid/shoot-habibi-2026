@@ -221,6 +221,8 @@ export interface PauseHost {
   cancel(team: 0 | 1, slot: number): void;
   /** The menu asks to be closed (Escape at the top level): the page resumes the match. */
   close(): void;
+  /** Shown under the list (the sound volumes). One element for the life of the page: the menu is drawn afresh at every key. */
+  footer?: HTMLElement;
 }
 
 const REASONS: Record<string, string> = {
@@ -329,5 +331,6 @@ export class PauseMenu {
     help.style.cssText = 'margin-top:4px;color:#8fa0b3;';
     help.textContent = 'Arrows move, Enter chooses, Esc goes back and then resumes. Phone: stick moves, Pass chooses, Shoot goes back, Pause resumes.';
     r.append(h, limits, cols, msg, help);
+    if (this.host.footer) r.append(this.host.footer);
   }
 }

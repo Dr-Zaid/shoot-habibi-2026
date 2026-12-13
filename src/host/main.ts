@@ -2,6 +2,7 @@
  * The computer page: lobby with QR, the room, the simulation loop, the scene, the debug overlay.
  */
 import qrcode from 'qrcode-generator';
+import { GameSound } from '../audio';
 import { AWAY_TEST, HOME_TEST } from '../data/teams';
 import { KeyboardController } from '../input/keyboard';
 import { BTN, padUrl } from '../net/protocol';
@@ -70,6 +71,7 @@ let lobbyHidden = false;
 let roomCode = '';
 let pad = '';
 let stage: Stage | null = null;
+let sound: GameSound | null = null;
 let stageError = '';
 /** The celebration and the replay after a goal (null while the 3D scene is off). */
 let goalShow: GoalShow | null = null;
@@ -234,6 +236,7 @@ function rebuildMatch(seedOverride?: number): void {
     ...(urlKickoff !== null ? { kickoffTeam: urlKickoff } : {}),
   });
   world = match.world;
+  sound?.watch(match);
   started = false;
   holdUntil = 0;
   fullTimeAt = 0;
@@ -339,6 +342,7 @@ function stepMatchOnce(inputs: (SimInput | null)[], feed: boolean, now: number):
   const m = match;
   if (!m || m.finished) return;
   m.step([], inputs);
+  sound?.step(m, now);
   const ev = m.lastEvents;
   if (feed) stage?.afterStep(m.world, ev.restart === 'kickoff');
   // after a goal: the celebration, then the replay with the match held. Messages that belong to the kick-off wait for it (`afterReplay`)
@@ -579,6 +583,7 @@ function frame(nowMs: number): void {
           (practiceModes[i] as ModeTracker).update((o < 0 ? 'loose' : o === i ? 'ours' : 'theirs') satisfies Holder);
         }
         stage?.afterStep(world);
+        sound?.practice(world, nowMs);
       });
     } else {
       acc = 0;
@@ -589,6 +594,8 @@ function frame(nowMs: number): void {
     }
   }
   drawFrame(frameDt);
+  sound?.setScene(goalShow?.holding ? 'replay' : 'live');
+  sound?.frame(nowMs, { playing: mode === 'match' ? started : lobbyHidden, paused, crowd: mode === 'match' });
 
   frames++;
   if (nowMs - fpsT >= 500) {
@@ -619,8 +626,15 @@ function matchSummary() {
   };
 }
 
+/** Where the ball is on the screen, for the sound: -1 left to 1 right, 0 near to 1 far. */
+function ballOnScreen(): { pan: number; far: number } | null {
+  const p = stage?.screenPositions(world);
+  return p?.ball ? { pan: (2 * p.ball.x) / p.width - 1, far: 1 - p.ball.y / p.height } : null;
+}
+
 function boot(): void {
   hud = new MatchHud();
+  sound = new GameSound({ lobby: document.getElementById('soundRow'), place: ballOnScreen });
   pauseMenu = new PauseMenu({
     view: (team) => (match as Match).squads.view(team),
     request: (team, slot, bench) => {
@@ -631,6 +645,7 @@ function boot(): void {
       match?.squads.cancel(team, slot);
     },
     close: () => setPaused(false),
+    footer: sound.row(),
   });
   hud.setTeams(HOME_TEST, AWAY_TEST);
   try {
@@ -757,6 +772,8 @@ function boot(): void {
     },
     /** The goal moment as it stands: the phase, the shot on screen and how fast it runs (for the replay sheets). */
     replay: () => goalShow?.state ?? null,
+    /** The state of the sound (blocked, running, which files arrived). */
+    sound: () => sound?.state() ?? null,
     /** The text of the match display, as shown. */
     hudText: () => document.getElementById('hud')?.textContent ?? '',
     get manual() {

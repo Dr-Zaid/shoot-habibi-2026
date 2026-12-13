@@ -17,7 +17,7 @@
     h1 { margin:0 0 6px; font-size:34px; letter-spacing:0.02em; }
     .sub { color:var(--dim); margin:6px 0 10px; }
     #qr { background:#fff; padding:14px; border-radius:12px; display:inline-block; line-height:0; }
-    #qr svg { width:clamp(140px, 98vh - 578px, 250px); height:clamp(140px, 98vh - 578px, 250px); display:block; }
+    #qr svg { width:clamp(140px, 98vh - 616px, 250px); height:clamp(140px, 98vh - 616px, 250px); display:block; }
     #roomCode { font:700 38px/1 ui-monospace, Menlo, monospace; letter-spacing:0.25em; margin:12px 0 4px; }
     #padUrl { color:var(--dim); font:14px ui-monospace, Menlo, monospace; word-break:break-all; margin-bottom:8px; }
     .players { display:flex; gap:12px; justify-content:center; margin:10px 0; }
@@ -47,7 +47,7 @@
     .opts .seg button { padding:6px 12px; font-size:13px; }
     #matchOpts.hidden { display:none; }
     #kickoff { margin-top:10px; background:var(--accent); color:#07220f; border:0; border-radius:999px; padding:12px 34px; font:700 17px/1 inherit; font-family:inherit; cursor:pointer; }
-    @media(max-height:700px) {
+    @media(max-height:776px) {
       .card { padding-block:10px; }
       h1 { font-size:25px; margin:0; }
       .seg, .opts { margin:1px 0; }
@@ -55,6 +55,20 @@
       #qr { padding:9px; }
     }
     #kickoff.hidden { display:none; }
+    /* sound: the volume row (lobby and pause menu), the chip that asks for a click, the credit for the crowd recording */
+    .sound { gap:14px; }
+    .sound label { display:inline-flex; align-items:center; gap:7px; }
+    .sound input[type=range] { width:84px; height:20px; margin:0; accent-color:var(--accent); cursor:pointer; }
+    .sound.muted label { opacity:0.4; }
+    .sound .mute { min-width:62px; background:transparent; color:var(--dim); border:1px solid var(--line); border-radius:999px; padding:6px 12px; font:600 13px/1 inherit; font-family:inherit; cursor:pointer; }
+    .sound .mute.on { background:var(--warn); border-color:var(--warn); color:#2a1100; }
+    #soundRow .sound > span:first-child { min-width:92px; text-align:right; }
+    #pauseMenu .sound { margin-top:10px; padding-top:8px; border-top:1px solid rgba(255,255,255,0.12); justify-content:flex-start; }
+    #pauseMenu .sound > span:first-child { min-width:0; }
+    #soundChip { position:fixed; right:12px; top:12px; z-index:15; display:none; background:rgba(8,11,16,0.72); color:var(--text); border:1px solid rgba(94,224,138,0.55); border-radius:999px; padding:8px 16px; font:600 13px/1.2 inherit; font-family:inherit; cursor:pointer; }
+    #soundChip.on { display:block; }
+    #soundCredit { position:absolute; left:12px; bottom:10px; max-width:max(170px, calc(50vw - 300px)); color:var(--dim); font-size:11px; opacity:0.8; }
+    #soundCredit a { color:inherit; }
     /* the match display: small, in the top left corner; nothing on the near side of the pitch */
     #hud { position:fixed; left:12px; top:12px; z-index:14; pointer-events:none; display:none; }
     #hud.on { display:block; }
@@ -89,6 +103,7 @@
       <div class="opts"><span>Graphics</span><span class="seg" id="graphicsSeg" role="group" aria-label="Graphics">
         <button value="Auto">Auto</button><button value="Low">Low</button><button value="Medium">Medium</button><button value="High">High</button><button value="Ultra">Ultra</button>
       </span></div>
+      <div id="soundRow"></div>
       <p class="sub">Scan with your phone camera to use it as the controller</p>
       <div id="qr"></div>
       <div id="roomCode">----</div>
@@ -98,6 +113,7 @@
       <button id="kickoff">Kick off</button>
       <div class="hint" id="kickoffHint">Enter also kicks off</div>
     </div>
+    <div id="soundCredit">Stadium crowd includes <a href="https://commons.wikimedia.org/wiki/File:WWS_FootballAustriavs.Sweden.ogg" target="_blank" rel="noopener">a recording</a> by Work With Sounds / Torsten Nilsson, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, edited</div>
   </div>
   <div id="hud"><div class="bar"><span class="chip" id="hudHomeChip"></span><span id="hudHome">HOM</span><span class="score" id="hudScore">0 - 0</span><span id="hudAway">AWY</span><span class="chip" id="hudAwayChip"></span><span class="clock" id="hudClock">00:00</span></div><div id="hudCaption"></div></div>
   <div id="result"><div class="t">Full time</div><div class="s" id="resultScore">0 - 0</div><button id="playAgain">Play again</button><div class="h">Enter, or a kick button on the phone</div></div>
