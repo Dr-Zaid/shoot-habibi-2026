@@ -94,6 +94,11 @@ export const AI = {
      * `restSeconds` before the next run.
      */
     behind: { carrierFrom: -12, spaceLimit: 40, past: 4, limit: 46, minAhead: 12, lineDepth: 8, minGap: 8, maxRun: 28, maxPass: 38, laneNeed: 2.5, seconds: 3.5, arrived: 2, restSeconds: 5 },
+    /**
+     * Round 7: while the carrier runs at goal (`AI.press.runnerSpeed`, `runnerAngle`) the team's block goes forward with him: its depth
+     * follows where the ball will be `pushLook` s on, so the men ahead of him stay ahead (and a striker gets within reach of a run in behind).
+     */
+    pushLook: 1.2,
   },
 
   run: {
@@ -130,9 +135,36 @@ export const AI = {
     strikerPenalty: 10,
     /** How long one tap of Call help lasts (s); held, it lasts as long as it is held. */
     helpSeconds: 1.5,
-    /** A person's man counts as the presser while he is no more than this much further from the carrier than the nearest teammate (m), within this range (m), and going for him. */
+    /**
+     * A person's man counts as the presser (`personPresses`) while he is no more than this much further from the carrier than the nearest
+     * teammate (m), within this range (m), not beaten (no more than `personBeaten` m on the wrong side of the carrier), and really engaging:
+     * running at him (`personRun` m/s of his own speed at him, the gap shrinking by `personClosing` m/s), or within `personOnHim` m and
+     * keeping up with him (the gap growing by no more than `personKeepUp` m/s) while moving or holding Press.
+     */
     personMargin: 2.5,
     personRange: 9,
+    personBeaten: 0.3,
+    personRun: 1.5,
+    personClosing: 1,
+    personOnHim: 3,
+    personKeepUp: 1,
+    /**
+     * A runner (Round 7): a carrier faster than `runnerSpeed` (m/s) heading within `runnerAngle` (rad) of the goal his opponents defend.
+     * The man who presses him is the one best placed to meet him where he is going (`runnerLead` s ahead at most, a second for each 8 m to
+     * him). A man who is not at least `goalSideNeed` m on the goal side of him cannot meet him: he counts as `beatenBase` m further off,
+     * and `beatenCost` m more for each metre short, up to `beatenMax`. So a goal-side centre-back or full-back steps out to meet him, and
+     * the next best covers behind. The block drops ahead of him: its depth follows where the ball will be `lineLook` s on.
+     */
+    runnerSpeed: 5.5,
+    runnerAngle: 1.0,
+    runnerLead: 0.8,
+    beatenBase: 8,
+    beatenCost: 1,
+    beatenMax: 16,
+    goalSideNeed: 1,
+    /** ... and when the level sends a second man (`DefenceValues.double`), it is the one still within this many m of the runner, level with him or gone past. */
+    alongside: 3.5,
+    lineLook: 1,
   },
 
   cover: {

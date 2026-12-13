@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SIM } from '../src/sim/config';
+import { BODY } from '../src/sim/body';
 import { inputFromPad } from '../src/sim/input';
 import { stickSpeed, stickValue } from '../src/sim/stick';
 import { setRolling } from '../src/sim/ballphysics';
@@ -304,7 +305,8 @@ describe('holding the ball (Fix 1)', () => {
       maxGap = Math.max(maxGap, Math.hypot(w.ball.x - p.x, w.ball.y - p.y));
       expect(w.ball.owner).toBe(0);
     }
-    expect(w.players[0]!.speed).toBeGreaterThan(8);
+    // (Round 7: the ball costs speed: his top speed with it is 0.90 of his own at dribbling 75, 7.65 m/s, where it was 8.5)
+    expect(w.players[0]!.speed).toBeGreaterThan(SIM.player.sprintSpeed * BODY.carryTop.mid - 0.05);
     expect(maxGap).toBeLessThan(1.1 + 0.13 + 0.05);
     expect(maxGap).toBeGreaterThan(1.0);
   });
@@ -558,7 +560,7 @@ describe('holding the ball (Fix 1)', () => {
     const sprintUp = () => {
       const w = holding();
       runFor(w, 4, inp({ x: 1, sprint: 1 }));
-      expect(w.players[0]!.speed).toBeGreaterThan(8.4);
+      expect(w.players[0]!.speed).toBeGreaterThan(SIM.player.sprintSpeed * BODY.carryTop.mid - 0.1); // his full sprint with the ball (Round 7)
       expect(w.ball.owner).toBe(0);
       return w;
     };

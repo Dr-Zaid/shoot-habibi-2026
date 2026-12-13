@@ -407,7 +407,11 @@ export class TeamBrain {
     const lean = this.style;
     const H = (this.attack ? T.widthIn + STYLE.widthIn * 2 * (lean.width - 0.5) : T.widthOut + STYLE.widthOut * 2 * (lean.width - 0.5)) / 2;
     const up = (lean.lineHeight - 0.5) * 2 * STYLE.line * (this.attack ? STYLE.lineIn : 1) + (this.attack ? 0 : (lean.pressing - 0.5) * 2 * STYLE.pressUp);
-    const bu = ball.x * dir;
+    // a runner coming at the block: it drops ahead of him, following where the ball will be; one of ours running at their goal: the team
+    // goes forward with him, so the men ahead stay ahead of him (Round 7)
+    const run = m.ballPlay === true ? (this.attack ? this.ownRunner(m, ball.owner) : this.runner(m, ball.owner)) : null;
+    const ru = run ? Math.cos(run.heading) * run.speed * dir : 0;
+    const bu = ball.x * dir + (run ? (this.attack ? Math.max(0, ru) * AI.support.pushLook : Math.min(0, ru) * AI.press.lineLook) : 0);
     const bv = ball.y * dir;
     const bTarget = clamp((this.attack ? bu - T.attackBallShare * L : T.defendFollow * bu + T.defendFrontAhead - L) + up, T.backLimit, T.frontLimit - L);
     const shiftTarget = clamp(T.sideShift * bv, -T.sideShiftMax, T.sideShiftMax);
@@ -499,20 +503,24 @@ export class TeamBrain {
       near = Math.min(near, Math.hypot(p.x - owner.x, p.y - owner.y));
     }
     this.personOn = m.ballPlay === true && personPresses(m, this, owner, human, near);
+    // a runner: the man best placed to meet him where he is going presses, a man he has gone past counts as further off (Round 7)
+    const meet = run && !this.attack ? this.meetPoint(m, run) : null;
     if (this.personOn) {
       // a person's man is on him: his teammates cover him, and leave the ball to him
-      this.cover = this.nearest(w, owner.x, owner.y, -1, prevCover, human, penalty);
+      this.cover = this.nearest(w, owner.x, owner.y, -1, prevCover, human, penalty, -1, meet);
     } else {
-      this.presser = this.nearest(w, owner.x, owner.y, -1, prevPresser, human, penalty);
-      this.cover = this.nearest(w, owner.x, owner.y, this.presser, prevCover, human, penalty);
+      this.presser = this.nearest(w, owner.x, owner.y, -1, prevPresser, human, penalty, -1, meet);
+      this.cover = this.nearest(w, owner.x, owner.y, this.presser, prevCover, human, penalty, -1, meet);
     }
     // a second man goes in: a person's Call help, the hunt after losing the ball, or a carrier the first has been on for long enough
     const held = this.engagedAt >= 0 ? (m.steps - this.engagedAt) * SIM.dt : 0;
     const wait = D.double * (owner.x * dir > 15 ? 1 - STYLE.pairEarly * press : 1);
     const pair = m.ballPlay === true && !this.personOn && ball.protect <= 0.5 && !owner.keeper.holding && owner.x * dir <= this.engageU && (counter || held >= wait);
     if ((this.helpUntil > m.steps || pair) && this.cover >= 0) {
-      this.helper = this.cover;
-      this.cover = this.nearest(w, owner.x, owner.y, this.presser, -1, human, penalty, this.helper);
+      // (a runner met by a goal-side man: the second man is the one still alongside him, gone past or level, if there is one; the cover stays)
+      const by = meet && this.presser >= 0 && this.goalSide(w.players[this.base + this.presser] as Player, meet) ? this.alongside(w, owner, this.presser, human, meet) : -1;
+      this.helper = by >= 0 && by !== this.cover ? by : this.cover;
+      if (this.helper === this.cover) this.cover = this.nearest(w, owner.x, owner.y, this.presser, -1, human, penalty, this.helper, meet);
     }
     // the states follow the roles at once: the man who has just lost the press or the cover is no longer in it, and the man who takes it
     // is in it, not up to a decision tick later (a tenth of a second in which two men were seen covering and nobody pressing)
@@ -572,18 +580,74 @@ export class TeamBrain {
     return previous >= 0 && prevT <= bestT + 0.15 ? previous : best;
   }
 
+  /** The other team's carrier is a runner: at speed, heading for the goal this team defends (Round 7). Null when not. */
+  runner(m: AiMatch, owner: number): Player | null {
+    if (owner < 0) return null;
+    const p = m.world.players[owner] as Player;
+    if (p.team === this.team || p.keeper.holding || p.speed < AI.press.runnerSpeed) return null;
+    const goalX = -(SIM.pitch.length / 2) * (m.attackDir[this.team] as number);
+    return Math.abs(wrapPi(Math.atan2(-p.y, goalX - p.x) - p.heading)) < AI.press.runnerAngle ? p : null;
+  }
+
+  /** This team's carrier is running at the other goal at speed (the same measure as `runner`). Null when not. */
+  private ownRunner(m: AiMatch, owner: number): Player | null {
+    if (owner < 0) return null;
+    const p = m.world.players[owner] as Player;
+    if (p.team !== this.team || p.keeper.holding || p.speed < AI.press.runnerSpeed) return null;
+    const goalX = (SIM.pitch.length / 2) * (m.attackDir[this.team] as number);
+    return Math.abs(wrapPi(Math.atan2(-p.y, goalX - p.x) - p.heading)) < AI.press.runnerAngle ? p : null;
+  }
+
+  /** Where a runner is met: where he will be a moment on (`runnerLead` s at most), and the way to this team's goal from him (unit). */
+  private meetPoint(m: AiMatch, o: Player): { x: number; y: number; ox: number; oy: number; gx: number; gy: number } {
+    const goalX = -(SIM.pitch.length / 2) * (m.attackDir[this.team] as number);
+    const gl = Math.hypot(goalX - o.x, o.y) || 1;
+    return { x: o.x, y: o.y, ox: Math.cos(o.heading) * o.speed, oy: Math.sin(o.heading) * o.speed, gx: (goalX - o.x) / gl, gy: -o.y / gl };
+  }
+
+  /** He is at least `goalSideNeed` m on the goal side of a runner (he can meet him; a man level with him or gone past cannot). */
+  private goalSide(p: Player, meet: { x: number; y: number; gx: number; gy: number }): boolean {
+    return (p.x - meet.x) * meet.gx + (p.y - meet.y) * meet.gy >= AI.press.goalSideNeed;
+  }
+
+  /** The eligible man (not `except`) nearest a runner within `alongside` m of him who is not goal side of him, or -1. */
+  private alongside(w: World, owner: Player, except: number, human: HumanInputs, meet: { x: number; y: number; gx: number; gy: number }): number {
+    let best = -1;
+    let bestD: number = AI.press.alongside;
+    for (let s = 1; s < STARTERS; s++) {
+      if (s === except || !this.eligible(s, human)) continue;
+      const p = w.players[this.base + s] as Player;
+      if (p.slide.active || p.knocked > 0 || this.goalSide(p, meet)) continue;
+      const d = Math.hypot(p.x - owner.x, p.y - owner.y);
+      if (d < bestD) {
+        bestD = d;
+        best = s;
+      }
+    }
+    return best;
+  }
+
   /**
    * The eligible slot (not `except`) nearest the point, by where the players really are. The slot that held the job last
-   * time keeps it unless another is `switchMargin` metres nearer, so the job does not flick between two players.
+   * time keeps it unless another is `switchMargin` metres nearer, so the job does not flick between two players. With `meet` (a runner):
+   * nearest to where he will be when this man gets there, a man on the wrong side of him counting as further off.
    */
-  private nearest(w: World, x: number, y: number, except: number, previous: number, human: HumanInputs, strikerPenalty = 0, except2 = -1): number {
+  private nearest(w: World, x: number, y: number, except: number, previous: number, human: HumanInputs, strikerPenalty = 0, except2 = -1, meet: { x: number; y: number; ox: number; oy: number; gx: number; gy: number } | null = null): number {
     let best = -1;
     let bestD = Infinity;
     let prevD = Infinity;
+    const P = AI.press;
     for (let s = 1; s < STARTERS; s++) {
       if (s === except || s === except2 || !this.eligible(s, human)) continue;
       const p = w.players[this.base + s]!;
-      const d = Math.hypot(p.x - x, p.y - y) + (s >= STARTERS - 2 ? strikerPenalty : 0);
+      let d: number;
+      if (meet) {
+        const t = Math.min(P.runnerLead, Math.hypot(p.x - meet.x, p.y - meet.y) / 8);
+        const behind = -((p.x - meet.x) * meet.gx + (p.y - meet.y) * meet.gy);
+        const beaten = this.goalSide(p, meet) ? 0 : Math.min(P.beatenMax, P.beatenBase + (behind + P.goalSideNeed) * P.beatenCost);
+        d = Math.hypot(p.x - meet.x - meet.ox * t, p.y - meet.y - meet.oy * t) + beaten;
+      } else d = Math.hypot(p.x - x, p.y - y);
+      d += s >= STARTERS - 2 ? strikerPenalty : 0;
       if (s === previous) prevD = d;
       if (d < bestD) {
         bestD = d;

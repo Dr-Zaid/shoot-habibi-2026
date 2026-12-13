@@ -957,6 +957,17 @@ export class World {
     return ratingsBody(p.ratings);
   }
 
+  /** He has the ball at his feet (a keeper holding it in his hands does not run with it at his feet). */
+  private carrying(p: Player): boolean {
+    const o = this.ball.owner;
+    return o >= 0 && this.players[o] === p && !p.keeper.holding;
+  }
+
+  /** His top speed with the ball at his feet, before tiredness (m/s): the heavy touch and the ball's distance count from it. */
+  private carryTopOf(body: Body): number {
+    return body.top * body.carryTop;
+  }
+
   /** Half-time: every player gets part of the stamina bar back (more for a high stamina rating). */
   recoverStamina(): void {
     for (const p of this.players) p.stamina = Math.min(1, p.stamina + halfTimeGain(p.ratings));
@@ -996,8 +1007,9 @@ export class World {
     // His body: what his ratings make of speed, acceleration and stamina (all 75 or none: the old numbers exactly).
     const body = this.bodyOf(p);
     if (p.exhausted && p.stamina > c.staminaRecover) p.exhausted = false;
-    // Top speed: his own, falling smoothly as the bar runs low and pinned to the exhausted speed while he is exhausted.
-    const sprintTop = body.top * tiredFactor(p.stamina, p.exhausted);
+    // Top speed: his own, falling smoothly as the bar runs low and pinned to the exhausted speed while he is exhausted; with the ball at
+    // his feet a share of it by his dribbling (Round 7: the ball costs speed, so a beaten defender can catch up).
+    const sprintTop = body.top * tiredFactor(p.stamina, p.exhausted) * (this.carrying(p) ? body.carryTop : 1);
     // The stick sets walk and jog; sprint tilt scales it up to the sprint speed, close control scales it down to the walk speed.
     const jogK = body.jog / c.jogSpeed;
     const scale = p.closeAmount > 0 ? lerp(jogK, c.closeSpeed / c.jogSpeed, p.closeAmount) : lerp(jogK, sprintTop / c.jogSpeed, p.sprintAmount);
@@ -2365,7 +2377,7 @@ export class World {
     // back the way he came, aimed with the stick, is a pass)
     if (o.kick.active) return false;
     const body = this.bodyOf(o);
-    if (o.speed < body.heavySpeed * body.top) return false;
+    if (o.speed < body.heavySpeed * this.carryTopOf(body)) return false;
     const now = o.stickHist[(o.stickHistIndex + HIST_STEPS - 1) % HIST_STEPS] as number;
     if (Number.isNaN(now)) return false;
     for (const h of o.stickHist) {
@@ -2474,7 +2486,7 @@ export class World {
     const c = SIM.possession;
     const pl = SIM.player;
     const body = this.bodyOf(o);
-    const share = clamp((o.speed - body.jog) / (body.top - body.jog), 0, 1);
+    const share = clamp((o.speed - body.jog) / (this.carryTopOf(body) - body.jog), 0, 1);
     const swing = lerp(c.rhythmSwing, c.rhythmSwingSprint, share) * clamp(o.speed / pl.closeSpeed, 0, 1) * body.carry;
     const u = this.pushPhaseOf(o);
     const r = c.pushRise;
@@ -2498,7 +2510,7 @@ export class World {
 
     const s = o.speed;
     const body = this.bodyOf(o);
-    const sprintShare = clamp((s - body.jog) / (body.top - body.jog), 0, 1);
+    const sprintShare = clamp((s - body.jog) / (this.carryTopOf(body) - body.jog), 0, 1);
     let gap: number;
     if (s <= pl.closeSpeed) gap = c.gapWalk;
     else if (s <= body.jog) gap = lerp(c.gapWalk, c.gapJog, (s - pl.closeSpeed) / (body.jog - pl.closeSpeed));

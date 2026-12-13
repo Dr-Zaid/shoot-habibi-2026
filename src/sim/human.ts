@@ -44,7 +44,7 @@
  */
 import { STARTERS } from '../data/team';
 import { aimOf, ASSIST, assistKick, passLifeSteps, pickReceiver, powerOfHold } from './ai/assist';
-import { footAim, pressSpot } from './ai/defend';
+import { footAim, pressingMate, pressSpot } from './ai/defend';
 import { setMove } from './ai/steer';
 import { AI } from './ai/tuning';
 import { pathOf } from './ballphysics';
@@ -532,6 +532,8 @@ export class HumanControl {
     if (!contest || m.steps - (this.lastSwitch[h] as number) < CONTROL.cooldownSteps || m.steps - (this.lastManual[h] as number) < CONTROL.manualLockSteps) return;
     const best = this.bestPlaced(m, h, tx, ty, []);
     if (best < 0 || best === cur) return;
+    // a person who is not steering is not handed the man the computer has sent at the carrier: it would stop him dead (Round 7, A)
+    if (Math.hypot(hin.x, hin.y) <= SIM.player.stickDeadzone && !KICKS.some((k) => hin[k]) && pressingMate(m, team, best)) return;
     const p = w.players[best] as Player;
     const gain = this.placeCost(m, h, pCur, tx, ty) - this.placeCost(m, h, p, tx, ty);
     const nearer = Math.hypot(pCur.x - tx, pCur.y - ty) - Math.hypot(p.x - tx, p.y - ty);
