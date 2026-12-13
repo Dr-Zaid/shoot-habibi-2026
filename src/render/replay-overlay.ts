@@ -6,6 +6,7 @@
  * The wipe is our own: a ball rolls across the screen and pulls the coffee shop's striped awning (src/ui/menu/menu.css) behind it; at the change
  * the cloth covers everything, and then it rolls on and off the other side. With reduced motion the cloth fades in and out instead.
  */
+import { t } from '../ui/menu/texts';
 
 export interface ReplayCaption {
   /** Shirt number, or undefined when nobody is named. */
@@ -70,7 +71,7 @@ export class ReplayOverlay {
     this.wipeEl.append(this.turf, this.ball);
     this.tag.className = 'rp-tag';
     this.skip.className = 'rp-skip';
-    this.skip.textContent = 'Press any button to skip';
+    this.skip.textContent = t.replay.skip;
     document.body.append(this.wipeEl, this.tag, this.skip);
     this.ball.hidden = still;
   }
@@ -111,7 +112,9 @@ export class ReplayOverlay {
     const chip = part('rp-chip', '');
     chip.style.background = c.colour;
     const who = c.number === undefined ? c.team : `${c.number}  ${c.team}`;
-    this.tag.replaceChildren(part('rp-word', 'Replay'), chip, part('rp-who', c.ownGoal ? `${who} own goal` : who), part('rp-min', c.minute));
+    // the words follow the chosen language (src/ui/menu/texts.ts), read each time a replay starts
+    this.skip.textContent = t.replay.skip;
+    this.tag.replaceChildren(part('rp-word', t.replay.word), chip, part('rp-who', c.ownGoal ? `${who} ${t.replay.ownGoal}` : who), part('rp-min', c.minute));
   }
 
   /** The match display away (and the page's small print with it), or back. */
