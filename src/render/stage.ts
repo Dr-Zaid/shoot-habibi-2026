@@ -72,7 +72,7 @@ export interface DrawnMarker {
  */
 const MATCH_BASE_ZOOM = 0.78;
 /** How stiffly the match camera follows (a critically damped spring, per second): settled in about a second, so a long pass or a shot does not whip it round. */
-const MATCH_PAN_SPRING = 4.6;
+const MATCH_PAN_SPRING = 3.9;
 /** How much of the ball's place across the pitch the match camera follows (the rest it leaves to the fitting). */
 const MATCH_ACROSS = 0.8;
 /** How far the match camera may widen, over its own distance, to keep the teammates a pass would go to in the picture. */
@@ -795,7 +795,7 @@ export class Stage {
     else this.placeShadow(b.x, b.y, b.z);
 
     // Camera. Target: the ball and the centre of what must be shown, two to one towards the ball (practice: every active
-    // player; a match: the players the humans control). It must always show the ball and those players: if something would
+    // player; a match: the controlled players guide the pan). It must always show the ball and those players: if something would
     // leave the safe frame (10 percent in from each edge) the camera pulls back, up to the whole pitch, and eases back in
     // when everyone is close again. The inside-the-screen rule is hard, the easing is not. A match has its own camera (`matchCamera`).
     const act = owners.map((i) => world.players[i]).filter((p): p is NonNullable<typeof p> => p !== undefined && p.active);
@@ -823,6 +823,25 @@ export class Stage {
       this.zoom = THREE.MathUtils.clamp(Math.max(this.zoom, hard), 1, this.zoomMax);
     }
     this.pose(this.camX, this.camZ, this.zoom);
+    if (view && this.camera.position.z > 37) {
+      // Only after fitting. Clip the empty apron without pushing the
+      // nearest player out of the frame or feeding tilt back into zoom.
+      const pitch = this.camera.rotation.x;
+      const down = Math.atan2(this.camera.position.y, this.camera.position.z - 37);
+      const half = THREE.MathUtils.degToRad(this.camera.fov / 2);
+      if (half - down > pitch) {
+        this.camera.rotation.x = Math.min(pitch + .105, half - down);
+        this.camera.updateMatrixWorld();
+        const visible = (x: number, y: number, z: number) => {
+          this.tmp.set(x, z, -y).project(this.camera);
+          return Math.max(Math.abs(this.tmp.x), Math.abs(this.tmp.y)) <= 1 - 2 * HARD_MARGIN;
+        };
+        if (!visible(b.x, b.y, b.z) || world.players.some(p => p.active && (!visible(p.x, p.y, 0) || !visible(p.x, p.y, p.height + .18)))) {
+          this.camera.rotation.x = pitch;
+          this.camera.updateMatrixWorld();
+        }
+      }
+    }
     this.setPiece(world, dt, view);
     if (this.flyover) this.flyOver();
     this.updateEdgeMarkers(world, owners);
@@ -839,9 +858,8 @@ export class Stage {
   // ------------------------------------------------------------------ penalties and free kicks near goal, and the ball in a keeper's hands
 
   /**
-   * The match camera: our own broadcast angle (the practice view's tilt), nearer than the practice view. It frames the ball and the players the
-   * humans control, looks ahead in the attacking direction of the side on the ball, and widens only as much as it must: at once for the ball and
-   * the controlled players (the hard rule), slowly and only so far for the teammates a pass would go to now, and for a throw-in's taker and the
+   * The match camera: our own broadcast angle (the practice view's tilt), nearer than the practice view. It frames the ball and all active players, looks ahead in the attacking direction of the side on the ball, and widens only as much as it must: at once for the ball and
+   * all active players (the hard rule), slowly and only so far for the teammates a pass would go to now, and for a throw-in's taker and the
    * pitch he throws into, or a corner's goalmouth. It comes back in slowly, and not at all for a change too small to see, so it never pumps.
    */
   private matchCamera(world: World, dt: number, act: readonly World['players'][number][], owners: readonly number[], view: StageView): void {
@@ -865,8 +883,22 @@ export class Stage {
     this.leadX += (wantLeadX - this.leadX) * ease(LEAD_RATE);
     this.leadY += (wantLeadY - this.leadY) * ease(LEAD_RATE);
     const lim = SIM.pitch.length / 2 - 12;
-    const wantX = clampM(cx + this.leadX, -lim, lim);
-    const wantZ = -(cy + this.leadY) * MATCH_ACROSS;
+    // Follow the formation as a whole. Bias the spare space towards the
+    // attack, then hold the goal line steady through switches in the box.
+    let left = b.x, right = b.x, top = b.y, bottom = b.y;
+    const must = [new THREE.Vector3(b.x, b.z, -b.y)];
+    for (const p of world.players) {
+      if (!p.active) continue;
+      left = Math.min(left, p.x);
+      right = Math.max(right, p.x);
+      top = Math.max(top, p.y);
+      bottom = Math.min(bottom, p.y);
+      must.push(new THREE.Vector3(p.x, 0, -p.y), new THREE.Vector3(p.x, p.height + .18, -p.y));
+    }
+    const box = THREE.MathUtils.smoothstep(Math.abs(b.x), lim - 10, lim + 3);
+    const centre = (left + right) / 2;
+    const wantX = centre + clampM((cx + this.leadX - centre) * .16, -5, 5);
+    const wantZ = -(.36 * (top + bottom) + .28 * (cy + this.leadY) * MATCH_ACROSS * (1 - .65 * box));
     // a critically damped spring, not an ease: when what it follows jumps (a switch of player, a turnover) it speeds up and slows down
     // smoothly instead of starting off at full speed
     if (this.snap) {
@@ -890,9 +922,12 @@ export class Stage {
     }
 
     const at = (x: number, y: number, z: number) => new THREE.Vector3(x, z, -y);
-    // (the controlled players head to foot, not only their middles)
-    const must = [at(b.x, b.y, b.z), ...act.flatMap((p) => [at(p.x, p.y, 0.1), at(p.x, p.y, p.height + 0.15)])];
+
     const wanted = [...must];
+    if (box > .01) {
+      const line = Math.sign(b.x) * (SIM.pitch.length / 2 + SIM.goal.depth);
+      wanted.push(at(line, -SIM.goal.width / 2, 0), at(line, SIM.goal.width / 2, SIM.goal.height));
+    }
     // a throw-in: the taker (the one the ball is kept for, else the man nearest it) and the pitch he throws into; a corner: the goalmouth too
     const W = SIM.pitch.width / 2;
     const L = SIM.pitch.length / 2;
@@ -913,13 +948,19 @@ export class Stage {
         if (q && q.active && Math.hypot(q.x - b.x, q.y - b.y) < 35) options.push(at(q.x, q.y, 0.9));
       }
     });
-    const safe = Math.max(base, this.zoomToFit(wanted, SAFE_MARGIN, this.camX, this.camZ, this.zoomMax, base));
+    const safe = Math.max(base, this.zoomToFit(wanted, .045, this.camX, this.camZ, this.zoomMax, base));
     const optionsWant = options.length ? Math.min(base * OPTIONS_WIDEN, this.zoomToFit([...wanted, ...options], 0.06, this.camX, this.camZ, this.zoomMax, base)) : base;
     if (this.snap || this.optionsZoom === 0) this.optionsZoom = optionsWant;
     this.optionsZoom += (optionsWant - this.optionsZoom) * ease(OPTIONS_RATE);
     const want = Math.max(safe, this.optionsZoom);
+    // A cut or long diagonal can leave the spring far from the formation.
+    this.pose(this.camX, this.camZ, this.zoomMax);
+    if (!this.allInside(must, HARD_MARGIN)) {
+      this.camX = this.camZ = 0;
+      this.panV.set(0, 0);
+    }
     const hard = this.zoomToFit(must, HARD_MARGIN, this.camX, this.camZ, this.zoomMax, base);
-    // out fast for the ball and the controlled players, gently for the rest; in slowly, and not for a change too small to see
+    // out fast for the ball and all active players, gently for the rest; in slowly, and not for a change too small to see
     if (want > this.zoom) this.zoom += (want - this.zoom) * ease(safe > this.zoom ? 8 : 2.5);
     else if (want < this.zoom * 0.97) this.zoom += (want - this.zoom) * ease(1.2);
     this.snap = false;
