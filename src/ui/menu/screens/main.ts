@@ -19,7 +19,7 @@ export function main(v: View): string {
   const any = v.phones[0].connected || v.phones[1].connected;
   return (
     `<div class="shade"></div><div class="mainTop">${logo()}</div><div class="tv" aria-hidden="true"><div class="glass"></div><i class="knob"></i><i class="knob"></i><i class="grille"></i></div>` +
-    `<div class="wall">${card(v, 'quick', t.main.quick, `${t.main.versus(h ?? '', a ?? '')}<br>${t.main.quickLine(String(o.half), t.setup.levels[o.difficulty])}`)}${card(v, 'exhibition', t.main.exhibition, t.main.exhibitionLine)}${card(v, 'cup', t.main.cup, t.main.cupLine, v.f.cupWaiting !== undefined && v.f.cupWaiting !== null ? t.main.cupOn(ct.roundsLower[v.f.cupWaiting] ?? '') : '')}${card(v, 'practice', t.main.practice, t.main.practiceLine)}</div>` +
+    `<div class="wall">${card(v, 'quick', t.main.quick, `${t.main.versus(`<bdi>${h ?? ''}</bdi>`, `<bdi>${a ?? ''}</bdi>`)}<br>${t.main.quickLine(String(o.half), t.setup.levels[o.difficulty])}`)}${card(v, 'exhibition', t.main.exhibition, t.main.exhibitionLine)}${card(v, 'cup', t.main.cup, t.main.cupLine, v.f.cupWaiting !== undefined && v.f.cupWaiting !== null ? t.main.cupOn(ct.roundsLower[v.f.cupWaiting] ?? '') : '')}${card(v, 'practice', t.main.practice, t.main.practiceLine)}</div>` +
     `<aside class="${cx('phonesBox', any && 'any')}">${codeCard(v)}${slots(v)}</aside>` +
     `<nav class="under">${button(v, 'phones', t.main.phones)}${button(v, 'controls', t.main.controls)}${button(v, 'settings', t.main.settings)}${button(v, 'credits', t.main.credits)}</nav><p class="credit">${t.credits.short}</p>${helpLine(v)}`
   );

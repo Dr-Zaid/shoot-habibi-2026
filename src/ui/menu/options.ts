@@ -4,12 +4,15 @@
  * The graphics level is not here: src/ui/graphics.ts keeps its own.
  */
 import type { Difficulty } from '../../sim/ai';
+import { detectLang, type Lang } from '../lang';
 import type { HalfMinutes } from '../../sim/match';
 
 export type Zoom = 'near' | 'normal' | 'far';
 export type KitSide = 'home' | 'away';
 
 export interface Options {
+  /** The language of the menus, the match display and the phones. The first visit follows the browser (`detectLang`). */
+  lang: Lang;
   half: HalfMinutes;
   difficulty: Difficulty;
   kit: KitSide;
@@ -34,6 +37,7 @@ export interface Options {
  * (The address keeps its own default, Normal: see src/host/main.ts.)
  */
 export const DEFAULTS: Readonly<Options> = {
+  lang: 'en',
   half: 5,
   difficulty: 'easy',
   kit: 'home',
@@ -51,6 +55,7 @@ export const DEFAULTS: Readonly<Options> = {
 
 /** What each choice may be, as the text the menus pass around. The first is not the default, only the first on screen. */
 export const CHOICES = {
+  lang: ['en', 'ar'],
   half: ['3', '5', '8'],
   difficulty: ['easy', 'normal', 'hard', 'legend'],
   kit: ['home', 'away'],
@@ -79,9 +84,12 @@ export function withChoice(o: Options, id: ChoiceId, value: string): Options {
   return { ...o, [id]: now };
 }
 
-/** Reads a stored text. Anything missing, old or damaged falls back to its default, one field at a time. */
-export function parseOptions(raw: string | null): Options {
-  let o: Options = { ...DEFAULTS };
+/**
+ * Reads a stored text. Anything missing, old or damaged falls back to its default, one field at a time. A language that was never chosen
+ * is the browser's (`languages` is `navigator.languages`; the tests hand in their own).
+ */
+export function parseOptions(raw: string | null, languages?: readonly string[]): Options {
+  let o: Options = { ...DEFAULTS, lang: detectLang(languages) };
   let data: unknown;
   try {
     data = raw ? JSON.parse(raw) : null;
@@ -105,13 +113,17 @@ export function parseOptions(raw: string | null): Options {
 export const OPTIONS_KEY = 'shoot-habibi.options';
 
 export class OptionsStore {
-  constructor(private readonly storage: Pick<Storage, 'getItem' | 'setItem'> | null) {}
+  constructor(
+    private readonly storage: Pick<Storage, 'getItem' | 'setItem'> | null,
+    /** The browser's languages in order of preference, for a first visit. */
+    private readonly languages: readonly string[] = [],
+  ) {}
 
   load(): Options {
     try {
-      return parseOptions(this.storage?.getItem(OPTIONS_KEY) ?? null);
+      return parseOptions(this.storage?.getItem(OPTIONS_KEY) ?? null, this.languages);
     } catch {
-      return { ...DEFAULTS };
+      return { ...DEFAULTS, lang: detectLang(this.languages) };
     }
   }
 

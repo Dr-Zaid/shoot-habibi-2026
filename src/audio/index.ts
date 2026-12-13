@@ -16,6 +16,8 @@ import { CALM, Mood, whileHeld } from './excitement';
 import { FILES, soundUrl } from './files';
 import { Mixer, type Place, type Scene } from './mixer';
 import { loadSettings, saveSettings, type SoundSettings } from './settings';
+import type { UiSound } from './synth';
+import { t } from '../ui/menu/texts';
 
 export interface FrameState {
   /** The match has kicked off, or somebody plays on the practice pitch (the lobby is closed). */
@@ -59,6 +61,7 @@ export class GameSound {
   private lastStep = -Infinity;
   private lead = 0;
   private asked = -Infinity;
+  private lastUi: { kind: UiSound | ''; at: number } = { kind: '', at: -Infinity };
 
   constructor(private readonly opts: SoundOptions) {
     this.chip = new SoundChip(() => this.unlock());
@@ -69,7 +72,7 @@ export class GameSound {
     window.addEventListener('keydown', (e) => {
       if (e.code === 'KeyM' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
         this.change({ muted: !this.settings.muted });
-        this.chip.say(this.settings.muted ? 'Sound off (M)' : 'Sound on (M)', performance.now());
+        this.chip.say(this.settings.muted ? t.sound.off : t.sound.on, performance.now());
       }
     });
     document.addEventListener('visibilitychange', () => {
@@ -84,6 +87,18 @@ export class GameSound {
     r.show(this.settings);
     this.rows.push(r);
     return r.el;
+  }
+
+  /** A menu sound: soft, on the match volume, and silent while the browser still blocks sound (the first key press is what unblocks it). */
+  ui(kind: UiSound): void {
+    this.safely(() => {
+      if (!this.mixer || this.ctx?.state !== 'running') return;
+      const now = performance.now();
+      // a held arrow key repeats: one sound per 45 ms at most, never a buzz
+      if (kind === this.lastUi.kind && now - this.lastUi.at < 45) return;
+      this.lastUi = { kind, at: now };
+      this.mixer.ui(kind);
+    });
   }
 
   setScene(scene: 'live' | 'replay' | 'paused'): void {

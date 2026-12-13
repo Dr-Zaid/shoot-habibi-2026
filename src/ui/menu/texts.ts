@@ -1,9 +1,19 @@
 /**
- * Every word of the menus, the match display and the lesson, in one place. English only for now. Arabic later: add an `ar` object of the
- * type `Texts`, choose it in `t`, set `dir="rtl"` on #menu (the styles use logical sides), and add the Arabic letters to the two fonts
- * (src/ui/menu/fonts/LICENCE.md).
+ * Every word of the menus, the match display and the lesson, in one place, in two languages. `en` is the source: the type `Texts` is its
+ * shape, and `ar` (texts-ar.ts) must fill every place of it (a test checks keys, function arities and list lengths, that every Arabic text has
+ * Arabic letters, no long dash, and that what is sent to a phone fits the link's limits).
+ *
+ * `t` is a live binding: `useLang` points it at the language in use, so a screen drawn after the change shows the new words and nothing is
+ * kept from before. Never keep a piece of `t` in a constant at the top of a module (it would stay in the language it was loaded in).
+ *
+ * Team names, player names and the name of the game are not here: they stay as they are in both languages.
  */
-const en = {
+import { AIM_TEXT } from '../../render/aim-mark';
+import { setCurrentLang, type Lang } from '../lang';
+import { useCupLang } from './cup-texts';
+import { ar } from './texts-ar';
+
+export const en = {
   title: { press: 'Press any key' },
   connect: {
     heading: 'Your phone is the controller',
@@ -53,6 +63,20 @@ const en = {
     made: 'Shoot Habibi 2026 is a free, open source game by Zaid Fouad, built with Claude Code.',
     back: 'Back',
     short: 'Crowd recording by Work With Sounds / Torsten Nilsson, CC BY 4.0, edited',
+    /** The list, with the words that carry a link passed in (`rec`, `licence`, `notes`, `github`). The crowd credit keeps the licence and the word "edited". */
+    crowd: 'Stadium crowd',
+    crowdBody: (rec: string, licence: string) => `Includes ${rec} by Work With Sounds / Torsten Nilsson, ${licence}, edited.`,
+    recording: 'a recording',
+    others: 'Other sounds',
+    othersBody: (notes: string) => `Public domain recordings, listed one by one in ${notes}. Kicks, post and net are made in code.`,
+    notes: 'the sound notes',
+    lettering: 'Lettering',
+    letteringBody: 'Lalezar and Rubik, SIL Open Font License 1.1.',
+    posters: 'Posters',
+    postersBody: 'Made for this game with an image model, then edited. Everyone in them is invented.',
+    code: 'Code',
+    codeBody: (github: string) => `${github}, MIT licence. Built with three.js, PeerJS and Vite.`,
+    github: 'Open on GitHub',
   },
   cup: {
     heading: 'Cup',
@@ -67,7 +91,11 @@ const en = {
     midfield: 'Midfield',
     defence: 'Defence',
     ready: 'Ready',
+    /** Said of a team whose file has no line of its own, from its three bars. */
+    lines: { attack: 'Best going forward.', midfield: 'Strongest in midfield.', defence: 'Hard to score against.' },
   },
+  /** The one-line description of each team, by its id, where the language differs from the team file's own (English). */
+  teamLines: {} as Readonly<Record<string, string>>,
   setup: {
     heading: 'Match settings',
     half: 'Half length',
@@ -92,6 +120,10 @@ const en = {
   settings: {
     heading: 'Settings',
     tabs: { match: 'Match', controls: 'Controls', picture: 'Picture', sound: 'Sound', access: 'Accessibility' },
+    /** The same in both languages, so a player who landed in the wrong one can find it. */
+    language: 'Language · اللغة',
+    langNames: { en: 'English', ar: 'العربية' },
+    graphicsLevels: { Auto: 'Auto', Low: 'Low', Medium: 'Medium', High: 'High', Ultra: 'Ultra' },
     nextMatch: 'These count from the next match.',
     on: 'On',
     off: 'Off',
@@ -175,7 +207,7 @@ const en = {
   },
   pause: {
     heading: 'Paused',
-    half: (n: number) => (n === 1 ? 'First half' : 'Second half'),
+    half: (n: number): string => (n === 1 ? 'First half' : 'Second half'),
     practice: 'Practice',
     resume: 'Resume',
     subs: 'Substitutions',
@@ -226,6 +258,21 @@ const en = {
     pausedHere: 'Paused on the computer',
     kickKeys: 'Press J (Pass) to kick off',
     kickPhone: 'Tap Pass on your phone to kick off',
+    /** What the referee's decisions and the restarts say under the score. */
+    offside: 'Offside',
+    redCard: 'Red card',
+    yellowCard: 'Yellow card',
+    advantage: 'Advantage',
+    foul: 'Foul',
+    throwIn: 'Throw-in',
+    corner: 'Corner',
+    goalKick: 'Goal kick',
+    goal: (team: string) => `Goal ${team}`,
+    substitution: (team: string, on: string, off: string) => `Substitution ${team}: #${on} on for #${off}`,
+    halfTime: 'Half time. The sides change ends',
+    fullTime: 'Full time',
+    /** The phone's line under a card ("Number 7"). At most 40 characters. */
+    number: (n: number) => `Number ${n}`,
   },
   /** The half-time card, and the one before extra time. */
   break: {
@@ -267,6 +314,55 @@ const en = {
     leftOut: 'This match started without you. You play from the next one',
     watch: 'Cup matches are for one player. Enjoy this one',
   },
+  /** The substitutions list (src/host/pause.ts). */
+  subs: {
+    heading: 'Substitutions',
+    limits: (made: number, used: number, waiting: number) => `Changes ${made} of 5 · stoppages used ${used} of 3${waiting > 0 ? ` · ${waiting} waiting for the next stoppage` : ''}`,
+    back: 'Back to pause',
+    onPitch: 'On the pitch',
+    bench: 'Bench',
+    hint: 'Arrows move, Enter chooses, Esc goes back. On the phone: stick, OK and Back.',
+    chooseOff: 'Choose the man who goes off',
+    chooseOffFirst: 'Choose the man who goes off first',
+    takenBack: (n: number) => `Change for #${n} taken back`,
+    whoOn: (n: number, name: string) => `Who comes on for #${n} ${name}?`,
+    cannotOn: (n: number) => `#${n} cannot come on`,
+    alreadyOn: (n: number) => `#${n} is already waiting to come on`,
+    onlyKeeper: 'Only the bench keeper can replace the keeper',
+    keeperOnly: 'The bench keeper can only replace the keeper',
+    queued: 'Change queued: it is made at the next stoppage',
+    offNext: 'off at the next stoppage',
+    onNext: 'on at the next stoppage',
+    unavailable: 'not available',
+    stamina: (pct: number) => `Stamina ${pct}%`,
+    /** The sentences for the reasons a change is refused (the keys are the simulation's). */
+    reasons: {
+      changes: 'No changes left (five at most)',
+      windows: 'No stoppage left for a change (three at most)',
+      duplicate: 'That change is already waiting',
+      notOnPitch: 'He is not on the pitch',
+      notOnBench: 'He cannot come on',
+      sentOff: 'A man sent off cannot be replaced',
+      goalkeeper: 'Only the bench keeper can replace the keeper',
+    } as Readonly<Record<string, string>>,
+    positions: { GK: 'GK', LB: 'LB', CB: 'CB', RB: 'RB', LM: 'LM', CM: 'CM', RM: 'RM', ST: 'ST' } as Readonly<Record<string, string>>,
+    /** The ratings listed beside a man. */
+    ratings: { gk: 'gk', pace: 'pace', tackle: 'tackle', strength: 'strength', shoot: 'shoot', power: 'power', pass: 'pass', dribble: 'dribble' } as Readonly<Record<string, string>>,
+  },
+  /** The sound chip in the corner (src/audio). */
+  sound: { click: 'Click for sound', off: 'Sound off (M)', on: 'Sound on (M)' },
+  /**
+   * Words drawn by files that belong to the look of the game (src/render, Codex's): the hint under the aim mark (it reads `AIM_TEXT` of
+   * src/render/aim-mark.ts, which `useLang` fills from here) and the replay's captions (src/render/replay-overlay.ts: when that file reads
+   * `t.replay`, these are its words).
+   */
+  aim: {
+    tilt: 'Tilt to aim, hold Shoot, twist to curl',
+    keys: 'Arrows to aim, hold K, let go to shoot',
+    keeper: 'Tilt left or right to dive as he strikes',
+    keeperKeys: 'Left or right to dive as he strikes',
+  },
+  replay: { word: 'Replay', skip: 'Press any button to skip', ownGoal: 'own goal' },
   help: {
     keys: 'Arrows move, Enter chooses, Esc goes back',
     phone: 'Stick moves, OK chooses, Back goes back',
@@ -274,4 +370,16 @@ const en = {
 };
 
 export type Texts = typeof en;
-export const t: Texts = en;
+export const TEXTS: Readonly<Record<Lang, Texts>> = { en, ar };
+
+/** The words in use. Read it when something is drawn, never keep a part of it. */
+export let t: Texts = en;
+
+/** Switches every text of the page to `lang`: this file's, the cup's, the sound chip's and the phones' (through `getLang`). */
+export function useLang(lang: Lang): void {
+  t = TEXTS[lang];
+  useCupLang(lang);
+  setCurrentLang(lang);
+  // the aim mark reads its words from this object (src/render/aim-mark.ts); it is an `as const` constant there, so it is changed in place
+  Object.assign(AIM_TEXT as Record<string, string>, t.aim);
+}

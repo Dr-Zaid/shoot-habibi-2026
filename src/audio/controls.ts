@@ -2,6 +2,7 @@
  * The page's part of the sound: the volume row (the lobby and the pause menu each show one; they always agree) and the small chip in the
  * corner that asks for a click while the browser blocks sound, or says for a moment that M switched it off or on.
  */
+import { t } from '../ui/menu/texts';
 import type { SoundSettings } from './settings';
 
 export class SoundRow {
@@ -77,7 +78,7 @@ export class SoundChip {
       this.asking = on;
       if (now >= this.until) {
         this.until = 0;
-        this.draw(on ? 'Click for sound' : '');
+        this.draw(on ? t.sound.click : '');
       }
     }
   }

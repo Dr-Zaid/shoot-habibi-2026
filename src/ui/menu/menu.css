@@ -8,6 +8,9 @@
  */
 @font-face { font-family: 'Lalezar'; src: url('./fonts/lalezar-latin.woff2') format('woff2'); font-display: block; }
 @font-face { font-family: 'Rubik'; src: url('./fonts/rubik-latin.woff2') format('woff2'); font-weight: 400 800; font-display: swap; }
+/* The Arabic letters of the same two families. `unicode-range` makes the browser fetch them only when an Arabic letter is drawn. */
+@font-face { font-family: 'Lalezar'; src: url('./fonts/lalezar-arabic.woff2') format('woff2'); font-display: block; unicode-range: U+0600-06FF, U+0750-077F, U+FB50-FDFF, U+FE70-FEFF, U+200C-200F, U+25CC; }
+@font-face { font-family: 'Rubik'; src: url('./fonts/rubik-arabic.woff2') format('woff2'); font-weight: 400 800; font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+FB50-FDFF, U+FE70-FEFF, U+200C-200F, U+25CC; }
 
 :root {
   --pom: #b4122e; --pom-deep: #6b0a22; --saffron: #ffb51f; --milk: #fff6e4; --kohl: #2a0b1c; --mint: #1fa36b;
@@ -416,3 +419,16 @@ html.tvout #scene { z-index: 26; transform-origin: 0 0; transition: transform 46
 #coach small { font: 600 1.25rem/1 var(--body); opacity: .8; margin-inline-start: .3rem; }
 #coach.on.moment { grid-template-columns: auto; }
 .poster .inCup { display: inline-block; margin-bottom: .7rem; padding: .4rem .8rem .3rem; border-radius: .4rem; background: var(--saffron); color: var(--kohl); font: 700 1.5rem/1.15 var(--body); white-space: normal; box-shadow: 0 0 0 .2rem var(--kohl); }
+
+/*
+ * Arabic (`html.rtl`, set by src/ui/menu/index.ts). The screens use logical sides, so their words and rows turn round by themselves. What
+ * stays as it is in English, because it carries a home and an away side, a score or a row of crests (and numbers, which are written left
+ * to right in Arabic too): the result and half-time cards, the stats, the fixture, the score line, the strip of crests, the volume bars.
+ */
+html.rtl #menu .final, html.rtl #menu .stats, html.rtl #menu .under2, html.rtl #menu .fixture, html.rtl #menu .strip,
+html.rtl #menu .scoreline, html.rtl #menu .vals.level { direction: ltr; }
+html.rtl #menu .scoreline em, html.rtl #menu .stats span { direction: rtl; unicode-bidi: isolate; }
+html.rtl #kickPrompt, html.rtl #countIn, html.rtl #soundChip, html.rtl #pauseMenu { direction: rtl; }
+/* the Arabic names of the positions are longer than GK and CB */
+html.rtl #pauseMenu .man { grid-template-columns: 3.4rem 8.6rem 1fr auto 6rem; }
+html.rtl #pauseMenu .col:last-child .man { grid-template-columns: 3.4rem 8.6rem 1fr auto; }

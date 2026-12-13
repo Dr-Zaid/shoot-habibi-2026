@@ -534,17 +534,17 @@ function refereeCaptions(m: Match, now: number): void {
     const first = refKeys[i] === undefined;
     refKeys[i] = key;
     if (e.kind === 'offside') {
-      if (first) hud.say('Offside', 2000, now, { priority: 1 });
+      if (first) hud.say(t.hud.offside, 2000, now, { priority: 1 });
     } else if (e.card === 'yellow' || e.card === 'red') {
-      hud.say(e.card === 'red' ? 'Red card' : 'Yellow card', 2600, now, { priority: 1, card: e.card, number: shirtNumber(m, e.tackler) });
-    } else if (e.advantage === 'played') hud.say('Advantage', 2000, now, { priority: 1 });
-    else if (first || e.advantage === 'calledBack') hud.say('Foul', 2000, now, { priority: 1 });
+      hud.say(e.card === 'red' ? t.hud.redCard : t.hud.yellowCard, 2600, now, { priority: 1, card: e.card, number: shirtNumber(m, e.tackler) });
+    } else if (e.advantage === 'played') hud.say(t.hud.advantage, 2000, now, { priority: 1 });
+    else if (first || e.advantage === 'calledBack') hud.say(t.hud.foul, 2000, now, { priority: 1 });
   }
   refSeen = m.refEvents.length;
   const r = m.lastEvents.restart;
-  if (r === 'throwIn') hud.say('Throw-in', 1800, now, { priority: 0 });
-  else if (r === 'corner') hud.say('Corner', 1800, now, { priority: 0 });
-  else if (r === 'goalKick') hud.say('Goal kick', 1800, now, { priority: 0 });
+  if (r === 'throwIn') hud.say(t.hud.throwIn, 1800, now, { priority: 0 });
+  else if (r === 'corner') hud.say(t.hud.corner, 1800, now, { priority: 0 });
+  else if (r === 'goalKick') hud.say(t.hud.goalKick, 1800, now, { priority: 0 });
 }
 
 /** One simulation step of the match, and what the page does about what happened on it. */
@@ -567,23 +567,23 @@ function stepMatchOnce(inputs: (SimInput | null)[], feed: boolean, now: number):
     const c = m.squads.book.made[subsSeen++]!;
     const on = teams[c.team].players[c.bench]?.number;
     const off = teams[c.team].players[c.off]?.number;
-    afterReplay(() => hud.say(`Substitution ${teams[c.team].shortName}: #${on ?? '?'} on for #${off ?? '?'}`, 3000, performance.now(), { priority: 1 }));
+    afterReplay(() => hud.say(t.hud.substitution(teams[c.team].shortName, String(on ?? '?'), String(off ?? '?')), 3000, performance.now(), { priority: 1 }));
   }
-  if (ev.goal >= 0) hud.say(`Goal ${teams[ev.goal === 1 ? 1 : 0].shortName}`, 3500, now);
+  if (ev.goal >= 0) hud.say(t.hud.goal(teams[ev.goal === 1 ? 1 : 0].shortName), 3500, now);
   if (ev.halfTime) {
     afterReplay(() => {
-      const t = performance.now();
+      const at = performance.now();
       // a test that drives the page step by step gets the caption only; a person gets the half-time card, which waits for him
       if (manual) {
-        hud.say('Half time. The sides change ends', 3500, t);
-        holdUntil = t + 2500;
+        hud.say(t.hud.halfTime, 3500, at);
+        holdUntil = at + 2500;
       } else openBreak('half');
     });
   }
   if (ev.fullTime) {
     afterReplay(() => {
       front.fullTime();
-      hud.say('Full time', 0, performance.now());
+      hud.say(t.hud.fullTime, 0, performance.now());
     });
   }
 }
@@ -986,6 +986,7 @@ function boot(): void {
       fps: () => fps,
       coach: () => momentOf(0),
       stage: () => stage as StageHooks | null,
+      uiSound: (kind) => sound?.ui(kind),
       subs: pauseMenu,
     },
     direct ? 'ready' : 'title',

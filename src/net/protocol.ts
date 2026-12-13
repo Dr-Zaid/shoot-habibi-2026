@@ -300,6 +300,8 @@ export interface HudMessage {
    * you". Up to 60 characters. An older phone ignores the field.
    */
   note?: string;
+  /** The language of the computer's menus ('en' or 'ar'): the phone follows it. Left out by an older host: the phone keeps its own. */
+  lang?: 'en' | 'ar';
 }
 
 const optional = (v: unknown, ok: (v: unknown) => boolean): boolean => v === undefined || ok(v);
@@ -318,7 +320,8 @@ function isHud(o: Record<string, unknown>): boolean {
     optional(o.menu, (v) => typeof v === 'boolean') &&
     optional(o.moment, (v) => MOMENTS.includes(v as string)) &&
     optional(o.line, isText) &&
-    optional(o.note, (v) => typeof v === 'string' && v.length <= NOTE_MAX)
+    optional(o.note, (v) => typeof v === 'string' && v.length <= NOTE_MAX) &&
+    optional(o.lang, (v) => v === 'en' || v === 'ar')
   );
 }
 

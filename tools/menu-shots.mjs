@@ -120,7 +120,8 @@ try {
   for (const [w, h] of sizes) {
     for (const [name, [options, act, query = '?menu=1&seed=7', settle = 700]] of Object.entries(SHOTS)) {
       if (names && !names.some((n) => name.startsWith(n))) continue;
-      const ctx = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: w, height: h } });
+      // SHOTS_LOCALE=ar-IQ: the browser's language, so a first visit (no remembered options) comes up in Arabic
+      const ctx = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: w, height: h }, ...(process.env.SHOTS_LOCALE ? { locale: process.env.SHOTS_LOCALE } : {}) });
       if (options) await remember(ctx, options);
       await ctx.route(/peerjs\.com/, (r) => r.abort());
       await ctx.routeWebSocket(/peerjs\.com/, (ws) => ws.close());

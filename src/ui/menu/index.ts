@@ -26,7 +26,8 @@ import { connect, ready, title, welcome } from './screens/start';
 import { lineup, setup, teams as teamScreen } from './screens/teams';
 import { MatchStats, type MatchNumbers } from './stats';
 import { allTeams, awayKitFor, wearing, type MenuTeam } from './teams';
-import { t } from './texts';
+import { isRtl } from '../lang';
+import { t, useLang } from './texts';
 import { ct } from './cup-texts';
 import { coachHtml, type CoachMoment } from './coach';
 export type { CoachMoment } from './coach';
@@ -89,13 +90,16 @@ export interface GamePort {
   /** The moment the corner reminder should speak of instead of the attack or defence words (null in open play). */
   coach?(): CoachMoment | null;
   stage(): StageHooks | null;
+  /** A menu sound: a move of the focus, an OK, a Back (src/audio). Optional: a page without sound goes on without. */
+  uiSound?(kind: 'move' | 'ok' | 'back'): void;
   subs: PauseMenu;
 }
 
 /** A control for the Settings > Sound page. `get` and `set` work in the machine's units: 0 to 10 for a level, 0 or 1 for a switch. */
 export interface SoundControl {
   id: string;
-  label: string;
+  /** Asked each time the page is drawn, so the words follow the language. */
+  label: () => string;
   kind: 'level' | 'switch';
   get(): number;
   set(value: number): void;
@@ -157,6 +161,7 @@ export class Front {
   private closing = 0;
   private shown: Screen = 'none';
   private painted = false;
+  private langShown: string = 'en';
 
   constructor(
     private readonly port: GamePort,
@@ -168,8 +173,11 @@ export class Front {
     } catch {
       // private browsing
     }
-    this.store = new OptionsStore(storage);
-    this.state = initialState(this.store.load(), first);
+    // a first visit follows the browser's languages; after that the choice in Settings is remembered
+    this.store = new OptionsStore(storage, typeof navigator === 'undefined' ? [] : navigator.languages);
+    const options = this.store.load();
+    useLang(options.lang);
+    this.state = initialState(options, first);
     this.root.innerHTML = '<div class="wallpic" aria-hidden="true"></div><div class="screen"></div><div class="awning" aria-hidden="true"></div>';
     this.body = this.root.querySelector('.screen')!;
     // the focus follows a mouse that moves, not a screen that appears under a resting pointer (the phone's and the keyboard's focus stays put)
@@ -316,12 +324,11 @@ export class Front {
    */
   soundRow(row: HTMLElement): void {
     const mute = row.querySelector('button');
-    const s = t.settings.sounds;
-    if (mute) this.addSound({ id: 'on', label: s.on, kind: 'switch', get: () => (mute.getAttribute('aria-pressed') === 'true' ? 0 : 1), set: (v) => void (v !== (mute.getAttribute('aria-pressed') === 'true' ? 0 : 1) && mute.click()) });
+    if (mute) this.addSound({ id: 'on', label: () => t.settings.sounds.on, kind: 'switch', get: () => (mute.getAttribute('aria-pressed') === 'true' ? 0 : 1), set: (v) => void (v !== (mute.getAttribute('aria-pressed') === 'true' ? 0 : 1) && mute.click()) });
     row.querySelectorAll('input').forEach((input, i) =>
       this.addSound({
         id: `volume${i}`,
-        label: s.volumes[i] ?? input.getAttribute('aria-label') ?? '',
+        label: () => t.settings.sounds.volumes[i] ?? input.getAttribute('aria-label') ?? '',
         kind: 'level',
         get: () => Number(input.value) / 10,
         set: (v) => {
@@ -378,8 +385,11 @@ export class Front {
 
   private press(k: PauseKey, by: 0 | 1): void {
     this.inputAt = performance.now();
-    if (this.port.subs.isOpen) this.port.subs.key(k);
-    else this.send({ t: 'key', key: k, by });
+    if (this.port.subs.isOpen) {
+      // the substitutions list is a menu of its own: it makes the same three sounds
+      this.port.uiSound?.(k === 'confirm' ? 'ok' : k === 'back' ? 'back' : 'move');
+      this.port.subs.key(k);
+    } else this.send({ t: 'key', key: k, by });
   }
 
   /** Where the mouse was last seen moving over the menus. */
@@ -526,8 +536,14 @@ export class Front {
         location.assign(`${location.pathname}?bench=1`);
         break;
       case 'move':
+        this.port.uiSound?.('move');
+        break;
       case 'accept':
-        break; // the places for a menu sound
+        this.port.uiSound?.('ok');
+        break;
+      case 'back':
+        this.port.uiSound?.('back');
+        break;
     }
   }
 
@@ -548,8 +564,24 @@ export class Front {
     }
   }
 
+  /** The language of the page: the words, the reading direction of the pieces that hold words, and the few words that sit in index.html. */
+  private applyLanguage(): void {
+    const lang = this.options.lang;
+    useLang(lang);
+    const rtl = isRtl(lang);
+    const html = document.documentElement;
+    html.lang = lang;
+    html.classList.toggle('rtl', rtl);
+    // `dir` on the pieces that hold words; the pitch, the score bar and the crests keep their own direction
+    for (const id of ['menu', 'coach', 'notice', 'result', 'hudCaption']) document.getElementById(id)?.setAttribute('dir', rtl ? 'rtl' : 'ltr');
+    const heading = document.querySelector('#result .t');
+    if (heading && this.langShown !== lang && !document.getElementById('result')?.classList.contains('on')) heading.textContent = t.hud.fullTime;
+    this.langShown = lang;
+  }
+
   private applyOptions(): void {
     const o = this.options;
+    this.applyLanguage();
     const page = document.documentElement.classList;
     page.toggle('calm', o.reducedMotion);
     page.toggle('safe', o.safeMarkers);
@@ -616,7 +648,7 @@ export class Front {
       match: m ? { home: now.teams[0], away: now.teams[1], score: [m.score[0], m.score[1]], half: m.half, clock: `${String(c!.minute).padStart(2, '0')}:${String(c!.second).padStart(2, '0')}`, numbers: this.numbers, ...afterNinety(m) } : null,
       lesson: this.lesson,
       level: /(?:Auto → |Auto testing )(\w+)/.exec(document.getElementById('overlay')?.dataset.graphics ?? '')?.[1] ?? '',
-      soundLabels: new Map(this.sounds.map((s) => [s.id, s.label])),
+      soundLabels: new Map(this.sounds.map((s) => [s.id, s.label()])),
       cupHtml: null,
       breakKind: this.breakKind,
       breakNumbers: this.state.screen === 'halftime' ? (this.stats?.numbers() ?? null) : null,

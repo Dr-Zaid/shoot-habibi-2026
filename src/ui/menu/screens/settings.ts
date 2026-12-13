@@ -9,11 +9,11 @@ function page(v: View): string {
   const onoff = (id: string, label: string, note = ''): string => choice(v, id, label, onOff, note);
   switch (v.s.tab) {
     case 'match':
-      return `${choice(v, 'half', t.setup.half, t.setup.minutes)}${choice(v, 'difficulty', t.setup.difficulty, (x) => t.setup.levels[x as keyof typeof t.setup.levels], `${t.setup.lines[v.s.options.difficulty]} ${t.setup.fair}`)}${v.f.playing === 'match' ? `<p class="soft">${s.nextMatch}</p>` : ''}`;
+      return `${choice(v, 'lang', s.language, (x) => s.langNames[x as keyof typeof s.langNames])}${choice(v, 'half', t.setup.half, t.setup.minutes)}${choice(v, 'difficulty', t.setup.difficulty, (x) => t.setup.levels[x as keyof typeof t.setup.levels], `${t.setup.lines[v.s.options.difficulty]} ${t.setup.fair}`)}${v.f.playing === 'match' ? `<p class="soft">${s.nextMatch}</p>` : ''}`;
     case 'controls':
       return `${onoff('hints', s.hints)}${button(v, 'controls', s.seeControls, 'wide')}${v.f.playing === 'match' ? '' : button(v, 'lesson', s.lesson, 'wide')}<p class="soft">${s.tilt}</p>`;
     case 'picture':
-      return `${choice(v, 'graphics', s.graphics, (x) => x, v.f.graphics === 'Auto' && v.level ? s.graphicsAutoNow(v.level) : s.graphicsAuto)}${choice(v, 'players', s.players, (x) => s.playerKinds[x as keyof typeof s.playerKinds])}${v.f.canZoom ? choice(v, 'zoom', s.zoom, (x) => s.zooms[x as keyof typeof s.zooms]) : ''}${onoff('showFps', s.showFps)}${button(v, 'bench', s.bench, 'wide')}<p class="soft">${s.benchLine}</p>`;
+      return `${choice(v, 'graphics', s.graphics, (x) => s.graphicsLevels[x as keyof typeof s.graphicsLevels] ?? x, v.f.graphics === 'Auto' && v.level ? s.graphicsAutoNow(s.graphicsLevels[v.level as keyof typeof s.graphicsLevels] ?? v.level) : s.graphicsAuto)}${choice(v, 'players', s.players, (x) => s.playerKinds[x as keyof typeof s.playerKinds])}${v.f.canZoom ? choice(v, 'zoom', s.zoom, (x) => s.zooms[x as keyof typeof s.zooms]) : ''}${onoff('showFps', s.showFps)}${button(v, 'bench', s.bench, 'wide')}<p class="soft">${s.benchLine}</p>`;
     case 'sound':
       return v.f.sound.length === 0 ? `<p class="soft large">${s.soundNone}</p>` : v.f.sound.map((x) => choice(v, `sound:${x.id}`, v.soundLabels.get(x.id) ?? x.id, onOff)).join('') + `<p class="soft">${s.soundKey}</p>`;
     case 'access':
@@ -32,12 +32,16 @@ export function settings(v: View): string {
 /** Who made what. The crowd recording's licence asks for a credit players can see, with the licence and the word "edited": keep it. */
 export function credits(v: View): string {
   const a = (href: string, text: string): string => `<a href="${href}" target="_blank" rel="noopener">${text}</a>`;
-  return `<div class="shade"></div><div class="board credits">${heading(t.credits.heading, t.credits.made)}<ul>
-<li id="soundCredit"><b>Stadium crowd</b><span>Includes ${a('https://commons.wikimedia.org/wiki/File:WWS_FootballAustriavs.Sweden.ogg', 'a recording')} by Work With Sounds / Torsten Nilsson, ${a('https://creativecommons.org/licenses/by/4.0/', 'CC BY 4.0')}, edited.</span></li>
-<li><b>Other sounds</b><span>Public domain recordings, listed one by one in ${a(`${import.meta.env.BASE_URL}assets/sound/LICENCES.txt`, 'the sound notes')}. Kicks, post and net are made in code.</span></li>
-<li><b>Lettering</b><span>Lalezar and Rubik, SIL Open Font License 1.1.</span></li>
-<li><b>Posters</b><span>Made for this game with an image model, then edited. Everyone in them is invented.</span></li>
-<li><b>Code</b><span>${a('https://github.com/Dr-Zaid/shoot-habibi-2026', 'Open on GitHub')}, MIT licence. Built with three.js, PeerJS and Vite.</span></li>
+  const c = t.credits;
+  const crowd = c.crowdBody(a('https://commons.wikimedia.org/wiki/File:WWS_FootballAustriavs.Sweden.ogg', c.recording), a('https://creativecommons.org/licenses/by/4.0/', 'CC BY 4.0'));
+  const others = c.othersBody(a(`${import.meta.env.BASE_URL}assets/sound/LICENCES.txt`, c.notes));
+  const code = c.codeBody(a('https://github.com/Dr-Zaid/shoot-habibi-2026', c.github));
+  return `<div class="shade"></div><div class="board credits">${heading(c.heading, c.made)}<ul>
+<li id="soundCredit"><b>${c.crowd}</b><span>${crowd}</span></li>
+<li><b>${c.others}</b><span>${others}</span></li>
+<li><b>${c.lettering}</b><span>${c.letteringBody}</span></li>
+<li><b>${c.posters}</b><span>${c.postersBody}</span></li>
+<li><b>${c.code}</b><span>${code}</span></li>
 </ul><div class="foot">${button(v, 'back', t.credits.back, 'big')}</div></div>${helpLine(v)}`;
 }
 

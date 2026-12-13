@@ -7,6 +7,7 @@ import type { Team } from '../../data/team';
 import type { Match } from '../../sim/match';
 import { KNOCKOUT } from '../../sim/rules/knockout';
 import { ct } from './cup-texts';
+import { t } from './texts';
 import { inkOn } from './teams';
 
 /** What a caption needs: the match display's own `say`. */
@@ -49,7 +50,7 @@ export class CupHud {
     this.board.classList.remove('on');
     this.board.innerHTML = '';
     this.pensLine.textContent = '';
-    if (this.title) this.title.textContent = 'Full time';
+    if (this.title) this.title.textContent = t.hud.fullTime;
   }
 
   /**

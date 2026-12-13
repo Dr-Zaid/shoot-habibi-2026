@@ -10,21 +10,35 @@ export interface Voice {
   bright: number;
 }
 
+/**
+ * Zaid, round 7: "the ball is too loud: decrease the volume a little bit, not the sound". Every contact of the ball (a kick, a dribble touch,
+ * the post and the bar) is this much quieter than it was, by gain only: the sound itself (its shape, its brightness) is the same. The net,
+ * the whistle and the crowd are not the ball and keep their levels.
+ */
+export const BALL_TRIM_DB = -6;
+const BALL_TRIM = fromDb(BALL_TRIM_DB);
+
 /** A pass rolled 5 m is about 6 m/s, a full shot 25 to 32. From the one to the other the kick gains about 13 dB. */
 export function kickVoice(speed: number, style: 'strike' | 'pass'): Voice {
   const s = clamp01((speed - 3) / 27);
-  return { gain: fromDb(-15 + 13 * s ** 0.75 + (style === 'strike' ? 1.5 : 0)), bright: 900 + 7000 * s };
+  return { gain: BALL_TRIM * fromDb(-15 + 13 * s ** 0.75 + (style === 'strike' ? 1.5 : 0)), bright: 900 + 7000 * s };
 }
+
+/**
+ * How loud each menu sound is, relative to the full-scale sound the synth makes (src/audio/synth.ts `makeUi`). Soft: a move is heard on every
+ * press of an arrow, so it is the quietest; an OK and a Back are a step up. Played on the match volume, so the sound slider and mute rule them.
+ */
+export const UI_GAINS = { move: fromDb(-24), ok: fromDb(-17), back: fromDb(-19) } as const;
 
 /** Dribble touches stay far under everything else: they are felt more than heard. */
 export function tapVoice(speed: number): Voice {
   const s = clamp01(speed / 8);
-  return { gain: fromDb(-28 + 6 * s), bright: 700 + 700 * s };
+  return { gain: BALL_TRIM * fromDb(-28 + 6 * s), bright: 700 + 700 * s };
 }
 
 export function frameVoice(speed: number): Voice {
   const s = clamp01((speed - 0.6) / 22);
-  return { gain: fromDb(-24 + 20 * s ** 0.6), bright: 1300 + 9500 * s };
+  return { gain: BALL_TRIM * fromDb(-24 + 20 * s ** 0.6), bright: 1300 + 9500 * s };
 }
 
 export function netVoice(speed: number): Voice {
