@@ -6,6 +6,7 @@ import type { Character } from '../character';
 import { lamps } from './floodlights';
 
 // Each instance covers just one projected pose. Pack two projected joints per vec4.
+// The higher a limb, the softer its shadow: a lamp bank is metres wide.
 // Joining the limbs in the fragment shader gives one soft silhouette with no dark seams at the joints.
 const pairs = {
   trunk: [J.pelvis, J.chest], head: [J.neck, J.head], hips: [J.hipL, J.hipR],
@@ -22,10 +23,11 @@ const vertexShader = `
   ${names.map(name => `attribute vec4 a_${name};`).join('\n')}
   ${varying}
   varying vec2 p;
+  uniform float lift;
   void main() {
     ${names.map(name => `${name} = a_${name};`).join('\n')}
     p = mix(bounds.xy, bounds.zw, uv);
-    gl_Position = projectionMatrix * viewMatrix * vec4(p.x, 0.006, p.y, 1.);
+    gl_Position = projectionMatrix * viewMatrix * vec4(p.x, lift, p.y, 1.);
   }
 `;
 
@@ -44,15 +46,15 @@ const fragmentShader = `
     return max(a, b) + .5 * min(a, b) * (1. - max(a, b));
   }
   float leg(vec2 hip, vec4 joints, vec2 toe) {
-    return joinShapes(limb(hip, joints.xy, .115, .135),
+    return joinShapes(limb(hip, joints.xy, .115, .165),
            max(limb(joints.xy, joints.zw, .085, .085), limb(joints.zw, toe, .074, .045)));
   }
   float arm(vec2 shoulder, vec4 joints) {
-    return max(limb(shoulder, joints.xy, .082, .175), limb(joints.xy, joints.zw, .065, .155));
+    return max(limb(shoulder, joints.xy, .06, .26), limb(joints.xy, joints.zw, .045, .22));
   }
   void main() {
-    float body = joinShapes(limb(trunk.xy, trunk.zw, .215, .19), limb(shoulders.xy, shoulders.zw, .135, .21));
-    body = joinShapes(body, limb(head.xy, head.zw, .152, .245));
+    float body = joinShapes(limb(trunk.xy, trunk.zw, .2, .25), limb(shoulders.xy, shoulders.zw, .115, .3));
+    body = joinShapes(body, limb(head.xy, head.zw, .12, .35));
     body = joinShapes(body, max(arm(shoulders.xy, armL), arm(shoulders.zw, armR)));
     body = joinShapes(body, joinShapes(leg(hips.xy, legL, toes.xy), leg(hips.zw, legR, toes.zw)));
     gl_FragColor = vec4(.012, .025, .048, body * opacity);
@@ -67,7 +69,7 @@ export class PlayerShadows {
   private readonly transform = new THREE.Matrix4();
   private readonly geometry = new THREE.InstancedBufferGeometry();
   private readonly material = new THREE.ShaderMaterial({
-    vertexShader, fragmentShader, uniforms: { opacity: { value: 0 } },
+    vertexShader, fragmentShader, uniforms: { opacity: { value: 0 }, lift: { value: 0.006 } },
     transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
   });
   private readonly mesh = new THREE.Mesh(this.geometry, this.material);
@@ -88,13 +90,20 @@ export class PlayerShadows {
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = -1;
     this.contact.frustumCulled = false;
+    // Near the grass its blades are drawn one by one (turf.ts) and would stand in front of a shadow on the ground: there it lies on their tips.
+    const low = (camera: THREE.Camera): number => (this.lush && camera.position.y < 7 ? 0.028 : 0);
+    this.mesh.onBeforeRender = (_r, _s, camera) => void (this.material.uniforms.lift!.value = 0.006 + low(camera));
+    this.contact.onBeforeRender = (_r, _s, camera) => void (this.contact.matrixWorld.elements[13] = low(camera));
     scene.add(this.mesh, this.contact);
   }
 
+  private lush = false;
+
   /** After scene matrices update, so dives and raised arms are already in world space. One draw for the whole team sheet. */
   update(level: GraphicsLevel): void {
+    this.lush = level === 'High' || level === 'Ultra';
     const count = level === 'Minimum' ? 0 : level === 'Low' ? 1 : level === 'Medium' ? 2 : 4;
-    this.material.uniforms.opacity!.value = count === 4 ? 0.38 : count === 2 ? 0.33 : 0.43;
+    this.material.uniforms.opacity!.value = count === 4 ? 0.29 : count === 2 ? 0.31 : 0.42;
     const data = this.data.array;
     let index = 0;
     this.mesh.visible = count > 0;
@@ -127,10 +136,10 @@ export class PlayerShadows {
           x0 = Math.min(x0, x); x1 = Math.max(x1, x);
           z0 = Math.min(z0, z); z1 = Math.max(z1, z);
         }
-        data[start] = x0 - 0.42;
-        data[start + 1] = z0 - 0.42;
-        data[start + 2] = x1 + 0.42;
-        data[start + 3] = z1 + 0.42;
+        data[start] = x0 - 0.5;
+        data[start + 1] = z0 - 0.5;
+        data[start + 2] = x1 + 0.5;
+        data[start + 3] = z1 + 0.5;
       }
     }
     this.contact.instanceMatrix.needsUpdate = true;

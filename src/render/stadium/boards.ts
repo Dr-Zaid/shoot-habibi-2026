@@ -1,34 +1,15 @@
 import * as THREE from 'three';
 import { seat, perimeter } from './bowl';
 
-// Two repeating panels. The typography stays still between sweeps for readability.
-function lettering() {
-  const canvas = document.createElement('canvas');
-  canvas.width = 2048;
-  canvas.height = 128;
-  const ctx = canvas.getContext('2d')!;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#fff';
-  ctx.font = 'italic 900 96px Arial, sans-serif';
-  for (let i = 0; i < 2; i++) {
-    const x = i * 1024;
-    ctx.fillText('YOUR AD HERE', x + 512, 68, 780);
-    for (const edge of [x + 22, x + 922]) {
-      for (let stripe = 0; stripe < 3; stripe++) {
-        const u = edge + stripe * 23;
-        ctx.beginPath();
-        ctx.moveTo(u, 95);
-        ctx.lineTo(u + 20, 33);
-        ctx.lineTo(u + 32, 33);
-        ctx.lineTo(u + 12, 95);
-        ctx.fill();
-      }
-    }
-  }
-  const tex = new THREE.CanvasTexture(canvas);
+/**
+ * Eight boards in one picture, top to bottom, made by tools/boards.mjs: ADD OR CHANGE A BOARD THERE. Row 0 is the game's own name.
+ * It arrives after the first frame; until then the boards are dark, as a screen that is not on yet.
+ */
+function picture(): THREE.Texture {
+  const tex = new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}assets/boards/boards.webp`);
+  tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
-  tex.anisotropy = 4;
+  tex.anisotropy = 8;
   return tex;
 }
 
@@ -51,33 +32,45 @@ export function addBoards(scene: THREE.Scene) {
   geo.setIndex(indices);
   const time = { value: 0 };
   const mat = new THREE.ShaderMaterial({
-    uniforms: { ad: { value: lettering() }, time },
+    uniforms: { ads: { value: picture() }, time },
     vertexShader: `
       varying vec2 panel;
       void main(){
-        panel=uv;
+        panel=vec2(uv.x*2.,uv.y);
         gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
       }`,
     fragmentShader: `
-      uniform sampler2D ad;
+      uniform sampler2D ads;
       uniform float time;
       varying vec2 panel;
+      // Every fourth place keeps the game's own name. The others take turns.
+      float design(float place, float turn){
+        float n=mod(place,4.);
+        return n<.5?0.:1.+mod(place-floor(place/4.)-1.+turn,7.);
+      }
+      vec3 ad(float row, vec2 at, vec2 dx, vec2 dy){
+        return textureGrad(ads,vec2(at.x,(7.-row+clamp(at.y,.03,.97))/8.),dx,dy).rgb;
+      }
       void main(){
-        float cell=fract(panel.x*2.);
-        float edge=min(min(cell,1.-cell)*8.,min(panel.y,1.-panel.y));
-        float sweep=fract(.52*panel.x-.18*time-.018*panel.y);
-        float pulse=smoothstep(.0,.07,sweep)*(1.-smoothstep(.07,.16,sweep));
-        float change=smoothstep(-.04,.04,cos(.93*time-3.14159*floor(panel.x*2.))+.33*(cell-.5)-.1*panel.y);
-        vec3 ink=vec3(.006,.014,.054);
-        vec3 aqua=vec3(.014,.84,.72);
-        vec3 bg=mix(ink,aqua,change);
-        vec3 text=mix(vec3(1.25,1.38,1.48),ink,change);
-        vec3 col=mix(bg,text,texture2D(ad,panel).a);
-        col+=vec3(.04,.23,.33)*pulse;
-        vec2 dotUV=panel*vec2(1024.,64.);
-        float led=1.-smoothstep(.29,.53,length(fract(dotUV)-.5));
-        col*=mix(.56+.54*led,1.,smoothstep(.24,.92,fwidth(dotUV.y)));
-        gl_FragColor=vec4(mix(ink,col,smoothstep(.018,.036,edge)),1.);
+        float place=floor(panel.x);
+        vec2 at=vec2(fract(panel.x),panel.y);
+        vec2 dx=dFdx(panel)*vec2(1.,.125), dy=dFdy(panel)*vec2(1.,.125);
+        // one turn every nine seconds, running round the ring: the new board is wiped in behind a bright line
+        float clock=time/9.-.035*mod(place,8.);
+        float turn=floor(clock);
+        float wipe=fract(clock)*11.-at.x-.12*at.y;
+        float row=design(place,wipe>0.?turn:turn-1.);
+        vec3 col=ad(row,at,dx,dy);
+        float changes=step(.5,mod(place,4.));
+        col+=changes*vec3(.9,1.,1.1)*exp(-abs(wipe)*70.);
+        float sweep=fract(.11*time+.13*place)*3.-.6-at.x+.2*at.y;
+        col*=1.+.22*exp(-sweep*sweep*60.);
+        // rows of lamps, seen only from close by
+        vec2 dots=panel*vec2(1160.,128.);
+        float led=1.-smoothstep(.29,.55,length(fract(dots)-.5));
+        col*=mix(.5+.8*led,1.,smoothstep(.2,.7,fwidth(dots.y)));
+        float edge=min(min(at.x,1.-at.x)*9.4,min(at.y,1.-at.y));
+        gl_FragColor=vec4(mix(vec3(.004,.006,.012),col*1.12,smoothstep(.012,.03,edge)),1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,

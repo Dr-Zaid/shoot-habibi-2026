@@ -230,6 +230,10 @@ function ropeMesh(edges: readonly number[], knots: THREE.DataTexture): THREE.Mes
   mesh.name = 'ropes';
   mesh.frustumCulled = false;
   mesh.visible = false;
-  mesh.onBeforeRender = (renderer) => void renderer.getDrawingBufferSize(size.value);
+  mesh.onBeforeRender = (renderer) => {
+    const target = renderer.getRenderTarget();
+    if (target) size.value.set(target.width, target.height);
+    else renderer.getDrawingBufferSize(size.value);
+  };
   return mesh;
 }

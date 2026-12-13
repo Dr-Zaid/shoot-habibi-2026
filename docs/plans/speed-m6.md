@@ -1,4 +1,68 @@
-# Speed, measured on a real graphics chip (Track A, step 1)
+# Speed, measured on a real graphics chip
+
+## Round 2 (Track A2, 2026-12-13): a game that tunes itself, and a better picture for less
+
+Measured on the same Mac (M1 Max, Chromium 156 in new headless mode, ANGLE on Metal), always the old build and the new one in turn, A B A B, on the same port and the same fixed match (seed 3, the match changed with the ball physics). The machine was busy throughout (load 10 to 37, other builders' browsers on the same chip). Raw runs: `speed-m6-data/compare-final.txt`, `trace-work-200.txt`, `trace-work-450.txt`.
+
+### What changed
+
+- **The resolution follows the machine** (`src/ui/tuner.ts`, `src/ui/graphics.ts`). Every level draws into a picture of its own, and the picture can be narrower than the canvas, in ten steps of about 7% (100% down to 50%). A Catmull-Rom enlargement with a light, halo-free sharpening fills the canvas (`src/render/film.ts`). When frames are slow, or pictures queue up behind the chip, it takes one step down, more only if the game is really slow. When there is room it takes one step back up, quickly if a fence shows the chip has room, slowly otherwise. A step up that fails is taken back and the next try waits twice as long. The level drops only at the smallest size, onto about as many pixels. A 30 Hz battery saver, a 50 Hz screen, a slow page and 120/144 Hz screens are told apart by two fences, one before the picture and one after (every browser has them; the exact timers do not): the gap between them is the chip's work, and how late the first one opens is how long pictures wait in line. A single fence opens about 9 ms late on this Mac, which is why there are two. Under heavy load the two sometimes open together and read nothing, so a step up also needs a short line. The goal replay and hidden tabs pause the counting and change nothing. Targets are reallocated only at a step, never per frame; the trace shows no hitch at a step up.
+- **A first guess from the chip's name** (`src/ui/chip.ts`, our own table of chip families, tested). `@pmndrs/detect-gpu` was left out: its data is 580 kB of scores taken from another company's benchmark site, with no word on whether they may be passed on, and by default it is fetched from unpkg. The first picture is also limited in pixels until the machine has shown what it can do.
+- **Real edge smoothing at every level.** The scene is drawn with four samples a pixel (two at Ultra on screens of ratio 2, where pixels are already small) into a 4-byte-a-pixel packed-float picture (R11G11B10); the canvas has no samples and no depth of its own. Ultra's drawing memory went from 217 to 143 MB at 2880x1620, and High and Ultra now have smooth edges, which they did not have before.
+- **The pitch has a shader of its own** (`src/render/stadium/turf.ts`): the four lamps' light is worked out once per corner of a 26x18 mesh, the wet sheen is one soft look at each lamp in the grass's own colour, and the milky glare at low angles is gone. The lines are one byte a pixel and one quarter of the pitch (folded): 3.2 MB instead of 27 MB. Single blades are drawn into the turf for cameras near the grass.
+- **Grass blades** only for cameras near the grass, each drawn only while at least about two pixels wide (this removed the dark "pepper" on the pitch seen at the match camera), lit like the turf. Shadows lie on the blade tips there.
+- **The glow** is made at one size (202 pixels high) from a sixteen-look extraction, and the near and wide haze are put together once, small. **The contact shade** is made at half size. The finishing pass reads each of them once.
+- **Light from the stadium itself** (`src/render/stadium/surroundings.ts`): one 128-pixel picture of the stands, roof and grass, taken once, lights skin, boots, ball and goals. A colour grade for a night match (blue in the dark, warm where bright, a little fuller colour). Softer four-way player shadows. The lamp lenses shine by themselves (they had turned green from the grass light).
+- **Fixed on the way:** the light shafts put not-a-number pixels into every High and Ultra replay on a real chip (the dotted white arcs). The shafts now draw only their far wall, at twice the strength.
+- **The boards** show the game's name and seven made-up brands (`tools/boards.mjs`, `public/assets/boards/`).
+- **The speed test** times the whole frame under one query. Pass-by-pass timers on this chip add up to two or three times the real cost, because the chip works on several passes at once (a 360x202 glow pass "cost" 3 ms). Both are given below. New: `tools/bench.mjs compare`, `pictures`, `trace`, and `?slow=` (extra work for every pixel drawn, a weaker chip on demand).
+
+### Chip time, old against new
+
+The chip changes its clock with the load, in steps, and each run is its own browser, so even runs made in turn do not always meet the chip in the same state. One session showed the old build at two different speeds (Ultra 2.64 and 5.98 ms in two runs of the same code). Read the tables as ranges, and the per-run lists below them as the evidence.
+
+The final build against the old one on a quiet moment of the machine (load 5 to 20), page 1440x810, 4 runs each in turn, medians; every one of the four runs agreed (`speed-m6-data/compare-quiet.txt` lists them all). Chip ms for a whole frame:
+
+| Page | Level | Pixels | Old | New | Change | Frame ms uncapped, old / new |
+|---|---|---|---|---|---|---|
+| ratio 1 | Minimum | 1007x567 | 0.97 | 1.10 | +13% | 2.83 / 2.79 |
+| ratio 1 | Low | 1152x648 | 1.21 | 1.30 | +7% | 3.20 / 3.09 |
+| ratio 1 | Medium | 1440x810 | 1.63 | 1.64 | 0% | 3.88 / 3.72 |
+| ratio 1 | High | 1440x810 | 2.17 | 2.03 | -6% | 4.39 / 4.27 |
+| ratio 1 | Ultra | 1440x810 | 2.27 | 2.06 | -9% | 4.63 / 4.31 |
+| ratio 2 | Minimum | 1007x567 | 0.97 | 1.10 | +13% | 2.81 / 3.06 |
+| ratio 2 | Low | 1296x729 | 1.33 | 1.40 | +5% | 3.42 / 3.55 |
+| ratio 2 | Medium | 1620x911 | 1.88 | 1.87 | -1% | 4.20 / 4.18 |
+| ratio 2 | High | 2160x1215 | 3.57 | 3.37 | -6% | 6.29 / 5.80 |
+| ratio 2 | **Ultra** | 2880x1620 | **5.90** | **4.44** | **-25%** | 8.99 / 6.96 |
+
+The sum of the old pass-by-pass timers, the number round 1 used, falls from 12.73 to 9.23 ms at Ultra ratio 2 (-27%). An earlier session in which the new build seemed 55 to 60% cheaper everywhere was the chip's state, not the work: the old build itself was measured faster there than ever before or after. It is left out.
+
+Read honestly: Ultra at 2880x1620 is 25% cheaper, with a clearly better picture. High is 6% cheaper and now has smooth edges. Medium costs the same. Low and Minimum cost 0.1 ms more, the price of the finishing pass that gives them the grade; they had smooth edges before too. The page thread is unchanged (0.7 to 1.1 ms). Draw calls 67 to 68. Textures 92 to 83 MB (the pitch lines 27 to 3 MB; the 22 kit pictures, 59 MB, are the rest, see below).
+
+### The trace: a slower chip, and the game keeps 60
+
+`node tools/bench.mjs trace --dpr 2 --work 450 --plan 5-18`: Auto from a first visit, Ultra, with extra work for every drawn pixel from 5 s to 18 s, about five times the chip's normal cost. Result (`speed-m6-data/trace-work-450.txt`): 37 to 50 frames a second for about a second, then 60 at 56% size for the rest of the slow part, then back to 100% in single steps of about 7%, 1.35 s apart, with no frame over 17 ms at any step up. At the first step down, while the line of waiting pictures drains, there is one long frame (83 to 117 ms in the heavy runs). Eight to ten changes in all, no pumping. With work 200 (about twice the cost): one step down, 60 the whole time, back up after the load ends (two changes). The trace also showed what frame times alone hide: under load the browser kept showing 60 a second while pictures queued for up to 90 ms (90 ms of control lag), which is why a queue in front of the chip now counts as slow.
+
+Neighbouring sizes compared as pictures (match camera, Ultra): 100% against 93% differs by 34.7 dB PSNR, and shifting either picture by one pixel makes it worse (25 to 28 dB), so nothing moves when the size changes. 75% is hard to tell from 100% at the match camera.
+
+### Loading
+
+Not built: "the pitch first, the rest streaming in". Everything of the stadium is still made before the first picture, and so are the bodies, which the recorder and the tests need at once. What streams after the first frame: the boards picture (92 kB), the close-up grass tile (painted 0.4 s after the first frame) and the sound.
+
+Measured, cold cache, this Mac:
+- Like for like (before the menus were merged): first smooth frame 574 ms before, 608 ms after. The one picture of the stadium for its light and the shaders it compiles cost about 50 ms. Download before the first match 1.53 MB before, 1.63 MB after (the boards).
+- On the merged default page, with the menus (from branch commit 46ab40f): 1.91 MB before the first match, of which about 0.35 MB of code is needed for the first frame and the rest is sound and menu pictures. First smooth frame about 0.97 s; most of that is the menus, which this work did not touch. The budget is 15 MB.
+
+### Not done, and why
+
+- **One kit picture per team.** Each of the 22 bodies paints its own 1024x512 picture (2.7 MB with mip levels, 59 MB in all) in `src/render/character.ts`, which another builder is replacing. The way to share: paint the shirt, shorts and trim once per team and kit, and keep only what differs per player (number, face, skin) in a small picture of its own or in the shader. That would bring 59 MB to under 10 MB.
+- For whoever merges the bodies: the even fill light went from 1.18 to 0.62, and `scene.environment` (a picture of the stadium, taken again when the teams change) now lights every standard material, players included.
+- Not measured: any other machine, Windows, Safari, Firefox, a visible window at a real screen's refresh, thermal throttling over a whole match, a real 30 Hz battery saver (the tuner's tests cover it with simulated machines).
+
+---
+
+## Round 1 (Track A, step 1)
 
 Written 2026-12-13. This is the first time the game's speed was measured on a real graphics chip. Every earlier number came from a software renderer (SwiftShader). Nothing here says anything about any other machine: an M1 Max is far faster than an ordinary laptop. The only statement made about other machines is the share of the 16.7 ms budget that was left on this one.
 

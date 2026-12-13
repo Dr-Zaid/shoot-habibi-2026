@@ -8,6 +8,7 @@ import { addBoards } from './stadium/boards';
 import { Crowd } from './stadium/crowd';
 import { turf, grassBlades } from './stadium/turf';
 import { addStadium } from './stadium/bowl';
+import { lightFromSurroundings } from './stadium/surroundings';
 import { addFloodlights } from './stadium/floodlights';
 import { Film, contactTexture } from './film';
 import { Graphics } from '../ui/graphics';
@@ -16,13 +17,11 @@ import type { World } from '../sim/world';
 import type { CharacterLook } from './character';
 import { PLAYER_LOOKS } from './kits';
 import { PlayerBodies, type MotionStats } from './players';
-import { BALL_DRAW_RADIUS, BALL_SHADOW_RADIUS, buildBall, buildGoal, pitchMarkings } from './field';
+import { BALL_DRAW_RADIUS, BALL_SHADOW_RADIUS, buildBall, buildGoal } from './field';
 import { closeBall } from './replay-ball';
 import { aim, handheld, project, type View } from './replay-director';
 import { Recorder, type ReplayFrame, type StepPicture } from './replay-record';
 
-const PX_PER_M = 24;
-const MARGIN = 6; // metres of grass around the lines in the texture
 const COLOURS = [0x3b82f6, 0xef4444];
 
 /** The camera sits CAM_H high and CAM_D back from the point it looks at, both multiplied by the zoom (pull-back). */
@@ -65,46 +64,6 @@ export interface DrawnMarker {
 const MATCH_MIN_ZOOM = 1;
 /** The match camera follows the ball a little slower than practice's, so a long pass or a shot does not whip it round. */
 const MATCH_PAN_RATE = 3;
-
-function pitchTexture(): THREE.CanvasTexture {
-  const L = SIM.pitch.length;
-  const W = SIM.pitch.width;
-  const cw = Math.round((L + MARGIN * 2) * PX_PER_M);
-  const ch = Math.round((W + MARGIN * 2) * PX_PER_M);
-  const canvas = document.createElement('canvas');
-  canvas.width = cw;
-  canvas.height = ch;
-  const g = canvas.getContext('2d');
-  if (!g) throw new Error('2d canvas not available');
-  // markings: every line, arc and spot comes from src/render/field.ts, in metres by the Laws
-  const X = (m: number) => (m + L / 2 + MARGIN) * PX_PER_M;
-  const Y = (m: number) => (W / 2 - m + MARGIN) * PX_PER_M; // sim +y is up the canvas
-  const marks = pitchMarkings();
-  g.strokeStyle = 'rgba(255,255,255,0.92)';
-  g.lineWidth = Math.max(2, marks.lineWidth * PX_PER_M);
-  g.fillStyle = 'rgba(255,255,255,0.92)';
-  for (const r of marks.rects) g.strokeRect(X(r.x0), Y(r.y1), (r.x1 - r.x0) * PX_PER_M, (r.y1 - r.y0) * PX_PER_M);
-  for (const l of marks.lines) {
-    g.beginPath();
-    g.moveTo(X(l.x0), Y(l.y0));
-    g.lineTo(X(l.x1), Y(l.y1));
-    g.stroke();
-  }
-  for (const a of marks.arcs) {
-    g.beginPath();
-    g.arc(X(a.cx), Y(a.cy), a.r * PX_PER_M, -a.to, -a.from); // the canvas has y down, so the angles flip sign
-    g.stroke();
-  }
-  for (const sp of marks.spots) {
-    g.beginPath();
-    g.arc(X(sp.x), Y(sp.y), sp.r * PX_PER_M, 0, Math.PI * 2);
-    g.fill();
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
-  return tex;
-}
 
 /** The rings at a player's feet; the body itself is drawn by PlayerBodies. */
 interface Figure {
@@ -177,8 +136,8 @@ export class Stage {
     private readonly canvas: HTMLCanvasElement,
     looks: readonly CharacterLook[] = PLAYER_LOOKS,
   ) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.graphics = new Graphics();
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, depth: false, powerPreference: 'high-performance' });
+    this.graphics = new Graphics(this.renderer.getContext() as WebGL2RenderingContext);
     this.film = new Film(this.renderer);
     this.renderer.setClearColor(0x080b10);
     this.camera = new THREE.PerspectiveCamera(35, 16 / 9, 0.5, 400);
@@ -192,17 +151,17 @@ export class Stage {
     const surround = new THREE.Mesh(new THREE.PlaneGeometry(400, 300), new THREE.MeshBasicMaterial({ color: 0x0c1118 }));
     surround.rotation.x = -Math.PI / 2;
     surround.position.y = -0.05;
+    surround.renderOrder = 1; // after the pitch, which hides most of it
     this.scene.add(surround);
     this.blades = grassBlades(this.scene);
-    const pitch = turf(pitchTexture(), MARGIN);
-    pitch.rotation.x = -Math.PI / 2;
-    this.scene.add(pitch);
+    this.scene.add(turf());
 
     this.scene.add(buildGoal(-1, this.nets[0]), buildGoal(1, this.nets[1]));
 
     for (let i = 0; i < 2; i++) this.figures.push(this.buildFigure());
     this.bodies = new PlayerBodies(this.scene, looks, this.renderer);
     this.crowd.teams(looks);
+    lightFromSurroundings(this.renderer, this.scene);
     this.scene.onBeforeRender = (_renderer, _scene, camera) => this.bodies.beforeRender(this.renderer, camera, this.graphics.level);
     for (let i = 0; i < 2; i++) this.arrows.push(this.buildArrow(COLOURS[i] ?? 0xffffff));
     for (let h = 0; h < 2; h++) for (const kind of ['pass', 'through', 'long'] as const) this.marks.push({ mesh: this.buildMark(COLOURS[h] ?? 0xffffff, kind), kind, human: h, player: -1 });
@@ -284,6 +243,7 @@ export class Stage {
     this.bodies.dispose();
     this.bodies = new PlayerBodies(this.scene, looks, this.renderer);
     this.crowd.teams(looks);
+    lightFromSurroundings(this.renderer, this.scene);
     this.remember();
   }
 
@@ -331,9 +291,10 @@ export class Stage {
   }
 
   private updateResolution(): void {
-    const dpr = window.devicePixelRatio || 1;
-    const level = this.graphics.level;
-    const ratio = level === 'Minimum' ? Math.min(0.7, dpr * 0.7) : level === 'Low' ? Math.min(0.9, dpr * 0.8) : Math.min(dpr, level === 'Medium' ? 1.125 : level === 'High' ? 1.5 : 2);
+    const g = this.graphics;
+    const ratio = g.canvasRatio;
+    this.film.share = g.pictureRatio / ratio;
+    this.film.samples = g.samples;
     if (this.renderer.getPixelRatio() !== ratio) this.renderer.setPixelRatio(ratio);
   }
 
@@ -803,6 +764,7 @@ export class Stage {
     this.crowd.show(this.crowd.mood.home, this.crowd.mood.away, world.time, this.graphics.level);
     this.boards(world.time);
     this.film.draw(this.scene, this.camera, this.graphics.level);
+    this.graphics.drawn();
   }
 
   dispose(): void {

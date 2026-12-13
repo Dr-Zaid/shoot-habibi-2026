@@ -1,0 +1,65 @@
+renderer: ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)  load 15.3
+  0.0 s          50 fps  longest 100 ms  Ultra 100%  chip -
+  0.5 s          60 fps  longest  17 ms  Ultra 100%  chip 6.7
+  1.0 s          60 fps  longest  17 ms  Ultra 100%  chip 7.7
+  1.5 s          60 fps  longest  17 ms  Ultra 100%  chip 7.9
+  2.0 s          60 fps  longest  17 ms  Ultra 100%  chip 6.7
+  2.5 s          60 fps  longest  17 ms  Ultra 100%  chip 6.6
+  3.0 s          60 fps  longest  17 ms  Ultra 100%  chip 7.8
+  3.5 s          60 fps  longest  17 ms  Ultra 100%  chip 8.0
+  4.0 s          60 fps  longest  17 ms  Ultra 100%  chip 7.7
+  4.5 s          60 fps  longest  17 ms  Ultra 100%  chip 7.8
+  5.0 s  SLOW    60 fps  longest  17 ms  Ultra 100%  chip 6.8
+  5.5 s  SLOW    60 fps  longest  17 ms  Ultra 87%  chip -
+  6.0 s  SLOW    60 fps  longest  17 ms  Ultra 87%  chip 28.1
+  6.5 s  SLOW    60 fps  longest  17 ms  Ultra 87%  chip 28.6
+  7.0 s  SLOW    60 fps  longest  17 ms  Ultra 87%  chip 30.6
+  7.5 s  SLOW    60 fps  longest  17 ms  Ultra 87%  chip 28.3
+  8.0 s  SLOW    60 fps  longest  17 ms  Ultra 87%  chip 28.4
+  8.5 s  SLOW    60 fps  longest  17 ms  Ultra 87%  chip 28.3
+  9.0 s  SLOW    60 fps  longest  17 ms  Ultra 87%  chip 28.7
+  9.5 s  SLOW    60 fps  longest  17 ms  Ultra 87%  chip 31.4
+ 10.0 s  SLOW    60 fps  longest  17 ms  Ultra 87%  chip 30.2
+ 10.5 s  SLOW    60 fps  longest  17 ms  Ultra 87%  chip 32.0
+ 11.0 s  SLOW    60 fps  longest  17 ms  Ultra 87%  chip 32.2
+ 11.5 s  SLOW    60 fps  longest  17 ms  Ultra 87%  chip 31.1
+ 12.0 s  SLOW    60 fps  longest  17 ms  Ultra 87%  chip 30.7
+ 12.5 s  SLOW    60 fps  longest  17 ms  Ultra 87%  chip 31.2
+ 13.0 s  SLOW    60 fps  longest  17 ms  Ultra 87%  chip 27.9
+ 13.5 s  SLOW    60 fps  longest  17 ms  Ultra 87%  chip 28.6
+ 14.0 s  SLOW    60 fps  longest  17 ms  Ultra 87%  chip 28.3
+ 14.5 s  SLOW    60 fps  longest  17 ms  Ultra 87%  chip 27.7
+ 15.0 s  SLOW    60 fps  longest  17 ms  Ultra 87%  chip 31.2
+ 15.5 s  SLOW    60 fps  longest  17 ms  Ultra 87%  chip 28.9
+ 16.0 s  SLOW    60 fps  longest  17 ms  Ultra 87%  chip 28.2
+ 16.5 s  SLOW    60 fps  longest  17 ms  Ultra 87%  chip 32.0
+ 17.0 s  SLOW    60 fps  longest  17 ms  Ultra 87%  chip 31.3
+ 17.5 s  SLOW    60 fps  longest  17 ms  Ultra 87%  chip 27.9
+ 18.0 s          60 fps  longest  17 ms  Ultra 93%  chip -
+ 18.5 s          60 fps  longest  17 ms  Ultra 93%  chip 8.0
+ 19.0 s          60 fps  longest  17 ms  Ultra 93%  chip 7.8
+ 19.5 s          60 fps  longest  17 ms  Ultra 100%  chip -
+ 20.0 s          60 fps  longest  17 ms  Ultra 100%  chip 7.8
+ 20.5 s          60 fps  longest  17 ms  Ultra 100%  chip 8.0
+ 21.0 s          60 fps  longest  17 ms  Ultra 100%  chip 7.9
+ 21.5 s          60 fps  longest  17 ms  Ultra 100%  chip 7.7
+ 22.0 s          60 fps  longest  17 ms  Ultra 100%  chip 7.9
+ 22.5 s          60 fps  longest  17 ms  Ultra 100%  chip 7.9
+ 23.0 s          60 fps  longest  17 ms  Ultra 100%  chip 7.9
+ 23.5 s          60 fps  longest  17 ms  Ultra 100%  chip 7.9
+ 24.0 s          60 fps  longest  17 ms  Ultra 100%  chip 7.9
+ 24.5 s          60 fps  longest  17 ms  Ultra 100%  chip 8.0
+ 25.0 s          60 fps  longest  17 ms  Ultra 100%  chip 8.0
+ 25.5 s          60 fps  longest  17 ms  Ultra 100%  chip 7.9
+ 26.0 s          60 fps  longest  17 ms  Ultra 100%  chip 8.0
+ 26.5 s          60 fps  longest  17 ms  Ultra 100%  chip 7.9
+ 27.0 s          60 fps  longest  17 ms  Ultra 100%  chip 7.9
+ 27.5 s          60 fps  longest  17 ms  Ultra 100%  chip 7.9
+ 28.0 s          60 fps  longest  17 ms  Ultra 100%  chip 7.9
+ 28.5 s          60 fps  longest  17 ms  Ultra 100%  chip 7.8
+ 29.0 s          60 fps  longest  17 ms  Ultra 100%  chip 7.9
+ 29.5 s          60 fps  longest  17 ms  Ultra 100%  chip 8.0
+change 5.57 s: Ultra 100% to Ultra 87%, frames around it 17 17 | 17 17 17 17 ms
+change 18.30 s: Ultra 87% to Ultra 93%, frames around it 17 17 | 17 17 17 17 ms
+change 19.63 s: Ultra 93% to Ultra 100%, frames around it 17 17 | 17 17 17 17 ms
+3 changes

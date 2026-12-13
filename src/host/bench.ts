@@ -10,6 +10,7 @@
  *   ?bench=api      no card: the page only offers `window.__bench` (tools/bench.mjs drives the runs, the cost experiments)
  *   &gfx=ultra      hold one level instead of Auto (bench=1 only)
  *   &seconds=20     length of the measured part   &warm=1.5  seconds before it that are left out (shaders compile there)
+ *   &slow=200       make the graphics chip slower: extra work for every pixel of the drawn picture, so fewer pixels help as they would on a weak chip
  *   &off=crowd,ao   switch parts off for the cost experiments: see SWITCHES. A part that is off is not drawn; the work that updates it
  *                   still runs, so what a switch saves is the drawing cost, not the update cost.
  *
@@ -19,6 +20,7 @@
 import * as THREE from 'three';
 import { AWAY_TEST, HOME_TEST } from '../data/teams';
 import { matchLooks } from '../render/kits';
+import { filmParts } from '../render/film';
 import { Stage } from '../render/stage';
 import { SIM } from '../sim/config';
 import { Match } from '../sim/match';
@@ -66,8 +68,6 @@ export interface RunConfig {
   keepFrames?: boolean;
 }
 
-const fileHint = 'src/render/film.ts';
-
 // ------------------------------------------------------------------ timing the graphics chip
 
 /** Times each drawing pass on the graphics chip with timer queries, where the browser allows it. */
@@ -77,8 +77,9 @@ class GpuTimer {
   private readonly ext: { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number } | null;
   private pending: { query: WebGLQuery; pass: number; counted: boolean }[] = [];
   private active: { query: WebGLQuery; pass: number; counted: boolean } | null = null;
-  readonly sums = [0, 0, 0];
-  readonly counts = [0, 0, 0];
+  /** The scene, the glow, the finishing; and the whole frame under one query. A chip works on several passes at once, so the first three add up to more. */
+  readonly sums = [0, 0, 0, 0];
+  readonly counts = [0, 0, 0, 0];
   counting = false;
 
   constructor(gl: WebGL2RenderingContext) {
@@ -151,29 +152,52 @@ function classify(scene: THREE.Scene): Map<string, THREE.Object3D[]> {
     if (o.name === 'Supporters') add('crowd', o);
     else if (o.name === 'Player shadows' || (o as THREE.InstancedMesh).isInstancedMesh) add('shadows', o);
     else if (o.name === 'Ribbon') add('boards', o);
+    else if (o.name === 'Turf') add('pitch', o);
+    else if (o.name === 'Floodlight') add('floodlights', o);
     else if (o.name === 'net') add('net', o);
     else if (o.name === 'post' || o.name === 'crossbar') add('goals', top(o));
     else if ((o as THREE.SkinnedMesh).isSkinnedMesh || o.name === 'squad') add('players', top(o));
     else if ((o as THREE.Sprite).isSprite) add('floodlights', o);
     else if ((o as THREE.PointLight).isPointLight) add('lamps', o);
     else if (mesh.isMesh && mat) {
-      if (shader?.isShaderMaterial && shader.uniforms.grid) add('grass', o);
+      if (o.name === 'Blades') add('grass', o);
       else if (shader?.isShaderMaterial && shader.side === THREE.BackSide) add('sky', o);
       else if (shader?.isShaderMaterial && shader.blending === THREE.AdditiveBlending) add('shafts', o);
       else if ((mat as THREE.MeshBasicMaterial).isMeshBasicMaterial && (mat as THREE.MeshBasicMaterial).vertexColors) add('bowl', o);
-      else if ((mat as THREE.MeshStandardMaterial).isMeshStandardMaterial && (mat as THREE.MeshStandardMaterial).vertexColors && o.name !== 'ball') add('floodlights', o);
-      else if ((mat as THREE.MeshStandardMaterial).isMeshStandardMaterial && (mat as THREE.MeshStandardMaterial).map) add('pitch', o);
     }
   });
   found.set('scene', scene.children.slice());
   return found;
 }
 
-/** Source edits for the finishing shader's steps (film.ts has no switches of its own). Null when the shader no longer looks like this. */
-const FILM_PATCHES: Record<string, { find: RegExp; replace: string }> = {
-  ao: { find: /float ao=occlusion\(d,vec2\(r\.x,0\)\)\+occlusion\(d,vec2\(0,r\.y\)\);\s*if\(ultra\) ao\+=occlusion\([^;]*;/, replace: 'float ao=0.;' },
-  haze: { find: /c\+=\.21\*haze\(1\.\)\+\.36\*haze\(3\.\);\s*if\(ultra\) c\+=\.56\*haze\(5\.\);/, replace: '' },
-};
+// ------------------------------------------------------------------ a slower chip
+
+/** Extra work for every pixel of the picture just drawn, into a picture nobody looks at: the chip then behaves like one several times weaker. */
+class Burden {
+  work = 0;
+  private readonly target = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false });
+  private readonly uniforms = { rounds: { value: 0 } };
+  private readonly quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+    name: 'burden', uniforms: this.uniforms, depthTest: false, depthWrite: false,
+    vertexShader: 'void main(){ gl_Position=vec4(position.xy,0.,1.); }',
+    fragmentShader: 'uniform int rounds; void main(){ vec4 v=gl_FragCoord.xyxy*.001; for(int i=0;i<rounds;i++) v=sin(v.yzwx*1.7+v+float(i)*.01); gl_FragColor=v; }',
+  }));
+  private readonly camera = new THREE.Camera();
+
+  constructor(private readonly draw: (o: THREE.Object3D, c: THREE.Camera) => void, private readonly renderer: THREE.WebGLRenderer) {
+    this.quad.frustumCulled = false;
+  }
+
+  carry(): void {
+    const was = this.renderer.getRenderTarget();
+    if (!this.work || !was) return;
+    this.target.setSize(was.width, was.height);
+    this.uniforms.rounds.value = this.work;
+    this.renderer.setRenderTarget(this.target);
+    this.draw(this.quad, this.camera);
+    this.renderer.setRenderTarget(was);
+  }
+}
 
 // ------------------------------------------------------------------ the rig
 
@@ -184,13 +208,13 @@ class Rig {
   readonly graphics: Graphics;
   private match!: Match;
   private acc = 0;
+  private turn = 0;
   private last = 0;
   private lastSet = false;
   private scene: THREE.Scene | null = null;
   private off = new Set<string>();
   private classes: Map<string, THREE.Object3D[]> | null = null;
   private hiddenObjects: THREE.Object3D[] = [];
-  private readonly originalFinish = new WeakMap<THREE.ShaderMaterial, string>();
   private notes: string[] = [];
   private cancel: (() => void) | null = null;
   private interrupted = false;
@@ -205,6 +229,7 @@ class Rig {
   private intervals: number[] = [];
   private frameWork = { sim: 0, move: 0, draw: 0, wait: 0, steps: 0, calls: 0, triangles: 0, frames: 0 };
   private sync = false;
+  burden!: Burden;
   private readonly pixel = new Uint8Array(4);
   private recording = false;
 
@@ -220,10 +245,11 @@ class Rig {
     document.addEventListener('visibilitychange', this.onVisibility);
   }
 
-  /** Wraps `renderer.render` once: it times each pass, hides what a switch hides, and skips or patches the film's steps. */
+  /** Wraps `renderer.render` once: it times each pass and hides what a switch hides. */
   private instrument(): void {
     const r = this.renderer;
     const original = r.render.bind(r);
+    this.burden = new Burden(original, r);
     r.render = (target: THREE.Object3D, camera: THREE.Camera): void => {
       let pass = 0;
       let restore: (() => void) | null = null;
@@ -231,18 +257,13 @@ class Rig {
         this.scene = target as THREE.Scene;
         restore = this.hideSwitched();
       } else {
-        const shader = (target as THREE.Mesh).material as THREE.ShaderMaterial;
-        if (shader.fragmentShader.includes('bright(')) {
-          pass = 1;
-          if (this.off.has('bloom')) return;
-        } else {
-          pass = 2;
-          this.patchFinish(shader);
-        }
+        pass = ((target as THREE.Mesh).material as THREE.Material).name === 'glow' ? 1 : 2;
       }
-      this.gpu.begin(pass);
+      const apart = this.turn % 2 === 0;
+      if (apart) this.gpu.begin(pass);
       original(target, camera);
-      this.gpu.end();
+      if (apart) this.gpu.end();
+      if (pass === 0) this.burden.carry();
       restore?.();
     };
   }
@@ -263,28 +284,11 @@ class Rig {
     };
   }
 
-  /** Applies or removes the edits to the finishing shader that match the switches that are off. */
-  private patchFinish(shader: THREE.ShaderMaterial): void {
-    const original = this.originalFinish.get(shader) ?? shader.fragmentShader;
-    this.originalFinish.set(shader, original);
-    let source = original;
-    for (const key of ['ao', 'haze']) {
-      const patch = FILM_PATCHES[key]!;
-      if (this.off.has(key)) {
-        if (!patch.find.test(source)) {
-          const note = `switch "${key}" does nothing: the shader in ${fileHint} no longer matches`;
-          if (!this.notes.includes(note)) this.notes.push(note);
-        } else source = source.replace(patch.find, patch.replace);
-      }
-    }
-    if (source !== shader.fragmentShader) {
-      shader.fragmentShader = source;
-      shader.needsUpdate = true;
-    }
-  }
-
   private setSwitches(off: readonly string[]): void {
     this.off = new Set(off);
+    filmParts.glow = !this.off.has('bloom');
+    filmParts.ao = !this.off.has('ao');
+    filmParts.haze = !this.off.has('haze');
     this.notes = [];
     for (const key of off) if (!(SWITCHES as readonly string[]).includes(key)) this.notes.push(`unknown switch "${key}"`);
     this.hiddenObjects = [];
@@ -340,7 +344,10 @@ class Rig {
     }
     this.renderer.info.reset();
     const d0 = performance.now();
+    // every other frame is timed as a whole, the ones between pass by pass
+    if (++this.turn % 2) this.gpu.begin(3);
     this.stage.draw(match.world, frameDt, { controlled: [], passTargets: [] });
+    if (this.turn % 2) this.gpu.end();
     const d1 = performance.now();
     if (this.sync) {
       // Reading one pixel back makes the page wait for the chip (the browser ignores gl.finish()).
@@ -429,7 +436,7 @@ class Rig {
 
     const w = this.frameWork;
     const n = Math.max(1, w.frames);
-    const passMs = [0, 1, 2].map(i => (this.gpu.counts[i]! > 0 ? this.gpu.sums[i]! / this.gpu.counts[i]! : 0));
+    const passMs = [0, 1, 2, 3].map(i => (this.gpu.counts[i]! > 0 ? this.gpu.sums[i]! / this.gpu.counts[i]! : 0));
     const timed = Math.max(...this.gpu.counts);
     const result: RunResult = {
       level,
@@ -440,13 +447,72 @@ class Rig {
       cpu: { simMs: w.sim / Math.max(1, w.steps), moveMs: w.move / Math.max(1, w.steps), drawMs: w.draw / n },
       ...(config.sync ? { waitMs: w.wait / n } : {}),
       ...(config.keepFrames ? { frameList: this.intervals.map(v => Math.round(v * 100) / 100) } : {}),
-      gpu: { available: this.gpu.available && timed > 0, totalMs: passMs.reduce((a, b) => a + b, 0), passMs, samples: timed },
+      gpu: { available: this.gpu.available && timed > 0, totalMs: passMs[3]!, passMs: passMs.slice(0, 3), samples: timed },
       scene: this.sceneCost(w.calls / n, w.triangles / n),
       interrupted: this.interrupted || !completed,
       ...(probe ? { probe } : {}),
       ...(this.notes.length ? { notes: [...this.notes] } : {}),
     };
     return result;
+  }
+
+  /**
+   * The game on Auto, from a first visit on, with the chip made slower for a while: every frame's time, level and size (tools/bench.mjs trace).
+   * `slow`: [from, to, work] in seconds of the run. `level`: begin there instead of at the guess from the chip's name.
+   */
+  async trace(t: { seconds: number; slow: [number, number, number][]; scale?: number }): Promise<{ t: number; ms: number; level: string; scale: number; busy: number | null }[]> {
+    this.setSwitches([]);
+    this.newMatch(BENCH_SEED);
+    this.graphics.benchAuto();
+    const rows: { t: number; ms: number; level: string; scale: number; busy: number | null }[] = [];
+    let start = -1;
+    let last = 0;
+    await this.loop(t.seconds * 1000, () => {
+      const now = Number(document.timeline.currentTime);
+      if (start < 0) start = now;
+      const s = (now - start) / 1000;
+      this.burden.work = t.slow.find(([from, to]) => s >= from && s < to)?.[2] ?? 0;
+      if (last) rows.push({ t: s, ms: now - last, level: this.graphics.level, scale: this.graphics.scale, busy: this.graphics.chipMs });
+      last = now;
+      return false;
+    });
+    this.burden.work = 0;
+    return rows;
+  }
+
+  /**
+   * One still picture of the fixed match, the same every time for the same seed, step and camera (tools/bench.mjs pictures): the proof that a
+   * change looks at least as good as what was there. `view` null is the match camera; otherwise a close camera as the goal replay's, placed
+   * by `from` and `to` (metres, simulation axes, from the ball when `onBall`). Returns the canvas as a PNG data address.
+   */
+  async picture(shot: { level: GraphicsLevel; scale?: number; seed: number; steps: number; view: null | { from: number[]; to: number[]; onBall?: boolean; fov: number; blur: number }; off?: string[] }): Promise<string> {
+    this.setSwitches(shot.off ?? []);
+    this.graphics.benchHold(shot.level, shot.scale);
+    const match = new Match(HOME_TEST, AWAY_TEST, { seed: shot.seed, halfMinutes: 5, difficulty: 'normal', addedTime: true, computerSubs: true, kickoffTeam: 0 });
+    for (let i = 0; i < shot.steps - 240; i++) match.step([], []);
+    this.stage.afterStep(match.world, true);
+    for (let i = 0; i < 240; i++) {
+      match.step([], []);
+      this.stage.afterStep(match.world, match.lastEvents.restart === 'kickoff');
+    }
+    const b = match.world.ball;
+    const draw = (): void => {
+      if (!shot.view) {
+        this.stage.snapCamera();
+        this.stage.draw(match.world, 0.25, { controlled: [], passTargets: [] });
+        return;
+      }
+      const { from, to, onBall, fov, blur } = shot.view;
+      const [x, y] = onBall ? [b.x, b.y] : [0, 0];
+      const [tx, ty, tz] = [x + to[0]!, y + to[1]!, to[2]!];
+      this.stage.drawRecorded(this.stage.recorder!.newest, { x: x + from[0]!, y: y + from[1]!, z: from[2]!, tx, ty, tz, fx: tx, fy: ty, fz: tz, fov, sx: 0, sy: 0, blur }, -1);
+    };
+    for (let i = 0; i < 4; i++) {
+      draw();
+      await new Promise<void>(r => requestAnimationFrame(() => r()));
+    }
+    draw();
+    return this.renderer.domElement.toDataURL('image/png');
   }
 
   private sceneCost(calls: number, triangles: number): SceneCost {
@@ -486,10 +552,12 @@ class Rig {
     let geometryBytes = 0;
     for (const b of buffers) geometryBytes += b.byteLength;
     const size = r.getDrawingBufferSize(new THREE.Vector2());
-    const px = size.x * size.y;
-    const film = this.graphics.level === 'High' || this.graphics.level === 'Ultra';
-    // drawing surface with 4x edge smoothing (colour and depth, plus the copy shown) and, in the film levels, the half-float scene target and the quarter-size glow
-    const targetBytes = px * 36 + (film ? px * 12 + (px / 16) * 8 * 1.33 : 0);
+    const g = this.graphics;
+    const share = g.pictureRatio / g.canvasRatio;
+    const drawn = new THREE.Vector2(Math.round(size.x * share), Math.round(size.y * share));
+    const px = drawn.x * drawn.y;
+    // the canvas (the one drawn to and the one shown), the scene with its samples and depth and the picture made from them, the picture before enlarging, the glow
+    const targetBytes = size.x * size.y * 8 + px * (g.samples * 8 + 8) + (share < 1 ? px * 4 : 0) + 0.8e6;
     return {
       drawCalls: Math.round(calls),
       triangles: Math.round(triangles),
@@ -500,9 +568,9 @@ class Rig {
       geometryMB: mb(geometryBytes),
       targetMB: mb(targetBytes),
       biggestTextures: sizes.slice(0, 6).map(e => e.text),
-      width: size.x,
-      height: size.y,
-      pixelRatio: r.getPixelRatio(),
+      width: drawn.x,
+      height: drawn.y,
+      pixelRatio: g.pictureRatio,
     };
   }
 
@@ -683,9 +751,12 @@ export async function startBench(params: URLSearchParams): Promise<void> {
     env: () => environment(rig),
     levels: GRAPHICS_LEVELS,
     switches: SWITCHES,
+    trace: (t: Parameters<Rig['trace']>[0]) => rig.trace(t),
+    picture: (shot: Parameters<Rig['picture']>[0]) => rig.picture(shot),
     run: (config: Partial<RunConfig>) =>
       rig.run({ level: config.level ?? 'Auto', seconds: config.seconds ?? DEFAULT_SECONDS, warm: config.warm ?? DEFAULT_WARM, off: config.off ?? [], seed: config.seed ?? BENCH_SEED, sync: config.sync === true, keepFrames: config.keepFrames === true }),
   };
+  rig.burden.work = numberParam(params, 'slow', 0);
   if (mode === 'api') return;
 
   const status = document.createElement('div');

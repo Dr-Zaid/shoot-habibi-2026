@@ -5,6 +5,9 @@
 //   node tools/bench.mjs levels         every level, one size                           (--size 1440x810 --dpr 1)
 //   node tools/bench.mjs matrix         levels x sizes x pixel ratios, repeated, medians (--sizes 1440x810,1920x1080 --dprs 1,2)
 //   node tools/bench.mjs switches       what each part of the scene costs, one switched off at a time (--levels Medium,High,Ultra)
+//   node tools/bench.mjs compare        two builds against each other, run in turn on the same port  (--dist new --against old)
+//   node tools/bench.mjs pictures       the same moments from the same cameras at every level  (--out folder --levels ... --views match,low)
+//   node tools/bench.mjs trace          the game on Auto while the chip is made slower for a while  (--work 200 --plan 6-20 --seconds 34 --out trace.json)
 //
 // Options (all modes):  --port 5203 (or SHOTS_PORT)   --dist dist   --vsync on|off|both (default both)   --repeats 3
 //   --sync (wait for the chip after every frame; always on when vsync is off, because an uncapped page does not wait for the chip by itself)   --seconds 6   --warm 1.5   --levels Minimum,Low,Medium,High,Ultra   --out results.json   --shot card.png (card mode)
@@ -49,8 +52,8 @@ const OUT = opt('out', '');
 const SYNC = argv.includes('--sync');
 const SHOT = opt('shot', '');
 const BASE = `https://localhost:${PORT}`;
-if (!['card', 'levels', 'matrix', 'switches'].includes(mode)) {
-  console.error('usage: node tools/bench.mjs card|levels|matrix|switches [options] (see the top of the file)');
+if (!['card', 'levels', 'matrix', 'switches', 'pictures', 'compare', 'trace'].includes(mode)) {
+  console.error('usage: node tools/bench.mjs card|levels|matrix|switches|pictures|compare|trace [options] (see the top of the file)');
   process.exit(2);
 }
 if (!existsSync(join(DIST, 'index.html'))) {
@@ -91,8 +94,8 @@ async function killAll() {
 process.on('SIGINT', () => killAll().finally(() => process.exit(130)));
 process.on('SIGTERM', () => killAll().finally(() => process.exit(143)));
 
-async function startServer() {
-  const server = spawn('npx', ['vite', 'preview', '--host', 'localhost', '--port', String(PORT), '--strictPort', '--outDir', DIST], { cwd: PROJECT, stdio: ['ignore', 'pipe', 'pipe'] });
+async function startServer(DIST_NOW = DIST) {
+  const server = spawn('npx', ['vite', 'preview', '--host', 'localhost', '--port', String(PORT), '--strictPort', '--outDir', DIST_NOW], { cwd: PROJECT, stdio: ['ignore', 'pipe', 'pipe'] });
   children.push(server);
   let log = '';
   server.stdout.on('data', d => (log += d));
@@ -115,7 +118,7 @@ const SOFTWARE = /swiftshader|llvmpipe|softpipe|software|basic render|mesa offsc
 
 async function launch(vsyncOff) {
   const args = [
-    '--headless=new', '--use-angle=metal', '--ignore-gpu-blocklist',
+    '--headless=new', '--mute-audio', '--use-angle=metal', '--ignore-gpu-blocklist',
     '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',
     ...(vsyncOff ? ['--disable-gpu-vsync', '--disable-frame-rate-limit'] : []),
   ];
@@ -245,11 +248,111 @@ function switchesTable(level, cells) {
   return `### ${level}  (${base.w}x${base.h})\n\n` + table(['Switched off', 'Frame ms', 'Saves frame ms', 'Chip ms', 'Saves chip ms', 'Draw (CPU) ms', 'Saves draw ms', 'Draw calls', 'Triangles'], rows);
 }
 
+/** The cameras of `pictures`: the match camera at three moments, and the angles of the goal replay (metres, simulation axes). */
+const VIEWS = {
+  match: { steps: 1500, view: null },
+  goal: { steps: 2300, view: null },
+  wing: { steps: 3400, view: null },
+  low: { steps: 1500, view: { from: [-9, -7, 0.7], to: [0, 0, 1], onBall: true, fov: 30, blur: 0.004 } },
+  glare: { steps: 1500, view: { from: [16, -10, 1.1], to: [-12, 8, 0.6], onBall: true, fov: 34, blur: 0.002 } },
+  close: { steps: 1500, view: { from: [2.6, -3.2, 1.3], to: [0, 0, 0.85], onBall: true, fov: 36, blur: 0.012 } },
+  ball: { steps: 1500, view: { from: [1.1, -1.3, 0.35], to: [0, 0, 0.12], onBall: true, fov: 32, blur: 0.012 } },
+  goalmouth: { steps: 2300, view: { from: [56.5, -8, 1.6], to: [44, 3, 0.9], fov: 38, blur: 0.004 } },
+  boards: { steps: 1500, view: { from: [0, -6, 2.2], to: [-6, 38, 1.2], fov: 30, blur: 0 } },
+  stand: { steps: 1500, view: { from: [-38, -24, 3], to: [30, 20, 9], fov: 55, blur: 0 } },
+};
+
+/** Frame by frame: is 60 a second kept by drawing fewer pixels, and does the size ever pump? Prints one line for every half second. */
+async function trace(browser) {
+  const { context, page, env } = await openPage(browser, SIZES[0], DPRS[0], 'api');
+  const work = Number(opt('work', 200));
+  const slow = opt('plan', '6-20').split(',').map(p => [...p.split('-').map(Number), work]);
+  console.log('renderer:', env.chip, ' load', f(loadavg()[0], 1));
+  const rows = await page.evaluate(c => window.__bench.trace(c), { seconds: Number(opt('seconds', 34)), slow });
+  for (let t = 0; t < rows.at(-1).t; t += 0.5) {
+    const part = rows.filter(r => r.t >= t && r.t < t + 0.5);
+    if (!part.length) continue;
+    const ms = part.map(r => r.ms);
+    console.log(`${f(t, 1).padStart(5)} s  ${slow.some(([a, b]) => t >= a && t < b) ? 'SLOW' : '    '}  ${f(1000 / (ms.reduce((a, b) => a + b, 0) / ms.length), 0).padStart(4)} fps  longest ${f(Math.max(...ms), 0).padStart(3)} ms  ${part.at(-1).level} ${f(100 * part.at(-1).scale, 0)}%  chip ${part.at(-1).busy === null ? '-' : f(part.at(-1).busy, 1)}`);
+  }
+  let changes = 0;
+  for (let i = 1; i < rows.length; i++) if (rows[i].scale !== rows[i - 1].scale || rows[i].level !== rows[i - 1].level) {
+    changes++;
+    const after = rows.slice(i, i + 4).map(r => r.ms);
+    console.log(`change ${f(rows[i].t, 2)} s: ${rows[i - 1].level} ${f(100 * rows[i - 1].scale, 0)}% to ${rows[i].level} ${f(100 * rows[i].scale, 0)}%, frames around it ${rows.slice(Math.max(0, i - 2), i).map(r => f(r.ms, 0)).join(' ')} | ${after.map(v => f(v, 0)).join(' ')} ms`);
+  }
+  console.log(`${changes} changes`);
+  report.env = env;
+  report.runs = rows;
+  if (OUT) writeFileSync(resolve(OUT), JSON.stringify(report));
+  await context.close();
+}
+
+async function pictures(browser) {
+  const folder = resolve(OUT || 'shots-speed');
+  mkdirSync(folder, { recursive: true });
+  const { context, page, env } = await openPage(browser, SIZES[0], DPRS[0], 'api');
+  console.log('renderer:', env.chip);
+  page.on('console', m => m.type() === 'error' && console.log('CONSOLE', m.text().slice(0, 1500)));
+  page.on('pageerror', e => console.log('PAGE ERROR', e.message));
+  for (const name of opt('views', Object.keys(VIEWS).join(',')).split(',')) for (const level of LEVELS) {
+    const data = await page.evaluate(c => window.__bench.picture(c), { level, scale: Number(opt('scale', 1)), seed: Number(opt('seed', 3)), off: opt('off', '').split(',').filter(Boolean), ...VIEWS[name] });
+    writeFileSync(join(folder, `${name}-${level.toLowerCase()}.png`), Buffer.from(data.split(',')[1], 'base64'));
+  }
+  console.log('pictures:', folder);
+  await context.close();
+}
+
+/** Old and new in turn (A B, A B), so both see the same load. Pages wait for the chip; medians of every repeat. */
+async function compare() {
+  const builds = [['old', resolve(PROJECT, opt('against', ''))], ['new', DIST]];
+  const runs = new Map();
+  for (let rep = 0; rep < REPEATS; rep++) for (const [name, dist] of builds) {
+    const server = await startServer(dist);
+    const browser = await launch(VSYNC !== 'on');
+    for (const size of SIZES) for (const dpr of DPRS) {
+      const { context, page, env } = await openPage(browser, size, dpr, 'api');
+      report.env = env;
+      for (const level of LEVELS) {
+        const r = await measure(page, { level, seconds: SECONDS, warm: WARM, sync: VSYNC !== 'on' });
+        const key = `${size.join('x')}@${dpr} ${level}`;
+        if (!runs.has(key)) runs.set(key, { old: [], new: [] });
+        runs.get(key)[name].push(r);
+        report.runs.push({ build: name, size, dpr, rep, ...r });
+      }
+      await context.close();
+    }
+    await browser.close();
+    process.kill(server.pid, 'SIGTERM');
+    await new Promise(r => (server.exitCode !== null ? r() : server.once('exit', r)));
+    console.log(`  ${name} repeat ${rep + 1} of ${REPEATS}, load ${f(loadavg()[0], 1)}`);
+  }
+  console.log(`\nrenderer: ${report.env.chip}, ${REPEATS} runs each, medians, ${VSYNC === 'on' ? '60 Hz' : 'uncapped, waiting for the chip'}\n`);
+  console.log(table(['Page', 'Pixels drawn', 'Chip ms, whole frame: old', 'new', 'change', 'Sum of passes: old', 'new', 'Frame ms old', 'new', 'Passes old', 'Passes new', 'Page ms old', 'new', 'Draw calls', 'Textures MB', 'Targets MB'], [...runs].map(([key, r]) => {
+    const [a, b] = [cell(r.old), cell(r.new)];
+    const sum = c => c.gpuPass.reduce((x, y) => x + y, 0);
+    return [key, `${a.w}x${a.h} / ${b.w}x${b.h}`, f(a.gpu), f(b.gpu), `${f(100 * (b.gpu / a.gpu - 1), 0)}%`, f(sum(a)), f(sum(b)), f(a.frameMs), f(b.frameMs), a.gpuPass.map(v => f(v)).join('/'), b.gpuPass.map(v => f(v)).join('/'), f(a.cpu), f(b.cpu), `${f(a.calls, 0)} / ${f(b.calls, 0)}`, `${f(a.texMB, 0)} / ${f(b.texMB, 0)}`, `${f(a.targetMB, 0)} / ${f(b.targetMB, 0)}`];
+  })));
+}
+
 async function main() {
+  if (mode === 'compare') {
+    await compare();
+    if (OUT) writeFileSync(resolve(OUT), JSON.stringify(report, null, 1));
+    return killAll();
+  }
   const server = await startServer();
   console.log(`server pid ${server.pid}, port ${PORT}, serving ${DIST}`);
   const vsyncModes = VSYNC === 'both' ? [false, true] : [VSYNC === 'off'];
   try {
+    if (mode === 'trace') {
+      await trace(await launch(false));
+      return;
+    }
+    if (mode === 'pictures') {
+      await pictures(await launch(false));
+      return;
+    }
     if (mode === 'card') {
       const browser = await launch(vsyncModes[vsyncModes.length - 1] && VSYNC === 'off');
       console.log('Chromium', browser.version());

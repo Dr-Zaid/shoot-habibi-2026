@@ -113,10 +113,14 @@ function sky() {
 }
 
 export function addStadium(scene: THREE.Scene) {
-  scene.add(terraces(), sky());
+  const around = new THREE.Group();
+  around.name = 'Surroundings';
+  around.add(terraces(), sky());
+  scene.add(around);
   scene.fog = new THREE.FogExp2(0x667fa1, .00165);
   const beam = new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    // (the far wall of each cone only, at twice the strength: the same light as both walls for half the pixels, from inside the cone too)
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.BackSide,
     vertexShader: `
       varying float rim, along;
       void main(){
@@ -128,8 +132,10 @@ export function addStadium(scene: THREE.Scene) {
     fragmentShader: `
       varying float rim, along;
       void main(){
-        float scatter=pow(along,2.6)*smoothstep(0.,.82,rim);
-        gl_FragColor=vec4(.42,.69,1.,.064*scatter);
+        // (with several samples a pixel, a value is read a little outside the cone too: below nought the power is not a number, and one such
+        // pixel spreads through every blur after it)
+        float scatter=pow(clamp(along,0.,1.),2.6)*smoothstep(0.,.82,rim);
+        gl_FragColor=vec4(.42,.69,1.,.128*scatter);
       }`,
   });
   beam.forceSinglePass = true;
