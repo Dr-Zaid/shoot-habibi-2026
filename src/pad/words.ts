@@ -26,6 +26,12 @@ export const en = {
     lookingSlow: 'Still looking. The first time can take a little longer.',
     motionAsk: 'Your phone will ask about motion. Say yes: tilting is how you sprint.',
     joining: 'Joining your game...',
+    start: 'Start',
+    anotherGame: 'Another game? Type its letters',
+    fullscreen: 'Full screen',
+    leaveFullscreen: 'Leave full screen',
+    installTip: 'For full screen: tap <b>Share</b>, then <b>Add to Home Screen</b>',
+    closeTip: 'Close this tip',
     connectedTapStart: 'Connected to the computer. Tap Start to play.',
     trouble: {
       service: "The pairing service is not answering right now. Check the phone's internet. This page keeps trying by itself.",
@@ -67,7 +73,7 @@ export const en = {
   },
   moments: { goal: 'Goal!', yellow: 'Yellow card', red: 'Red card', half: 'Half time', full: 'Full time' },
   /** The words on the four buttons, by the key `ButtonLabels` gives (and the two of a menu). */
-  buttons: { Pass: 'Pass', Shoot: 'Shoot', Through: 'Through', Long: 'Long', Press: 'Press', Tackle: 'Tackle', Switch: 'Switch', Help: 'Help', Slide: 'Slide', OK: 'OK', Back: 'Back' } as Readonly<Record<string, string>>,
+  buttons: { Pass: 'Pass', Shoot: 'Shoot', Through: 'Through', Long: 'Long', Press: 'Press', Tackle: 'Tackle', Switch: 'Switch', Help: 'Help', Slide: 'Slide', OK: 'OK', Back: 'Back', Chip: 'Chip', Finesse: 'Finesse' } as Readonly<Record<string, string>>,
   motion: {
     denied: 'Tilt is off because motion was not allowed. Everything else works, and sprint has its own button. To allow it: close this tab and scan again, or clear this site in Settings > Safari > Advanced > Website Data.',
     unsupported: 'This phone gives no tilt, so sprint has its own button.',
@@ -114,6 +120,12 @@ export const ar: PadWords = {
     lookingSlow: 'ما زلنا نبحث. أول مرة قد تأخذ وقتاً أطول قليلاً.',
     motionAsk: 'سيسألك الموبايل عن الحركة. وافق: بالإمالة تعدو.',
     joining: 'جارٍ الدخول إلى مباراتك...',
+    start: 'ابدأ',
+    anotherGame: 'مباراة ثانية؟ اكتب حروفها',
+    fullscreen: 'ملء الشاشة',
+    leaveFullscreen: 'الخروج من ملء الشاشة',
+    installTip: 'لملء الشاشة: اضغط <b>مشاركة</b>، ثم <b>إضافة إلى الشاشة الرئيسية</b>',
+    closeTip: 'أغلق هذه النصيحة',
     connectedTapStart: 'تم الاتصال بالكمبيوتر. اضغط ابدأ لتلعب.',
     trouble: {
       service: 'خدمة الربط لا تردّ الآن. تأكد من إنترنت الموبايل. هذه الصفحة تحاول لوحدها.',
@@ -154,7 +166,7 @@ export const ar: PadWords = {
     zoom: 'الشاشة مكبّرة. اضغط بإصبعين للتصغير من جديد.',
   },
   moments: { goal: 'هدف!', yellow: 'بطاقة صفراء', red: 'بطاقة حمراء', half: 'استراحة', full: 'نهاية المباراة' },
-  buttons: { Pass: 'تمرير', Shoot: 'تسديد', Through: 'بينية', Long: 'طويلة', Press: 'ضغط', Tackle: 'تدخل', Switch: 'تغيير', Help: 'دعم', Slide: 'انزلاق', OK: 'تأكيد', Back: 'رجوع' },
+  buttons: { Pass: 'تمرير', Shoot: 'تسديد', Through: 'بينية', Long: 'طويلة', Press: 'ضغط', Tackle: 'تدخل', Switch: 'تغيير', Help: 'دعم', Slide: 'انزلاق', OK: 'تأكيد', Back: 'رجوع', Chip: 'ساقطة', Finesse: 'مقوّسة' },
   motion: {
     denied: 'الإمالة متوقفة لأنك لم تسمح بالحركة. كل شيء آخر يعمل، وللعدو زر خاص. للسماح: أغلق هذه الصفحة وامسح الرمز من جديد، أو امسح بيانات هذا الموقع من الإعدادات > Safari > متقدّم > بيانات المواقع.',
     unsupported: 'هذا الموبايل لا يعطي إمالة، لذلك للعدو زر خاص.',
@@ -240,7 +252,7 @@ export function applyStatic(root: Document = document): void {
   put(root, '#roomRow p', w.connect.roomAsk);
   label(root, '#roomInput', w.connect.roomInput);
   // these two change by themselves (Play becomes Try again, Try again becomes Join): the one on show is turned, not reset
-  turn(root, '#connectBtn', (x) => [x.connect.play, x.connect.tryAgain]);
+  turn(root, '#connectBtn', (x) => [x.connect.play, x.connect.tryAgain, x.connect.start]);
   turn(root, '#retryBtn', (x) => [x.play.join, x.connect.tryAgain]);
   put(root, '#calBadge', w.calibrate.player);
   put(root, '#setBtn', w.calibrate.ready);
@@ -260,6 +272,13 @@ export function applyStatic(root: Document = document): void {
   put(root, '#settings h1', w.settings.head);
   put(root, '#closeSettings', w.settings.done);
   put(root, '#zoomMsg', w.play.zoom);
+  // Round 7 (builder C): the remembered game, full screen and the Home Screen tip
+  put(root, '#changeRoom', w.connect.anotherGame);
+  turn(root, '#fsConnect', (x) => [x.connect.fullscreen, x.connect.leaveFullscreen]);
+  label(root, '#fsPlay', w.connect.fullscreen);
+  const tip = root.querySelector('#tipText');
+  if (tip) tip.innerHTML = w.connect.installTip;
+  label(root, '#tipClose', w.connect.closeTip);
   const s = w.settings;
   const rows: readonly [string, string, readonly [string, string][]][] = [
     ['sensSeg', s.sens, [['low', s.low], ['normal', s.normal], ['high', s.high]]],

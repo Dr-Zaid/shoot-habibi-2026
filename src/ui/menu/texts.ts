@@ -11,6 +11,7 @@
 import { AIM_TEXT } from '../../render/aim-mark';
 import { setCurrentLang, type Lang } from '../lang';
 import { useCupLang } from './cup-texts';
+import { useLinkLang } from './link-texts';
 import { ar } from './texts-ar';
 
 export const en = {
@@ -379,6 +380,7 @@ export let t: Texts = en;
 export function useLang(lang: Lang): void {
   t = TEXTS[lang];
   useCupLang(lang);
+  useLinkLang(lang);
   setCurrentLang(lang);
   // the aim mark reads its words from this object (src/render/aim-mark.ts); it is an `as const` constant there, so it is changed in place
   Object.assign(AIM_TEXT as Record<string, string>, t.aim);

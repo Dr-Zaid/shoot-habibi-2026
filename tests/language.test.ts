@@ -17,6 +17,7 @@ import { initialState, reduce, type Effect, type Facts, type MenuEvent, type Nav
 import { DEFAULTS, OptionsStore, parseOptions, type Options } from '../src/ui/menu/options';
 import { characterLine } from '../src/ui/menu/teams';
 import { TEXTS, en, t, useLang } from '../src/ui/menu/texts';
+import { LINK_TEXTS, lk } from '../src/ui/menu/link-texts';
 import { ar } from '../src/ui/menu/texts-ar';
 import { keyRatings, limitsText } from '../src/host/pause';
 
@@ -90,6 +91,20 @@ describe('the words of the computer', () => {
     const e = shape(en).filter((x) => !x.startsWith('teamLines.'));
     expect(a).toEqual(e);
     expect(shape(cupAr)).toEqual(shape(cupEn));
+    // Round 7 merge: full screen and game controllers (builder C)
+    expect(shape(LINK_TEXTS.ar)).toEqual(shape(LINK_TEXTS.en));
+  });
+
+  it('the full screen and controller words follow the language, in Arabic letters with no long dash (button names and symbols aside)', () => {
+    useLang('ar');
+    expect(lk).toBe(LINK_TEXTS.ar);
+    const latin = new Set(['gamepad.r2', 'gamepad.l2', 'gamepad.options', 'gamepad.cross', 'gamepad.square', 'gamepad.triangle', 'gamepad.circle']);
+    for (const { path, text } of everyText(LINK_TEXTS.ar)) {
+      expect(LONG_DASH.test(text), path).toBe(false);
+      if (!latin.has(path)) expect(text, path).toMatch(ARABIC);
+    }
+    useLang('en');
+    expect(lk).toBe(LINK_TEXTS.en);
   });
 
   it('every Arabic text has Arabic letters (but for the few meant to be Latin) and none has a long dash', () => {

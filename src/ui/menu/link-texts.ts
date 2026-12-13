@@ -1,8 +1,10 @@
 /**
- * The words of Round 7 builder C: full screen and game controllers, on the computer's screens. English; the Arabic counterparts belong with
- * the rest of the language work (builder D): every key here needs one.
+ * The words of Round 7 builder C: full screen and game controllers, on the computer's screens, in English and Arabic. `lk` follows the
+ * chosen language (`useLang` in texts.ts calls `useLinkLang`); every English key has an Arabic one (tests/language.test.ts).
  */
-export const lk = {
+import type { Lang } from '../lang';
+
+const en = {
   fullscreen: 'Full screen',
   exitFullscreen: 'Exit full screen',
   /** A press that was not a click or a key (a controller's button) cannot start full screen in a browser. */
@@ -53,4 +55,67 @@ export const lk = {
     help: 'Stick or d-pad moves, Cross / A chooses, Circle / B goes back',
     in: 'Controller ready',
   },
-} as const;
+};
+
+export type LinkTexts = typeof en;
+
+const ar: LinkTexts = {
+  fullscreen: 'ملء الشاشة',
+  exitFullscreen: 'الخروج من ملء الشاشة',
+  fullscreenRefused: 'اضغط F في الكيبورد، أو انقر على ملء الشاشة',
+  controller: 'يد التحكم',
+  gamepad: {
+    heading: 'يد التحكم',
+    buttons: 'الأزرار',
+    more: 'العصي والزنادات',
+    sub: 'بلايستيشن وإكس بوكس وأغلب الأنواع، بسلك USB أو بلوتوث. وصّلها أو شغّلها، ثم اضغط أي زر. لاعبان بالمجموع: الموبايلات ويد التحكم تشتغل سوا.',
+    cross: '✕ / A',
+    square: '□ / X',
+    triangle: '△ / Y',
+    circle: '○ / B',
+    leftStick: 'العصا اليسرى أو الأسهم',
+    rightStick: 'العصا اليمنى',
+    r2: 'R2 / RT',
+    l2: 'L2 / LT',
+    r1: 'R1 / RB + تسديد',
+    l1: 'L1 / LB + تسديد',
+    options: 'Options / Menu',
+    move: 'الركض',
+    moveSay: 'ادفعها قليلاً لتمشي والكرة قريبة منك',
+    sprint: 'عدو',
+    sprintSay: 'على قدر ما تضغط',
+    close: 'تحكم قريب',
+    closeSay: 'على قدر ما تضغط',
+    finesse: 'تسديدة مقوّسة',
+    finesseSay: 'مركّزة وتلتف. ادفع العصا اليمنى لليسار لتلتف لليسار',
+    chip: 'تسديدة ساقطة',
+    chipSay: 'عالية وناعمة، فوق الحارس',
+    aim: 'التصويب',
+    aimSay: 'ضربات الجزاء والحرة، وارتماء الحارس',
+    pause: 'إيقاف مؤقت',
+    inMenus: 'في القوائم: العصا أو الأسهم للتنقل، ✕ / A للتأكيد، ○ / B للرجوع.',
+  },
+  pad: {
+    name: { playstation: 'يد بلايستيشن', xbox: 'يد إكس بوكس', nintendo: 'يد نينتندو', other: 'يد تحكم' },
+    joined: (n: number, name: string) => `${name}: اللاعب ${n} دخل`,
+    back: (n: number, name: string) => `رجعت ${name}: اللاعب ${n} يكمل`,
+    left: (n: number, name: string) => `انفصلت ${name} (اللاعب ${n}). وصّلها من جديد`,
+    full: 'لاعبان داخل أصلاً. يتوفر مكان عندما يخرج أحدهما',
+    unsupported: 'يد التحكم هذه ليس لها ترتيب أزرار قياسي، فلا يمكن استخدامها. جرّب غيرها',
+    kick: 'اضغط ✕ / A لضربة البداية',
+    help: 'العصا أو الأسهم للتنقل، ✕ / A للاختيار، ○ / B للرجوع',
+    in: 'يد التحكم جاهزة',
+  },
+};
+
+const LINK: Readonly<Record<Lang, LinkTexts>> = { en, ar };
+
+/** The words in the chosen language (a live binding: importers always read the current one). */
+export let lk: LinkTexts = en;
+
+export function useLinkLang(lang: Lang): void {
+  lk = LINK[lang];
+}
+
+/** For the language test: both languages. */
+export const LINK_TEXTS = LINK;

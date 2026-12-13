@@ -739,7 +739,7 @@ function onHostMessage(m: HostMessage): void {
         show('connect');
         const btn = $<HTMLButtonElement>('connectBtn');
         btn.disabled = false;
-        btn.textContent = 'Start';
+        btn.textContent = W.connect.start;
         connectMsg(() => W.connect.connectedTapStart);
       } else show('calibrate');
       break;
@@ -955,7 +955,7 @@ function setupFullscreen(): void {
   const offer = fullscreenOffer(facts);
   const store = storage();
   if (offer === 'button') {
-    const words = (): string => (document.fullscreenElement ? 'Leave full screen' : 'Full screen');
+    const words = (): string => (document.fullscreenElement ? W.connect.leaveFullscreen : W.connect.fullscreen);
     const toggle = (): void => {
       if (document.fullscreenElement) void document.exitFullscreen();
       else {
@@ -1013,7 +1013,7 @@ function setupRoomChoice(): void {
     change.hidden = true;
     const btn = $<HTMLButtonElement>('connectBtn');
     btn.disabled = false;
-    btn.textContent = 'Play';
+    btn.textContent = W.connect.play;
     connectMsg(() => W.connect.typeLetters);
     show('connect');
   });
