@@ -466,6 +466,25 @@ function evalDribble(ctx: Ctx, pb: PlayerBrain, rng: Rng): Action {
 }
 
 /**
+ * Round 7: the keeper with the ball in his hands. He plays it short (the ball put down at his feet and passed along the ground: the match
+ * does the putting down, src/sim/match.ts `keeperPutDown`) only when nobody presses him (no opponent within `pressNear` m) and the teammate is
+ * free (no opponent within `freeMate` m of where the ball arrives) and the pass is likely to arrive (`minSucc`); otherwise he kicks it long
+ * out of his hands (a lofted ball up the pitch, or a clearance). With the ball put down he could be tackled, so short is for when it is safe.
+ */
+export const KEEPER_OUT = {
+  pressNear: 12,
+  freeMate: 8,
+  minSucc: 0.7,
+} as const;
+
+/** May the keeper (the ball in his hands) play this ground pass short? */
+function keeperShortOk(ctx: Ctx, a: Action): boolean {
+  if (ctx.near < KEEPER_OUT.pressNear || (a.info?.pSucc ?? 0) < KEEPER_OUT.minSucc) return false;
+  for (const o of ctx.opps) if (Math.hypot(o.x - a.tx, o.y - a.ty) < KEEPER_OUT.freeMate) return false;
+  return true;
+}
+
+/**
  * Every option the carrier weighs, scored, in the order they are evaluated. `allowed` is false for a pass that the
  * carrier does not take yet (nobody is pressing him and it is not clearly better than running).
  */
@@ -543,7 +562,9 @@ export function evaluateOptions(ctx: Ctx, pb: PlayerBrain, rng: Rng, thinking: b
   const held = (ctx.m.steps - pb.heldSince) * SIM.dt > B.holdSeconds;
   // ... and then the dribble itself is not an option any more (it scored best because the ball is worth most near their goal, though it goes nowhere)
   if (dribble && (cornered || held)) (out[0] as Action & { allowed: boolean }).allowed = false;
-  for (const c of cands) out.push({ ...c.a, allowed: !c.gate || pressed || keeper || cornered || held || c.a.score >= floor });
+  // (Round 7: a keeper with the ball in his hands plays short only to a free man with nobody pressing him: `keeperShortOk`)
+  const inHands = keeper && ctx.me.keeper.holding;
+  for (const c of cands) out.push({ ...c.a, allowed: (!c.gate || pressed || keeper || cornered || held || c.a.score >= floor) && !(inHands && c.a.type === 'pass' && !keeperShortOk(ctx, c.a)) });
   // step 5: in a scrum (the ball has not left one small place for `scrumSeconds`) the only thing to do is to get it away
   if (ctx.t.scrumSteps * SIM.dt > B.scrumSeconds && !keeper) {
     if (!out.some((o) => o.type === 'clear')) {

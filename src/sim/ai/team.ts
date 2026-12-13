@@ -50,7 +50,7 @@ export interface AiMatch {
   readonly control?: { humanOf(index: number): number } | null;
   /** The computer players' brains (Match has them), so the human's pass assist can read where a computer teammate is heading. */
   readonly brains?: { readonly teams: readonly [TeamBrain, TeamBrain] } | null;
-  readonly setPiece?: { readonly kind: 'throwIn' | 'goalKick' | 'corner' | 'droppedBall' | 'freeKick' | 'penalty'; readonly taker: number } | null;
+  readonly setPiece?: { readonly kind: 'throwIn' | 'goalKick' | 'corner' | 'droppedBall' | 'freeKick' | 'penalty' | 'kickoff'; readonly taker: number } | null;
 }
 
 /** How well the computer players of `team` play. */

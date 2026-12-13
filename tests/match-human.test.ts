@@ -58,21 +58,27 @@ function oneHuman(seed: number, brains = true): Match {
 // ---------------------------------------------------------------------------------------------------------------- the pass
 
 describe('a person passes and control follows the ball', () => {
-  it('from kick-off: the taker passes, the assisted pass arrives, and control moves to the receiver when he gets it', () => {
+  // Round 7 (docs/plans/m7-gameplay.md B.2): control moves to the receiver as the ball is struck, not when he gets it (Zaid: "on a long ball
+  // too, it switches to the nearest player"). Until 2026-12-13 this test held control on the passer until the receiver had the ball.
+  it('from kick-off: the taker passes, the assisted pass arrives, and control moves to the receiver as the ball is struck', () => {
     const m = oneHuman(7);
     expect(m.controlled(0)).toBe(9); // the kick-off taker: the outfield player nearest the ball
     const receiver = 10; // his partner, down the screen from him; the stick points that way, a little off
     const keys = new Keys();
     let received = -1;
+    let strike = -1;
     for (let s = 0; s < 300; s++) {
-      // keys: S held (the stick points down the screen; the partner is about 17 degrees round from that), J down from step 5 for 7 steps
+      // keys: S held (the stick points down the screen; the partner is about 20 degrees round from that), J down from step 5 for 7 steps
       const pressed = s >= 5 && s < 12;
       m.step([], [pressed ? keys.hold('KeyS', 'KeyJ') : keys.hold('KeyS')]);
+      if (strike < 0 && m.world.lastKick.player === 9) strike = m.world.lastKick.step;
       if (received < 0 && m.world.ball.owner === receiver) received = s;
-      // control stays on the passer until the receiver has the ball
-      if (received < 0) expect(m.controlled(0)).toBe(9);
-      else if (s > received + 2) break; // control moves on the step after he gets it
+      // control stays on the passer until the ball leaves his foot, and is on the receiver from the next step on
+      if (strike < 0) expect(m.controlled(0)).toBe(9);
+      else if (m.steps - 1 > strike) expect(m.controlled(0)).toBe(receiver);
+      if (received >= 0 && s > received + 2) break;
     }
+    expect(strike).toBeGreaterThan(12);
     expect(received).toBeGreaterThan(12);
     expect(received).toBeLessThan(240);
     expect(m.control!.assistedToMate).toBe(1);
@@ -80,7 +86,7 @@ describe('a person passes and control follows the ball', () => {
     const sw = m.control!.switches.filter((x) => x.reason === 'receive');
     expect(sw).toHaveLength(1);
     expect(sw[0]).toMatchObject({ human: 0, from: 9, to: receiver });
-    expect(sw[0]!.step).toBeGreaterThan(received - 2);
+    expect(sw[0]!.step - strike).toBeLessThanOrEqual(1);
   });
 
   it('the assist pulls a pass that is 15 degrees off line onto the teammate; without it the ball goes past him', () => {
@@ -289,7 +295,8 @@ function counterAttack(seed: number): Attempt {
     let inp: SimInput = NO_INPUT;
     if (phase === 'pass') {
       inp = s - t0 < 12 ? keys.hold('KeyD', 'KeyW', 'KeyJ') : keys.hold('KeyD', 'KeyW');
-      if (m.controlled(0) === B) {
+      // (Round 7: control is on B from the strike, and he runs onto the ball by himself while the stick stays as it was; the run starts once he has it)
+      if (m.controlled(0) === B && m.world.ball.owner === B) {
         phase = 'run';
         t0 = s;
         out.switchStep = s;
@@ -503,6 +510,12 @@ describe('control when the other team has the ball', () => {
 
 // ---------------------------------------------------------------------------------------------------------------- two humans
 
+/** Round 7: the home side's kick-off is a set-up its person plays: a tap of Pass with the stick at rest sends it to the partner beside him. */
+function playKickoffAway(m: Match): void {
+  for (let s = 0; s < 120 && m.kickoffSetup; s++) m.step([], [stick(0, 0, { pass: s < 6 }), NO_INPUT]);
+  for (let s = 0; s < 120 && m.world.ball.owner < 0; s++) m.step([], [NO_INPUT, NO_INPUT]);
+}
+
 describe('two humans on opposite teams', () => {
   const twoHumans = (seed = 5) => new Match(HOME_TEST, AWAY_TEST, { seed, kickoffTeam: 0, difficulty: 'easy', brains: true, humans: [{ team: 0 }, { team: 1 }] });
 
@@ -520,6 +533,7 @@ describe('two humans on opposite teams', () => {
   it('each stick drives only his own player', () => {
     // (all inside the first half second, before the automatic switching can move either human to another player)
     const m = twoHumans();
+    playKickoffAway(m);
     const a = m.controlled(0);
     const b = m.controlled(1);
     const a0 = { x: pos(m, a).x, y: pos(m, a).y };
@@ -540,8 +554,8 @@ describe('two humans on opposite teams', () => {
   it('each has his own control switching: the away human’s Through switches his player, the home human’s stays', () => {
     const m = twoHumans();
     // the home side kicked off: for the away human the other team has the ball, so Pass is a switch
-    m.step([], [NO_INPUT, NO_INPUT]); // the kick-off taker takes the ball
-    expect(m.world.ball.owner).toBe(9);
+    playKickoffAway(m); // (Round 7: the kick-off is played first; the home side's receiver has the ball)
+    expect(m.world.ball.owner).toBe(10);
     const a = m.controlled(0);
     const b = m.controlled(1);
     // step 1 of Milestone 4: switch player moved to button 3 (PRD section 6)
@@ -594,12 +608,13 @@ describe('a match with no humans is as before', () => {
   });
 
   it('a human with no input stands still while the computer plays on', () => {
-    const m = oneHuman(2);
+    // (Round 7: the other side kicks off, so the computer plays at once: a person's own kick-off waits for him)
+    const m = new Match(HOME_TEST, AWAY_TEST, { seed: 2, kickoffTeam: 1, difficulty: 'easy', humans: [{ team: 0 }] });
     const me = m.controlled(0);
     const p0 = { x: pos(m, me).x, y: pos(m, me).y };
-    const n = Math.round(1 / SIM.dt);
+    const n = Math.round(2.5 / SIM.dt);
     for (let s = 0; s < n; s++) m.step([], [NO_INPUT]);
-    // (the kick-off taker with the ball, doing nothing: he has not moved)
+    // (his man, doing nothing: he has not moved)
     expect(Math.hypot(pos(m, me).x - p0.x, pos(m, me).y - p0.y)).toBeLessThan(0.3);
     // but the others have: the computer is running his team-mates
     expect(Math.hypot(pos(m, 8).x - -20, pos(m, 8).y - -26)).toBeGreaterThan(0.2);

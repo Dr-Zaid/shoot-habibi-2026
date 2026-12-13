@@ -251,6 +251,7 @@ describe('a person’s defending buttons', () => {
   it('Help: the second man goes while it is held, and stops soon after it is let go', () => {
     const m = new Match(HOME_TEST, AWAY_TEST, { seed: 5, kickoffTeam: 1, humans: [{ team: 0 }] });
     const tb = m.brains!.teams[0];
+    for (let s = 0; s < 600 && m.kickoffSetup; s++) m.step([], [NO_INPUT]); // (Round 7: the kick-off is played first)
     for (let s = 0; s < 30; s++) m.step([], [NO_INPUT]);
     expect(m.world.ball.owner).toBeGreaterThan(10);
     let second = 0;
@@ -267,6 +268,7 @@ describe('a person’s defending buttons', () => {
   it('his teammates cover him while he is on the carrier, and go themselves when he is not', () => {
     const m = new Match(HOME_TEST, AWAY_TEST, { seed: 5, kickoffTeam: 1, humans: [{ team: 0 }] });
     const w = m.world;
+    for (let s = 0; s < 600 && m.kickoffSetup; s++) m.step([], [NO_INPUT]); // (Round 7: the kick-off is played first)
     for (let s = 0; s < 30; s++) m.step([], [NO_INPUT]);
     const tb = m.brains!.teams[0];
     const c = w.ball.owner;

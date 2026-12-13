@@ -27,7 +27,7 @@ export interface FormationShape {
 
 /**
  * 4-4-2. Everyone is in his own half. The side that waits keeps its forwards at least 10 m from the centre spot (the
- * centre circle is 9.15 m). The kicker stands 0.6 m behind the ball, his partner a few metres away, both in their half.
+ * centre circle is 9.15 m). The kicker stands 0.6 m behind the ball, his partner a step beside it, both in their half.
  */
 export const FORMATIONS: Record<FormationName, FormationShape> = {
   '4-4-2': {
@@ -46,7 +46,8 @@ export const FORMATIONS: Record<FormationName, FormationShape> = {
     ],
     kickoffTaker: [
       [9, { x: -0.6, y: 0 }],
-      [10, { x: -2.5, y: -6 }],
+      // (Round 7: two of the kicking team at the ball, as in the laws' pictures: his partner beside it, 4.5 m off, not 6.5: still in the circle, and far enough for the pass assist, which looks at nobody nearer than 4 m)
+      [10, { x: -1.5, y: -4.2 }],
     ],
     play: [
       { depth: 0, wide: 0 }, // GK
