@@ -254,7 +254,8 @@ try {
     await sleep(500);
     await pad.screenshot({ path: join(OUT, '03-phone-set-neutral.png') });
     await host.screenshot({ path: join(OUT, '04-lobby-player-1-connected.png') });
-    await pad.click('#setBtn');
+    // (the phone confirms its neutral by itself once held still: Ready is only pressed if it is still on show)
+    if (await pad.evaluate(() => document.getElementById('calibrate').classList.contains('on'))) await pad.click('#setBtn');
     await sleep(700);
     await pad.screenshot({ path: join(OUT, '05-phone-controller.png') });
 
