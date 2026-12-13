@@ -7,7 +7,7 @@
  * The fixed match of the speed test: this seed, and the steps played before the measured part (25 seconds of play, no drawing). It must be in
  * open play for the whole measured part, so a change of the simulation can need a new seed: tests/bench-match.test.ts says when.
  */
-export const BENCH_SEED = 7; // 7, was 3 (2026-12-13, Track P: the headers and crosses changed the match; seed 3 is now at a restart in the measured part)
+export const BENCH_SEED = 8; // 8, was 3 then 7 (2026-12-13, Track P: the headers and crosses changed the match; seed 3 is now at a restart in the measured part; Round 7: the ball costs the carrier speed, seed 7 stops in the measured part)
 export const PREROLL_STEPS = 1500;
 
 /** The time one frame has at 60 frames a second, in milliseconds. */

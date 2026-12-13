@@ -37,6 +37,7 @@ export interface CarrierResult {
 }
 
 const LIMIT = 15;
+const STARTERS_N = 11;
 
 /** A standing tackle as the world keeps it (read loosely, so the tool also runs on a world without one). */
 const standing = (p: Player): boolean => (p as unknown as { stand?: { active: boolean } }).stand?.active === true;
@@ -111,6 +112,156 @@ export function carrierTrial(carrier: Carrier, difficulty: Level, seed: number):
       r.box = true;
       break;
     }
+  }
+  return r;
+}
+
+// ------------------------------------------------------------------ a sprint from halfway at goal, with or without a person defending (Round 7, A)
+
+/** Who defends against the sprinter: the computer alone, or the computer with a person on that side who stands idle or chases him. */
+export const SPRINT_DEFENDERS = ['computer', 'idle', 'chase'] as const;
+export type SprintDefender = (typeof SPRINT_DEFENDERS)[number];
+export const SPRINT_LANES = ['middle', 'wing'] as const;
+export type SprintLane = (typeof SPRINT_LANES)[number];
+export type SprintOutcome = 'box' | 'tackled' | 'loose' | 'foul' | 'stopped' | 'timeout';
+
+export interface SprintResult {
+  defender: SprintDefender;
+  lane: SprintLane;
+  difficulty: Level;
+  seed: number;
+  outcome: SprintOutcome;
+  /** Seconds until the outcome. */
+  t: number;
+}
+
+/**
+ * A person's man (home player 7) has the ball at halfway (`middle`: a few metres either side of the middle; `wing`: 25 m out, 5 m into
+ * the other half) and sprints straight at goal with the stick and full sprint, nothing else. The other side is the computer at
+ * `difficulty`; with `idle` or `chase` a second person plays it too: `idle` sends nothing, `chase` holds the stick straight at the
+ * sprinter with full sprint (and no button: he never tackles). Did the sprinter carry the ball into the penalty area?
+ * `box`: yes. `tackled`: the other side has the ball. `loose`: the ball came off him otherwise. `foul`: a foul was given. `stopped`:
+ * play stopped otherwise (the ball out). At most 15 s. The trial the orchestrator measured on 2026-12-13 (same places, same seeds).
+ */
+export function sprintTrial(defender: SprintDefender, lane: SprintLane, difficulty: Level, seed: number): SprintResult {
+  const humans = defender === 'computer' ? [{ team: 0 as const }] : [{ team: 0 as const }, { team: 1 as const }];
+  const m = new Match(HOME_TEST, AWAY_TEST, { seed, kickoffTeam: 0, difficulty, humans });
+  const w = m.world;
+  const dir = m.attackDir[0] as number;
+  const me = 7;
+  const wide = lane === 'wing';
+  const x0 = (wide ? 5 : 0) * dir;
+  const y0 = wide ? 25 * (seed % 2 ? 1 : -1) : (seed % 7) - 3;
+  w.placePlayer(me, x0, y0, dir > 0 ? 0 : Math.PI);
+  w.placeBall(x0 + 0.4 * dir, y0);
+  w.ball.lastTouch = me;
+  (m.control as { ctrl: number[] }).ctrl[0] = me;
+  const p = w.players[me] as Player;
+  const done = (outcome: SprintOutcome, s: number): SprintResult => ({ defender, lane, difficulty, seed, outcome, t: (s + 1) / SPS });
+  for (let s = 0; s < LIMIT * SPS; s++) {
+    const goal = Math.atan2(-p.y, (L / 2) * dir - p.x);
+    const ins: Array<SimInput | null> = [{ ...NO_INPUT, x: Math.cos(goal), y: Math.sin(goal), sprint: 1 }];
+    if (defender !== 'computer') {
+      const d = w.players[m.controlled(1)] as Player;
+      const a = Math.atan2(p.y - d.y, p.x - d.x);
+      ins.push(defender === 'idle' ? { ...NO_INPUT } : { ...NO_INPUT, x: Math.cos(a), y: Math.sin(a), sprint: 1 });
+    }
+    m.step([], ins);
+    if (m.foulCount > 0) return done('foul', s);
+    if (m.state !== 'play') return done('stopped', s);
+    if (s > 5 && w.ball.owner !== me) return done(w.ball.owner >= 11 ? 'tackled' : 'loose', s);
+    if (w.inArea(dir, p.x, p.y)) return done('box', s);
+  }
+  return done('timeout', LIMIT * SPS - 1);
+}
+
+/** An opponent this close (m) to the line from the carrier to a teammate shuts the lane (the support tests' `LANE`, tests/ai-support-harness.ts). */
+export const OPEN_LANE = 2.5;
+
+/** Teammates of player `c` (outfield, not him) 8 to 25 m away with no opponent within `OPEN_LANE` m of the line to them (the one on the carrier himself, within 2 m of him, left out): the support tests' measure. */
+export function openLanes(m: Match, c: number): number {
+  const w = m.world;
+  const me = w.players[c] as Player;
+  let open = 0;
+  for (let s = 1; s < STARTERS_N; s++) {
+    const i = me.team * STARTERS_N + s;
+    if (i === c) continue;
+    const t = w.players[i] as Player;
+    if (!t.active) continue;
+    const d = Math.hypot(t.x - me.x, t.y - me.y);
+    if (d < 8 || d > 25) continue;
+    const dx = t.x - me.x;
+    const dy = t.y - me.y;
+    const L2 = dx * dx + dy * dy;
+    let best = Infinity;
+    for (const q of w.players) {
+      if (!q.active || q.team === me.team) continue;
+      const u = Math.max(0, Math.min(1, ((q.x - me.x) * dx + (q.y - me.y) * dy) / L2));
+      if (u * Math.sqrt(L2) < 2) continue;
+      best = Math.min(best, Math.hypot(q.x - (me.x + dx * u), q.y - (me.y + dy * u)));
+    }
+    if (best >= OPEN_LANE) open++;
+  }
+  return open;
+}
+
+export interface LaneResult {
+  difficulty: Level;
+  seed: number;
+  /** Samples taken (every 0.25 s while he had the ball in the middle third), and the open lanes counted in them altogether. */
+  samples: number;
+  open: number;
+  /** Samples with two or more open lanes. */
+  two: number;
+  /** Samples in which a teammate ahead of the ball was making a run forward (the run state, faster than 5 m/s), and in which one was wider than the carrier on his side and ahead of him (an overlap). */
+  beyond: number;
+  overlap: number;
+}
+
+/**
+ * A person's man (home player 7) gets the ball 15 m inside his own half (across the pitch by the seed) and sprints straight at goal through
+ * the middle third. Every 0.25 s while he has the ball there: how many teammates offer him a clear pass lane (`openLanes`)?
+ */
+export function laneTrial(difficulty: Level, seed: number): LaneResult {
+  const m = new Match(HOME_TEST, AWAY_TEST, { seed, kickoffTeam: 0, difficulty, humans: [{ team: 0 }] });
+  const w = m.world;
+  const rng = new Rng(seed * 2741 + 5);
+  const dir = m.attackDir[0] as number;
+  const me = 7;
+  const x0 = -15 * dir;
+  const y0 = rng.range(-20, 20);
+  w.placePlayer(me, x0, y0, dir > 0 ? 0 : Math.PI);
+  w.placeBall(x0 + 0.4 * dir, y0);
+  w.ball.lastTouch = me;
+  (m.control as { ctrl: number[] }).ctrl[0] = me;
+  const p = w.players[me] as Player;
+  const r: LaneResult = { difficulty, seed, samples: 0, open: 0, two: 0, beyond: 0, overlap: 0 };
+  for (let s = 0; s < LIMIT * SPS; s++) {
+    const goal = Math.atan2(-p.y, (L / 2) * dir - p.x);
+    m.step([], [{ ...NO_INPUT, x: Math.cos(goal), y: Math.sin(goal), sprint: 1 }]);
+    if (m.state !== 'play' || (s > 5 && w.ball.owner !== me)) break;
+    const u = p.x * dir;
+    if (u > L / 6) break;
+    if (s < SPS / 2 || s % 15 !== 0 || u < -L / 6) continue;
+    r.samples++;
+    const open = openLanes(m, me);
+    r.open += open;
+    if (open >= 2) r.two++;
+    let beyond = false;
+    let overlap = false;
+    for (let k = 1; k < 11; k++) {
+      if (k === me) continue;
+      const q = w.players[k] as Player;
+      if (!q.active) continue;
+      const qu = q.x * dir;
+      // a run forward: ahead of the ball, in the brains' run state, going at more than 5 m/s
+      const pb = m.brains?.teams[0].players[k];
+      if (qu > u + 3 && pb?.state === 'run' && q.speed > 5 && Math.cos(q.heading) * dir > 0.5) beyond = true;
+      // wider than the carrier on his side and ahead of him: an overlap
+      if (qu > u + 2 && Math.abs(q.y) > Math.abs(p.y) + 5 && Math.sign(q.y) === (p.y >= 0 ? 1 : -1)) overlap = true;
+    }
+    if (beyond) r.beyond++;
+    if (overlap) r.overlap++;
   }
   return r;
 }

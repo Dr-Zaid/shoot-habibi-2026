@@ -7,6 +7,8 @@
  *   node tools/defend.mjs --only teams --seeds 4 [--levels normal]     how each of the eight teams plays (every ordered pairing)
  *   node tools/defend.mjs --only test --seeds 40                        the same numbers for the two test teams against each other
  *   node tools/defend.mjs --levels normal,hard --tune '{"press.standOff":1.2}'
+ *   node tools/defend.mjs --only sprints --trials 40                    a sprint from halfway at goal, middle and wing, a person defending (idle, chasing) or not
+ *   node tools/defend.mjs --only lanes --trials 40                      a person's sprint through midfield: teammates offering a clear pass lane
  *
  * Bundles tools/defend-lib.ts with vite into a throw-away folder in the OS temp directory (removed at the end) and runs in worker threads.
  */
@@ -29,7 +31,9 @@ if (!isMainThread) {
     o[keys[keys.length - 1]] = value;
   }
   for (const j of jobs.filter((x) => x.kind === 'team')) for (const r of L.teamMatch(j.home, j.away, j.seed, j.level)) parentPort.postMessage({ kind: 'team', r: { ...r, level: j.level } });
-  for (const j of jobs.filter((x) => x.kind !== 'team')) parentPort.postMessage(j.kind === 'carrier' ? { kind: j.kind, r: L.carrierTrial(j.carrier, j.level, j.seed) } : { kind: j.kind, r: L.humanMatch(j.level, j.seed, j.person) });
+  for (const j of jobs.filter((x) => x.kind === 'sprint')) parentPort.postMessage({ kind: 'sprint', r: L.sprintTrial(j.defender, j.lane, j.level, j.seed) });
+  for (const j of jobs.filter((x) => x.kind === 'lane')) parentPort.postMessage({ kind: 'lane', r: L.laneTrial(j.level, j.seed) });
+  for (const j of jobs.filter((x) => x.kind === 'carrier' || x.kind === 'match')) parentPort.postMessage(j.kind === 'carrier' ? { kind: j.kind, r: L.carrierTrial(j.carrier, j.level, j.seed) } : { kind: j.kind, r: L.humanMatch(j.level, j.seed, j.person) });
   parentPort.postMessage('done');
 }
 
@@ -65,9 +69,12 @@ async function main() {
       ssr: { noExternal: true },
     });
     const lib = join(tmp, 'lib.mjs');
-    const { CARRIERS, TEAM_IDS } = await import(pathToFileURL(lib).href);
+    const { CARRIERS, TEAM_IDS, SPRINT_DEFENDERS, SPRINT_LANES } = await import(pathToFileURL(lib).href);
     const jobs = [];
     for (const level of levels) {
+      if (only === 'sprints') for (const defender of SPRINT_DEFENDERS) for (const lane of SPRINT_LANES) for (let seed = 1; seed <= trials; seed++) jobs.push({ kind: 'sprint', defender, lane, level, seed });
+      if (only === 'lanes') for (let seed = 1; seed <= trials; seed++) jobs.push({ kind: 'lane', level, seed });
+      if (only === 'sprints' || only === 'lanes') continue;
       if (only === 'teams') for (let seed = 1; seed <= seeds; seed++) for (const home of TEAM_IDS) for (const away of TEAM_IDS) if (home !== away) jobs.push({ kind: 'team', home, away, seed, level });
       if (only === 'test') for (let seed = 1; seed <= seeds; seed++) jobs.push({ kind: 'team', home: 'home-test', away: 'away-test', seed, level });
       if (only === 'teams' || only === 'test') continue;
@@ -79,6 +86,7 @@ async function main() {
     jobs.filter((j) => j.kind === 'team').forEach((j, i) => chunks[i % workers].push(j));
     jobs.filter((j) => j.kind === 'match').forEach((j, i) => chunks[i % workers].push(j));
     jobs.filter((j) => j.kind === 'carrier').forEach((j, i) => chunks[i % workers].push(j));
+    jobs.filter((j) => j.kind === 'sprint' || j.kind === 'lane').forEach((j, i) => chunks[i % workers].push(j));
     await Promise.all(
       chunks.map(
         (c) =>
@@ -90,6 +98,35 @@ async function main() {
           }),
       ),
     );
+    if (only === 'sprints') {
+      const rs = out.filter((x) => x.kind === 'sprint').map((x) => x.r);
+      const kinds = ['box', 'tackled', 'loose', 'foul', 'stopped', 'timeout'];
+      console.log(`\nA sprint from halfway straight at goal, ${trials} trials a row, at most 15 s: how many carried the ball into the box, and how the others ended.\n`);
+      console.log('| Level | Lane | Defending | Reached the box | Tackled | Loose | Foul | Stopped | Timeout |');
+      console.log('| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |');
+      for (const level of levels) {
+        for (const lane of SPRINT_LANES)
+          for (const defender of SPRINT_DEFENDERS) {
+            const r = rs.filter((x) => x.difficulty === level && x.lane === lane && x.defender === defender);
+            console.log(`| ${level} | ${lane} | ${defender} | ${kinds.map((k) => `${r.filter((x) => x.outcome === k).length}`).join(' | ')} |`);
+          }
+        const r = rs.filter((x) => x.difficulty === level);
+        console.log(`| ${level} | all | all | ${pct(r.filter((x) => x.outcome === 'box').length, r.length)} | | | | | |`);
+      }
+      return;
+    }
+    if (only === 'lanes') {
+      const rs = out.filter((x) => x.kind === 'lane').map((x) => x.r);
+      console.log(`\nA person's sprint through midfield, ${trials} trials a level: teammates 8 to 25 m away with a clear lane (no opponent within 2.5 m of the line), every 0.25 s.\n`);
+      console.log('| Level | Samples | Open lanes, mean | Samples with 2 or more | A teammate running forward ahead of him | An overlap |');
+      console.log('| --- | ---: | ---: | ---: | ---: | ---: |');
+      for (const level of levels) {
+        const r = rs.filter((x) => x.difficulty === level);
+        const n = r.reduce((s, x) => s + x.samples, 0);
+        console.log(`| ${level} | ${n} | ${(r.reduce((s, x) => s + x.open, 0) / Math.max(1, n)).toFixed(2)} | ${pct(r.reduce((s, x) => s + (x.two ?? 0), 0), n)} | ${pct(r.reduce((s, x) => s + x.beyond, 0), n)} | ${pct(r.reduce((s, x) => s + x.overlap, 0), n)} |`);
+      }
+      return;
+    }
     if (only === 'teams' || only === 'test') {
       const rs = out.filter((x) => x.kind === 'team').map((x) => x.r);
       console.log(`\nHow each team plays (computer against computer, per team and match).\n`);

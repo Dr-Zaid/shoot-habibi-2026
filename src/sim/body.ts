@@ -13,6 +13,7 @@
  * | strength     | body mass in a shoulder-to-shoulder push, and the tackle contest  | e^-1.48 | 1       | e^+0.48 |
  * | tackling     | how far the feet reach (standing: m, slide: foot radii)           | x0.8    | x1      | x1.12   |
  * | dribbling    | how close the ball is kept, and how sharp a turn must be to lose it | x1.15 | x1      | x0.9    |
+ * | dribbling    | top speed with the ball, as a share of his own top speed          | 0.86    | 0.90    | 0.95    |
  * | shotPower    | the fastest shot (m/s); nothing above 75 (PRD: 20 to 33)          | 24      | 33      | 33      |
  * | heading      | stored for headers (none yet)                                     |         |         |         |
  */
@@ -59,7 +60,14 @@ export const BODY = {
 
   /** Close control: the ball's distance in front of him (and how far it swings out at each touch) is multiplied by this. */
   carry: { lo: 1.15, mid: 1, hi: 0.9 },
-  /** A heavy touch needs a speed of at least this share of HIS top speed (the old 0.9 at 75) ... */
+  /**
+   * Running with the ball costs speed (Round 7): his top speed with the ball at his feet is this share of his own top speed, by his
+   * dribbling. The idea: football fitness tests time the same sprint with and without a ball (the Shuttle Sprint and Dribble Test,
+   * Huijgen et al. 2009, J Sports Sci; the 30 m sprint with and without the ball), and the run with the ball is measurably slower, the
+   * more so the weaker the dribbler. Our own numbers: 0.86, 0.90, 0.95. Close control and the jog are unchanged (both are slower than this).
+   */
+  carryTop: { lo: 0.86, mid: 0.9, hi: 0.95 },
+  /** A heavy touch needs a speed of at least this share of HIS top speed with the ball (the old 0.9 at 75) ... */
   heavySpeedShare: { lo: 0.8, mid: SIM.possession.heavyMinSpeedShare, hi: 0.96 },
   /** ... and a stick reversal of more than this many degrees within the window (the old 135 at 75). */
   heavyAngleDeg: { lo: 120, mid: 135, hi: 150 },
@@ -88,6 +96,8 @@ export interface Body {
   slideMan: number;
   /** Ball-distance multiplier (1 at 75). */
   carry: number;
+  /** His top speed with the ball at his feet, as a share of `top` (0.90 at 75). */
+  carryTop: number;
   heavySpeed: number;
   heavyAngle: number;
   /** The fastest shot (m/s). */
@@ -123,6 +133,7 @@ export function bodyOf(ratings: RatingsLike): Body {
     slideBall: curve(r('tackling'), B.slideBallRadius.lo, B.slideBallRadius.mid, B.slideBallRadius.hi),
     slideMan: curve(r('tackling'), B.slideManRadius.lo, B.slideManRadius.mid, B.slideManRadius.hi),
     carry: curve(r('dribbling'), B.carry.lo, B.carry.mid, B.carry.hi),
+    carryTop: curve(r('dribbling'), B.carryTop.lo, B.carryTop.mid, B.carryTop.hi),
     heavySpeed: curve(r('dribbling'), B.heavySpeedShare.lo, B.heavySpeedShare.mid, B.heavySpeedShare.hi),
     heavyAngle: (curve(r('dribbling'), B.heavyAngleDeg.lo, B.heavyAngleDeg.mid, B.heavyAngleDeg.hi) * Math.PI) / 180,
     shotMax: curve(r('shotPower'), B.shotMax.lo, B.shotMax.mid, B.shotMax.hi),

@@ -229,20 +229,56 @@ export function defendDraw(m: AiMatch, t: TeamBrain, pb: PlayerBrain, me: Player
   pb.dive = v < D.dive && d < AI.defend.diveRange && owner.speed > 1;
 }
 
-/** Is a person's man already on the carrier (near, and going for him or standing on him)? Then his teammates cover, and do not win it for him. */
+/**
+ * Is a person's man really engaging the carrier (Round 7: "the two-person hole")? Then his teammates cover, and leave the ball to him.
+ * Only a man who is on the goal side of the carrier (not beaten) and near, and who is either running at him and closing the gap, or
+ * standing on him and keeping up (moving, or holding Press). A person who stands idle, who chases from behind, or who has been gone past
+ * never stops his team defending: his computer teammates press, cover and tackle as they do with no person.
+ */
 export function personPresses(m: AiMatch, t: TeamBrain, owner: Player, human: ReadonlyArray<SimInput | null | undefined>, nearestMate: number): boolean {
   const w = m.world;
+  const P = AI.press;
+  const dir = m.attackDir[t.team] as number;
+  // from the carrier towards the goal this team defends
+  let gx = -(L / 2) * dir - owner.x;
+  let gy = -owner.y;
+  const gl = Math.hypot(gx, gy) || 1;
+  gx /= gl;
+  gy /= gl;
+  const ovx = Math.cos(owner.heading) * owner.speed;
+  const ovy = Math.sin(owner.heading) * owner.speed;
+  const pressing = t.personPressUntil >= m.steps;
   for (let s = 1; s < STARTERS; s++) {
     const i = t.base + s;
     if (human[i] == null || (m.control && m.control.humanOf(i) < 0)) continue;
     const p = w.players[i] as Player;
     if (!p.active || p.slide.active || p.knocked > 0) continue;
-    const d = Math.hypot(p.x - owner.x, p.y - owner.y);
-    if (d > nearestMate + AI.press.personMargin || d > AI.press.personRange) continue;
-    const towards = p.speed > 1.5 && Math.abs(wrapPi(Math.atan2(owner.y - p.y, owner.x - p.x) - p.heading)) < 1;
-    if (towards || t.personPressUntil >= m.steps || (d < 2.5 && p.speed > 0.5)) return true;
+    const dx = owner.x - p.x;
+    const dy = owner.y - p.y;
+    const d = Math.hypot(dx, dy);
+    if (d > nearestMate + P.personMargin || d > P.personRange) continue;
+    // beaten: the carrier is between him and his goal
+    if (-dx * gx - dy * gy < -P.personBeaten) continue;
+    const ux = dx / (d || 1);
+    const uy = dy / (d || 1);
+    const pvx = Math.cos(p.heading) * p.speed;
+    const pvy = Math.sin(p.heading) * p.speed;
+    // his own speed at the carrier, and how fast the gap between them shrinks
+    const own = pvx * ux + pvy * uy;
+    const closing = (pvx - ovx) * ux + (pvy - ovy) * uy;
+    if (own >= P.personRun && closing >= P.personClosing) return true;
+    if (d <= P.personOnHim && (p.speed > 0.5 || pressing) && closing >= -P.personKeepUp) return true;
+    if (pressing && closing >= P.personClosing * 0.5) return true;
   }
   return false;
+}
+
+/** The computer has sent this man at the carrier (the presser or the second man). An idle person's control does not jump onto him (human.ts): it would stop him dead. */
+export function pressingMate(m: AiMatch, team: number, index: number): boolean {
+  const t = m.brains?.teams[team];
+  if (!t) return false;
+  const s = index - t.base;
+  return s >= 1 && s < STARTERS && (s === t.presser || s === t.helper);
 }
 
 /** For a person's man: which way to put his foot to meet the ball (rad), and whether it will be within his reach with the carrier's body out of the way. */
