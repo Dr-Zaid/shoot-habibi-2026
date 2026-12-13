@@ -17,6 +17,7 @@ import type { World } from '../sim/world';
 import type { CharacterLook } from './character';
 import { PLAYER_LOOKS } from './kits';
 import { PlayerBodies, type MotionStats } from './players';
+import { Referee } from './referee';
 import { BALL_DRAW_RADIUS, BALL_SHADOW_RADIUS, buildBall, buildGoal } from './field';
 import { closeBall } from './replay-ball';
 import { aim, handheld, project, type View } from './replay-director';
@@ -118,6 +119,7 @@ export class Stage {
   private readonly camera: THREE.PerspectiveCamera;
   private readonly figures: Figure[] = [];
   private bodies: PlayerBodies;
+  private readonly referee: Referee;
   private readonly arrows: THREE.Mesh[] = [];
   /** Pass-target marks: for each human, one per button (pass, through, long). */
   private readonly marks: { mesh: THREE.Group; kind: DrawnMarker['kind']; human: number; player: number }[] = [];
@@ -191,9 +193,13 @@ export class Stage {
 
     for (let i = 0; i < 2; i++) this.figures.push(this.buildFigure());
     this.bodies = new PlayerBodies(this.scene, looks, this.renderer);
+    this.referee = new Referee(this.scene);
     this.crowd.teams(looks);
     lightFromSurroundings(this.renderer, this.scene);
-    this.scene.onBeforeRender = (_renderer, _scene, camera) => this.bodies.beforeRender(this.renderer, camera, this.graphics.level);
+    this.scene.onBeforeRender = (_renderer, _scene, camera) => {
+      this.bodies.beforeRender(this.renderer, camera, this.graphics.level);
+      this.referee.beforeRender(this.renderer, camera, this.graphics.level);
+    };
     for (let i = 0; i < 2; i++) this.arrows.push(this.buildArrow(COLOURS[i] ?? 0xffffff));
     for (let h = 0; h < 2; h++) for (const kind of ['pass', 'through', 'long'] as const) this.marks.push({ mesh: this.buildMark(COLOURS[h] ?? 0xffffff, kind), kind, human: h, player: -1 });
 
@@ -477,6 +483,7 @@ export class Stage {
   /** Call after every simulation step: feeds the movement solvers from the simulation. */
   afterStep(world: World, restarted = false): void {
     this.bodies.step(world, restarted);
+    this.referee.step(world);
     // Minimum keeps the nets still (no spring lattice to step); they go back to rest the moment the level drops to it.
     const still = this.graphics.level === 'Minimum';
     if (still && !this.netsStill) for (const net of this.nets) net.step(world.ball, true);
@@ -545,6 +552,7 @@ export class Stage {
     p.net = net < 0 ? null : this.nets[net as 0 | 1].shape;
     p.kicker = world.lastKick.step === world.steps - 1 ? world.lastKick.player : -1;
     rec.push(p);
+    this.referee.remember(rec.newest);
   }
 
   /** Who is drawn: the realistic players or the classic ones, and the realistic squad itself (the speed test and the picture tools). */
@@ -661,6 +669,7 @@ export class Stage {
     }
     rec.sample(moment, frame);
     this.bodies.applyFrame(frame, (i) => rec.keeper(i, moment));
+    this.referee.applyRecorded(moment, rec.oldest, rec.newest);
     const [bx, by, bz] = frame.ball as unknown as [number, number, number];
     this.closeBall.position.set(bx, bz, -by);
     this.closeBall.quaternion.fromArray(frame.ballTurn);
@@ -767,6 +776,7 @@ export class Stage {
 
     // the bodies (their poses were made step by step in `afterStep`)
     this.bodies.apply(world);
+    this.referee.apply();
 
     // the pass-target marks: under the teammate each button's pass would go to (a Through or a Long to the same man as the Pass has no mark of its own)
     const t = performance.now();
@@ -1002,6 +1012,7 @@ export class Stage {
     for (const m of this.edgeMarkers) m.remove();
     for (const a of this.arrows) a.removeFromParent();
     this.bodies.dispose();
+    this.referee.dispose();
     this.film.dispose();
     this.graphics.dispose();
     this.renderer.dispose();
