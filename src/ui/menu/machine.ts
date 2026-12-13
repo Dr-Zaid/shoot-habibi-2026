@@ -25,6 +25,8 @@ export type Screen =
   | 'lineup'
   | 'settings'
   | 'controls'
+  /** Help's page for game controllers (reached from Controls). */
+  | 'gamepad'
   | 'credits'
   | 'lesson'
   | 'lessonDone'
@@ -71,6 +73,8 @@ export interface Facts {
   cupMatch: boolean;
   /** A cup is in progress (saved, not over): the round you play next (0 quarter-final, 1 semi-final, 2 final), else null. */
   cupWaiting?: number | null;
+  /** Full screen on the computer: left out where the browser cannot do it, else whether it is on now. */
+  fullscreen?: 'on' | 'off';
 }
 
 export interface Item {
@@ -132,6 +136,7 @@ export type Effect =
   | { e: 'players'; value: string }
   | { e: 'sound'; id: string; value: number }
   | { e: 'bench' }
+  | { e: 'fullscreen' }
   | { e: 'cup'; id: string }
   | { e: 'move' }
   | { e: 'accept' }
@@ -199,7 +204,7 @@ export function rowsOf(s: MenuState, f: Facts): Row[] {
     case 'main':
       return [
         [b('quick'), b('exhibition'), b('cup'), b('practice')],
-        [b('phones'), b('controls'), b('settings'), b('credits')],
+        [b('phones'), b('controls'), b('settings'), ...(f.fullscreen ? [b('fullscreen')] : []), b('credits')],
       ];
     case 'cup':
       return [...f.cup.map((r) => r.map(b)), [b('back')]];
@@ -210,13 +215,15 @@ export function rowsOf(s: MenuState, f: Facts): Row[] {
     case 'settings':
       return [[{ id: 'tab', kind: 'choice', values: SETTINGS_TABS }], ...settingsRows(s.tab, f), [b('back')]];
     case 'controls':
-      return [[b('back'), ...lesson(f).flat()]];
+      return [[b('back'), ...lesson(f).flat(), b('gamepad')]];
+    case 'gamepad':
+      return each('back');
     case 'credits':
       return each('back');
     case 'lessonDone':
       return [[b('quick'), b('practice'), b('main')]];
     case 'pause':
-      return f.playing === 'practice' ? each('resume', 'lesson', 'controls', 'settings', 'quit') : each('resume', ...(f.canSubstitute ? ['subs'] : []), 'settings', 'controls', 'restart', 'quit');
+      return f.playing === 'practice' ? each('resume', 'lesson', 'controls', 'settings', ...(f.fullscreen ? ['fullscreen'] : []), 'quit') : each('resume', ...(f.canSubstitute ? ['subs'] : []), 'settings', 'controls', ...(f.fullscreen ? ['fullscreen'] : []), 'restart', 'quit');
     case 'halftime':
       return [[b('secondHalf'), ...(f.canSubstitute ? [b('subs')] : [])]];
     case 'result':
@@ -382,10 +389,14 @@ export function reduce(state: MenuState, ev: MenuEvent, f: Facts): Step {
         go('connect');
         break;
       case 'controls':
+      case 'gamepad':
       case 'settings':
       case 'credits':
       case 'lineup':
         go(id);
+        break;
+      case 'fullscreen':
+        effects.push({ e: 'fullscreen' });
         break;
       case 'main':
       case 'menu':

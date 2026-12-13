@@ -5,14 +5,18 @@
 import type { HostMessage, PadMessage } from '../net/protocol';
 import type { PadLink, PadTransport } from '../net/transport';
 
-/** Why it did not work: the pairing service is silent, the computer's room is not there, or the computer did not answer. */
-export type Trouble = 'service' | 'room' | 'silent';
+/**
+ * Why it did not work: the pairing service is silent, the computer's room is not there, the computer did not answer, or the pairing worked
+ * but no path for the packets could be made between the two (the phone and the computer are on different networks, see docs/research.md).
+ */
+export type Trouble = 'service' | 'room' | 'silent' | 'network';
 
 export type JoinState =
   | { s: 'idle' }
   /** `slow` after a while, so the player knows it is still trying. */
   | { s: 'looking'; slow: boolean }
-  | { s: 'failed'; why: Trouble }
+  /** `retrying`: it is trying again by itself (after `JOIN.firstRetryMs`); the words stay up, so the player sees why. */
+  | { s: 'failed'; why: Trouble; retrying?: true }
   | { s: 'live' }
   /**
    * The link dropped and is being looked for. `long` once it is taking a while. `gone` once the computer's room has not been there for
@@ -37,10 +41,16 @@ export const JOIN = {
    * code back for about 8 s after it has loaded (src/net/transport.ts), so this is well past that.
    */
   goneMs: 18000,
+  /**
+   * After a first attempt that failed for any reason but "no such room", it tries again by itself: after these waits, the last one repeating.
+   * (A phone on the wrong network that is moved to the right one then joins without a tap.)
+   */
+  firstRetryMs: [3000, 6000, 10000] as readonly number[],
 } as const;
 
 export function troubleOf(message: string): Trouble {
   if (/not found|unavailable/i.test(message)) return 'room';
+  if (/no path|different network|same wi-?fi/i.test(message)) return 'network';
   if (/link error|broker|server|network|socket/i.test(message)) return 'service';
   return 'silent';
 }
@@ -54,6 +64,7 @@ export class Joiner {
   private room = '';
   private attempt = 0;
   private tries = 0;
+  private firstTries = 0;
   private timers: ReturnType<typeof setTimeout>[] = [];
   private heardAt = 0;
 
@@ -67,6 +78,7 @@ export class Joiner {
   join(room: string): void {
     if (room !== this.room) this.roomMissing = false;
     this.room = room;
+    this.firstTries = 0;
     if (this.state.s === 'lost') {
       this.tries = 0;
       this.go();
@@ -140,7 +152,17 @@ export class Joiner {
     this.lastError = message;
     this.cancel();
     if (this.state.s !== 'lost') {
-      this.set({ s: 'failed', why: troubleOf(message) });
+      const why = troubleOf(message);
+      this.set({ s: 'failed', why });
+      // a missing room needs new letters from a person; every other trouble may pass (the network, the service), so it tries again by itself
+      if (why !== 'room') {
+        const wait = JOIN.firstRetryMs[Math.min(this.firstTries++, JOIN.firstRetryMs.length - 1)] ?? 10000;
+        this.later(wait, () => {
+          if (this.state.s !== 'failed') return;
+          this.set({ s: 'failed', why, retrying: true });
+          this.go();
+        });
+      }
       return;
     }
     // the computer's room is not there: once that has lasted, say so (the phone keeps trying, in case it comes back with the same code)

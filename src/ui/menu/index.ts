@@ -21,6 +21,7 @@ import { Pictures } from './pictures';
 import { cup as cupScreen, type CupMode } from './screens/cup';
 import { main as mainScreen } from './screens/main';
 import { halftime, lesson, lessonDone, pause, result } from './screens/match';
+import { gamepad } from './screens/gamepad';
 import { controls, credits, settings } from './screens/settings';
 import { connect, ready, title, welcome } from './screens/start';
 import { lineup, setup, teams as teamScreen } from './screens/teams';
@@ -93,6 +94,8 @@ export interface GamePort {
   /** A menu sound: a move of the focus, an OK, a Back (src/audio). Optional: a page without sound goes on without. */
   uiSound?(kind: 'move' | 'ok' | 'back'): void;
   subs: PauseMenu;
+  /** Full screen on the computer (src/host/fullscreen.ts); left out where the browser cannot do it. */
+  fullscreen?: { active(): boolean; toggle(): void } | null;
 }
 
 /** A control for the Settings > Sound page. `get` and `set` work in the machine's units: 0 to 10 for a level, 0 or 1 for a switch. */
@@ -106,7 +109,7 @@ export interface SoundControl {
 }
 
 const SCREENS: Partial<Record<Screen, (v: View) => string>> = {
-  ready, title, connect, welcome, main: mainScreen, cup: cupScreen, teams: teamScreen, setup, lineup, settings, controls, credits, lesson, lessonDone, pause, halftime, result,
+  ready, title, connect, welcome, main: mainScreen, cup: cupScreen, teams: teamScreen, setup, lineup, settings, controls, gamepad, credits, lesson, lessonDone, pause, halftime, result,
 };
 
 const KEYS: Record<string, PauseKey> = {
@@ -428,6 +431,7 @@ export class Front {
       cup: this.cup?.rows() ?? [],
       cupMatch: this.cupPlaying,
       cupWaiting: cupWaiting(this.cup?.state ?? null),
+      ...(this.port.fullscreen ? { fullscreen: this.port.fullscreen.active() ? ('on' as const) : ('off' as const) } : {}),
     };
   }
 
@@ -534,6 +538,9 @@ export class Front {
         break;
       case 'bench':
         location.assign(`${location.pathname}?bench=1`);
+        break;
+      case 'fullscreen':
+        this.port.fullscreen?.toggle();
         break;
       case 'move':
         this.port.uiSound?.('move');

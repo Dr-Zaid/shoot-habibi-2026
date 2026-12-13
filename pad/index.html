@@ -6,6 +6,11 @@
   <meta name="theme-color" content="#1c0712" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Shoot Habibi Pad" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="/pad/manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="/pad/apple-touch-icon.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/pad/icon-192.png" />
   <meta name="format-detection" content="telephone=no" />
   <title>Shoot Habibi 2026: controller</title>
   <link rel="stylesheet" href="/src/pad/pad.css" />
@@ -26,7 +31,10 @@
     </div>
     <button id="connectBtn" class="big">Play</button>
     <div id="connectMsg" class="msg">Your phone is the controller</div>
+    <button id="changeRoom" class="link" type="button" hidden>Another game? Type its letters</button>
     <p id="motionHelp"></p>
+    <button id="fsConnect" class="link fs" type="button" hidden>Full screen</button>
+    <div id="installTip" role="note" hidden><span id="tipText">For full screen: tap <b>Share</b>, then <b>Add to Home Screen</b></span><button id="tipClose" type="button" aria-label="Close this tip">&times;</button></div>
   </section>
 
   <section id="calibrate" class="screen">
@@ -62,6 +70,7 @@
       <div id="topbar">
         <button id="pauseBtn" class="small ui" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
         <button id="recalBtn" class="small ui wide" aria-label="Re-centre the tilt: hold the phone the way you play and keep still"><svg viewBox="0 0 24 24"><rect x="7" y="3.5" width="10" height="17" rx="2.4" transform="rotate(-22 12 12)"/><path d="M3 18.5a9.5 9.5 0 0 1 2.4-4.6M21 5.5a9.5 9.5 0 0 1-2.4 4.6"/></svg><span>Re-centre</span></button>
+        <button id="fsPlay" class="small ui" aria-label="Full screen" hidden><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
         <button id="gearBtn" class="small ui" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M3 7h7M16 7h5M3 17h4M13 17h8"/><circle cx="13" cy="7" r="2.6"/><circle cx="10" cy="17" r="2.6"/></svg></button>
       </div>
     </div>

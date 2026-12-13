@@ -287,3 +287,23 @@ html[data-dir='rtl'] :is(#rotate, #connect, #calibrate, #full, #lostCard, #lostC
 html[data-dir='rtl'] #settings .seg { direction: rtl; }
 html[data-dir='rtl'] .title, html[data-dir='rtl'] #roomLabel { unicode-bidi: isolate; }
 html[data-dir='rtl'] .title { direction: ltr; }
+
+/* ---------------------------------------------------------------- Round 7: full screen, the remembered game, the Home Screen tip */
+#changeRoom[hidden], #fsConnect[hidden], #installTip[hidden], #fsPlay[hidden] { display: none !important; }
+.link { background: none; color: var(--dim); font: 600 14px/1.2 'Rubik', sans-serif; text-decoration: underline; text-underline-offset: 3px; padding: 8px 12px; min-height: 40px; }
+.link:active { color: var(--milk); }
+.link.fs { text-decoration: none; border: 2px solid var(--wine); border-radius: 12px; color: var(--milk); padding: 6px 16px; }
+#installTip {
+  display: flex; align-items: center; gap: 10px; max-width: 30em; padding: 8px 8px 8px 14px; border-radius: 14px;
+  background: var(--kohl); color: var(--milk); font-size: 14px; text-align: start; box-shadow: 0 0 0 2px var(--wine);
+}
+#installTip b { color: var(--saffron); }
+#tipClose { flex: none; width: 36px; height: 36px; border-radius: 10px; background: var(--wine); color: var(--milk); font: 700 22px/1 'Rubik', sans-serif; }
+/* a landscape phone has little height: the tip sits in one line, and the buttons are close together */
+@media (max-height: 430px) {
+  #connect { gap: 8px; }
+  #connect .title { font-size: clamp(46px, 14vmin, 80px); }
+  #installTip { font-size: 13px; padding: 4px 6px 4px 12px; }
+  #tipClose { width: 32px; height: 32px; }
+  .link { min-height: 32px; padding: 4px 10px; }
+}

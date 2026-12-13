@@ -16,6 +16,9 @@ export const BTN = {
   through: 1 << 2,
   long: 1 << 3,
   sprint: 1 << 4,
+  finesse: 1 << 5,
+  chip: 1 << 6,
+  curlLeft: 1 << 7,
 } as const;
 
 export const PACKET_BYTES = 8;
