@@ -40,6 +40,8 @@ export interface HeadsMeta {
   near: [number, number, number];
   /** How far out from the middle of the eye's picture the iris ends. */
   iris: number;
+  /** The face's movements close up, in this order: blink, joy, effort, pain, anger. */
+  faces: string[];
   cuts: Record<Cut, { cards: boolean; curly: boolean }>;
   beards: Exclude<BeardKind, 'none'>[];
   bones: number[];

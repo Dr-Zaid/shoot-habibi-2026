@@ -55,7 +55,7 @@ export function rows(looks: readonly MatchLook[], people: readonly Person[], hea
     put(ROW.number, kit.number, 0);
     put(ROW.edge, edge ?? kit.number, 0);
     put(ROW.stripe, differs(kit.shorts, kit.shirt, trim), 0);
-    put(ROW.hoop, differs(kit.socks, trim, kit.shorts), heads.cuts[me.cut].curly ? 0.5 : 0.85); // curls hold shadow: darker from a distance
+    put(ROW.hoop, differs(kit.socks, trim, kit.shorts), heads.cuts[me.cut].curly ? 0.45 : 0.7); // curls hold shadow: darker from a distance
     put(ROW.glove, contrastRatio(kit.shirt, '#eef0f2') > 1.6 ? '#eef0f2' : '#23272e', look.keeper ? 1 : 0);
   });
   const t = new THREE.DataTexture(data, ROW_LENGTH, looks.length, THREE.RGBAFormat, THREE.FloatType);
@@ -128,7 +128,7 @@ export function numbers(looks: readonly MatchLook[]): THREE.Texture {
     g.beginPath();
     g.rect(x + 2, y + 2, CELL_PX - 4, CELL_PX - 4);
     g.clip();
-    if (look.name) write(look.name.toUpperCase(), x + CELL_PX / 2, y + 52, 46, CELL_PX * 0.84, 1, 3);
+    if (look.name) write(look.name.toUpperCase(), x + CELL_PX / 2, y + 52, 46, CELL_PX * 0.6, 1, 3); // across the shoulder blades, not round the sides
     write(String(look.number), x + CELL_PX / 2, y + CELL_PX - 34, 272, CELL_PX * 0.78, 1.06, 11);
     g.restore();
   });

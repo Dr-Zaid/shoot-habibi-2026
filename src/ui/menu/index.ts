@@ -3,6 +3,7 @@
  * over a `GamePort`, calls `poll` every frame, and passes key presses. Nothing here runs the simulation, and while a match is being played
  * the only work left is the button reminder, which changes the page when the ball changes hands.
  */
+import { playerStyle, setPlayerStyle, type PlayerStyle } from '../../render/human';
 import './menu.css';
 import qrcode from 'qrcode-generator';
 import type { Team } from '../../data/team';
@@ -368,6 +369,7 @@ export class Front {
       playing: now.playing,
       canSubstitute: now.canSubstitute,
       graphics: document.querySelector<HTMLButtonElement>('#graphicsSeg button.on')?.value ?? 'Auto',
+      players: playerStyle(),
       sound: this.sounds.map((s): SoundFact => ({ id: s.id, kind: s.kind, value: s.get() })),
       canZoom: stage?.cameraZoom !== undefined,
       canRecolour: stage?.setMarkerColours !== undefined,
@@ -466,6 +468,9 @@ export class Front {
         break;
       case 'graphics':
         document.querySelector<HTMLButtonElement>(`#graphicsSeg button[value="${e.value}"]`)?.click();
+        break;
+      case 'players':
+        setPlayerStyle(e.value as PlayerStyle);
         break;
       case 'sound':
         this.sounds.find((s) => s.id === e.id)?.set(e.value);

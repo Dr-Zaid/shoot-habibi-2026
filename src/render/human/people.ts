@@ -50,8 +50,8 @@ export const HEADS: readonly HeadInfo[] = [
  * either side, so two "tan" men are not the same tan.
  */
 const TONES: Record<Tone, readonly [number, number, number]> = {
-  fair: [216, 169, 142],
-  light: [205, 152, 121],
+  fair: [207, 153, 121],
+  light: [202, 147, 113],
   tan: [186, 131, 97],
   olive: [160, 110, 78],
   brown: [127, 83, 59],

@@ -97,6 +97,8 @@ const en = {
     graphics: 'Graphics',
     graphicsAuto: 'Auto finds the best picture this computer draws smoothly.',
     graphicsAutoNow: (level: string) => `Auto finds the best picture this computer draws smoothly. Now: ${level}.`,
+    players: 'Players',
+    playerKinds: { realistic: 'Realistic', classic: 'Classic (lighter)' },
     zoom: 'Camera',
     zooms: { near: 'Near', normal: 'Normal', far: 'Far' },
     showFps: 'Show frame rate',

@@ -82,6 +82,8 @@ export class GoalShow {
     if (!rec) return;
     const ev = m.lastEvents;
     const reset = ev.halfTime || ev.restart === 'kickoff';
+    // the realistic players' files not in yet: this goal is seen from the match camera, not close up with the old bodies
+    if (ev.goal >= 0 && !this.seq.active && !this.stage.closeUpsReady()) return;
     if (ev.goal >= 0) {
       const last = rec.newest - (reset ? 1 : 0);
       const team = ev.goal as 0 | 1;

@@ -30,6 +30,8 @@ const MAX_WINDOW = 180;
 /** The arms round a held ball: both arms forward and a little in, the elbows bent (radians). */
 const HOLD_ARM = { pitch: (-58 * Math.PI) / 180, roll: (-13 * Math.PI) / 180, bend: (62 * Math.PI) / 180 } as const;
 
+/** A camera for getting shaders ready when no picture has been drawn yet (the shaders do not depend on it). */
+const SPARE_CAMERA = new THREE.PerspectiveCamera();
 /** Simulation steps a change of bodies waits for the ball to go dead before it happens anyway. */
 const PATIENCE = 240;
 /** How much larger than usual a man must be on the screen for the finer versions, and how many may be close up, by graphics level. */
@@ -56,6 +58,8 @@ export class PlayerBodies {
   /** A squad that is ready and waits for its moment. */
   private next: Squad | null = null;
   private making = false;
+  /** When the match last moved: a match standing still (before the kick-off, paused, behind a menu) can change bodies at once. */
+  private steppedAt = -1e9;
   private failed = false;
   private waited = 0;
   private drawn = 0; // pictures drawn so far
@@ -75,7 +79,7 @@ export class PlayerBodies {
   private readonly armQ = new THREE.Quaternion();
   private readonly tmpQ = new Float64Array(4);
 
-  constructor(private readonly scene: THREE.Scene, private readonly looks: readonly CharacterLook[], renderer?: THREE.WebGLRenderer) {
+  constructor(private readonly scene: THREE.Scene, private readonly looks: readonly CharacterLook[], private readonly renderer?: THREE.WebGLRenderer) {
     this.holders = looks.map(() => { const h = new THREE.Group(); scene.add(h); return h; });
     const cast = castHere();
     if (cast && this.wanted()) {
@@ -88,8 +92,8 @@ export class PlayerBodies {
     this.shadows = new PlayerShadows(scene, this.bodies);
     this.feed = new SolverFeed(this.bodies.map((b) => b.skeleton));
     this.quiet = onPlayerStyle(() => (this.waited = PATIENCE));
-    // the files are asked for a moment after the page starts, drawn or not (a test may play without drawing)
-    if (renderer && !cast && this.wanted()) setTimeout(() => void fetchCast(renderer), 600);
+    // the files are asked for as the page starts, drawn or not (a test may play without drawing); they never hold anything up
+    if (renderer && !cast && this.wanted()) queueMicrotask(() => void fetchCast(renderer));
   }
 
   private classics(): Character[] {
@@ -114,6 +118,15 @@ export class PlayerBodies {
   get style(): 'realistic' | 'classic' {
     return this.squad ? 'realistic' : 'classic';
   }
+  /**
+   * A goal: if the realistic players are ready and waiting, they come in now, before the celebration's first close-up. False when they
+   * are wanted but not in yet: then the goal is shown from the match camera, never with the old bodies close up.
+   */
+  readyForCloseUps(): boolean {
+    if (this.next && this.wanted()) this.change(true);
+    return this.settled;
+  }
+
   /** True when no change of bodies is under way or to come (also when the files could not be had). */
   get settled(): boolean {
     return this.wanted() ? this.squad !== null || this.failed : this.squad === null;
@@ -186,6 +199,9 @@ export class PlayerBodies {
   step(world: World, restarted = false): void {
     const t0 = performance.now();
     this.feed.step(world, restarted);
+    this.steppedAt = performance.now();
+    // the files may be in while nothing is drawn (a page stepped by a test, the menus): the squad is put together all the same
+    if (this.renderer && !this.squad && !this.next && !this.making && castHere() && this.wanted()) void this.make(this.renderer, SPARE_CAMERA);
     this.change(restarted || world.dead || world.players.length < 22);
     this.frameMs += performance.now() - t0;
   }
@@ -193,6 +209,8 @@ export class PlayerBodies {
   /** Call once per rendered frame: copies each solver's pose onto its body, and closes the frame's time count. */
   apply(world: World): void {
     const t0 = performance.now();
+    if (this.next && performance.now() - this.steppedAt > 300) this.change(true);
+    this.squad?.ball.set(world.ball.x, world.ball.z, -world.ball.y);
     world.players.forEach((p, i) => {
       const rig = this.feed.rigs[i];
       if (rig) this.place(i, rig, p.active && rig.live, p.keeper.side !== 0);
@@ -212,6 +230,7 @@ export class PlayerBodies {
 
   /** Draws everybody as a recording has them, through the very same placing as live play. */
   applyFrame(frame: ReplayFrame, keeper: (i: number) => boolean): void {
+    this.squad?.ball.set(frame.ball[0]!, frame.ball[2]!, -frame.ball[1]!);
     frame.rigs.forEach((rig, i) => this.place(i, rig, rig.live, keeper(i)));
   }
 

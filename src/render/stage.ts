@@ -563,6 +563,11 @@ export class Stage {
   }
 
   /** Gets the close cameras' shaders ready while the match camera still shows the goal, so the cut to them does not stall. */
+  /** May a goal be shown close up? Brings the realistic players in if they are waiting (src/render/players.ts). */
+  closeUpsReady(): boolean {
+    return this.bodies.readyForCloseUps();
+  }
+
   warmClose(): void {
     this.film.warm(this.graphics.level, [this.closeBall, this.nets[0].ropes], this.closeCamera, this.scene);
   }

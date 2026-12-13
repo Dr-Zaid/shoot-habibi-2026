@@ -97,7 +97,7 @@ const lipV = [...new Set(faces.mouth.flatMap((f) => f.v))];
 
 /** Somebody's points in our space, with the neck of the one body everybody has. */
 function headPoints(who) {
-  const me = who ? build({ ...person, families: who.families, details: { ...Object.fromEntries(Object.entries(person.details).filter(([k]) => /^(neck|armslegs|torso|pelvis|stomach)/.test(k))), 'expression/units/caucasian/eye-left-slit': who.lids ?? 0.16, 'expression/units/caucasian/eye-right-slit': (who.lids ?? 0.16) + 0.03, ...who.details }, head: who.head ?? person.head }) : ref;
+  const me = who ? build({ ...person, families: who.families, details: { ...Object.fromEntries(Object.entries(person.details).filter(([k]) => /^(neck|armslegs|torso|pelvis|stomach)/.test(k))), 'expression/units/caucasian/eye-left-slit': who.lids ?? 0.16, 'expression/units/caucasian/eye-right-slit': (who.lids ?? 0.16) + 0.03, 'expression/units/caucasian/mouth-corner-puller': who.lids === 0 ? 0 : 0.1, ...who.details }, head: who.head ?? person.head }) : ref;
   const put1 = (v) => shapeNeck(me.fit.place(at(me.src, v), me.fit.sharesOf([v, v, v], [1, 0, 0])), headCentre);
   const pos = new Float64Array(N * 3);
   for (let i = 0; i < N0; i++) {
@@ -115,8 +115,9 @@ function headPoints(who) {
   const front = lipAt.filter((p) => p[0] > lipX - 0.004);
   const mz = front.reduce((q, p) => q + p[2] / front.length, 0);
   for (let i = 0; i <= ACROSS; i++) {
-    const y = ((i / ACROSS) * 2 - 1) * 0.027;
-    [-0.012, 0.016].forEach((z, k) => put(pos, N0 + i * 2 + k, [lipX - 0.0075 - 22 * y * y, y, mz + z]));
+    // deep enough below that an open mouth (a shout, a grimace) shows dark, never the grass behind
+    const y = ((i / ACROSS) * 2 - 1) * 0.031;
+    [-0.04, 0.016].forEach((z, k) => put(pos, N0 + i * 2 + k, [lipX - 0.0095 - 22 * y * y - (k ? 0 : 0.008), y, mz + z]));
   }
   const eyes = eyeOf(null, (v) => me.fit.place(at(me.src, v), none));
   return { me, pos, eyes };
@@ -210,7 +211,8 @@ const plainEye = (rings, step) => {
   }
   return o;
 };
-const eyeLevel = [eye.idx, plainEye([0, 4, 7, 9, 12], 3), plainEye([0, 6, 11], 4), plainEye([0, 11], 6)];
+// out to the last ring, like the full eye: a smaller one leaves a gap in the socket that the background shows through
+const eyeLevel = [eye.idx, plainEye([0, 4, 7, 10, 14], 3), plainEye([0, 7, 14], 4), plainEye([0, 9, 14], 6)];
 const eo = useOrder([eyeLevel[3], eyeLevel[2], eyeLevel[1], eyeLevel[0]], eye.dir.length / 3);
 const eyeOrder = (a, n) => eo.from.flatMap((v) => a.slice(v * n, v * n + n));
 lists['eye-dir'] = whole('i16', eyeOrder(eye.dir, 3), 3, 1 / 16384);
@@ -269,6 +271,20 @@ for (const who of cast) {
   lists[`fineuv-${id}`] = whole('u16', [...brow.uv, ...lash.uv], 2, 1 / 65535);
   lists[`finetone-${id}`] = whole('u8', [...Array(bn).fill(who.browStrength), ...lash.uv.filter((_, i) => i % 2).map((v) => (v > 1 / 12 ? person.lashes.upper : person.lashes.lower))], 1, 1 / 255);
   lists[`fineidx-${id}`] = index([...brow.idx, ...lash.idx.map((v) => v + bn)]);
+  // brows and lashes ride on the skin under them, so they follow a blink or a frown
+  {
+    const tree = new TriTree(h.pos, split.idx);
+    const fp = [...brow.pos, ...lash.pos];
+    const tri = [];
+    const bary = [];
+    for (let i = 0; i < fp.length / 3; i++) {
+      const hit = tree.nearest(at(fp, i));
+      tri.push(...[0, 1, 2].map((k) => map[split.idx[hit.t * 3 + k]]));
+      bary.push(hit.b[0], hit.b[1]);
+    }
+    lists[`finetri-${id}`] = whole('u16', tri, 3);
+    lists[`finebary-${id}`] = whole('u8', bary.map((v) => clamp(v, 0, 1)), 2, 1 / 255);
+  }
   metaHeads.push({ id, tones: who.tones, skin: who.skin, brow: BROWS.indexOf(who.brow), browStrength: who.browStrength, age: who.age, lashFrom: bn, eyes: eyes.map((e) => ({ c: e.c.map((v) => +v.toFixed(5)), r: +e.r.toFixed(5) })) });
 }
 lists.base = whole('i16', order(R0.pos.map((v, i) => v - headCentre[i % 3]), 3), 3, STEP * 4);
@@ -281,6 +297,29 @@ for (const who of cast) {
   }
 }
 say(`${cast.length} heads shaped`);
+
+// ------------------------------------------------------------------------------------------------ faces that move
+/**
+ * MakeHuman's expression units (CC0), measured on the reference head as steps from his face at rest. They are shared: on another
+ * head the same step is the same movement. Close up the game mixes them: a blink, joy, effort, pain, anger.
+ */
+const U = 'expression/units/caucasian/';
+const both = (unit, v) => ({ [`${U}${unit.replace('*', 'left')}`]: v, [`${U}${unit.replace('*', 'right')}`]: v });
+const FACES = {
+  blink: both('eye-*-closure', 1),
+  joy: { ...both('eye-*-slit', 0.35), [`${U}mouth-corner-puller`]: 1, [`${U}mouth-open`]: 0.22, [`${U}mouth-elevation`]: 0.15, [`${U}mouth-parling`]: 0.2, ...both('eyebrows-*-up', 0.35) },
+  effort: { ...both('eye-*-slit', 0.85), [`${U}mouth-compression`]: 0.9, [`${U}mouth-retraction`]: 0.7, ...both('eyebrows-*-down', 0.9), [`${U}nose-compression`]: 0.55, ...both('nose-*-elevation', 0.4) },
+  pain: { ...both('eye-*-closure', 0.55), ...both('eyebrows-*-inner-up', 0.9), [`${U}mouth-depression-retraction`]: 0.6, [`${U}mouth-open`]: 0.12 },
+  anger: { ...both('eyebrows-*-down', 1), [`${U}nose-compression`]: 0.85, [`${U}mouth-compression`]: 0.7, [`${U}mouth-depression`]: 0.35, ...both('eye-*-slit', 0.45), ...both('nose-*-dilatation', 0.6) },
+};
+{
+  const plain = headPoints({ families: person.families, details: person.details, lids: 0 }).pos;
+  for (const [name, units] of Object.entries(FACES)) {
+    const moved = headPoints({ families: person.families, details: { ...person.details, ...units }, lids: 0 }).pos;
+    lists[`face-${name}`] = whole('i16', order(moved.map((v, i) => (i < N0 * 3 ? v - plain[i] : 0)), 3), 3, STEP);
+  }
+  say(`faces: ${Object.keys(FACES).join(', ')}`);
+}
 
 // ------------------------------------------------------------------------------------------------ straight hair, held to the scalp
 const index0 = new Map();
@@ -485,6 +524,7 @@ await save(sharp(hairTile(256, 5), { raw: { width: 256, height: 256, channels: 3
 const meta = {
   centre: headCentre, heads: metaHeads, skins: Object.keys(SOURCE), masks: { names: MASKS, cols: COLS, w: MW, h: MH },
   near: [1, 2, 3].map((k) => new Set(level[k]).size), iris: (irisAngle / SPAN) * 0.5,
+  faces: Object.keys(FACES),
   cuts: Object.fromEntries(Object.entries(CUTS).map(([k, s]) => [k, { cards: !!s.cards, curly: !!s.curly }])), beards: Object.keys(BEARDS), bones: [...topFour([headRow]).si], shares: [...topFour([headRow]).sw],
 };
 const bytes = await writePack(join(OUT, 'heads.bin'), meta, lists);

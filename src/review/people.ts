@@ -33,6 +33,9 @@ interface Shot {
   zoom?: number;
   height?: number;
   build?: number;
+  /** Face movements held for every picture (blink, joy, effort, pain, anger), one list a frame; and where the ball is (three.js axes). */
+  faces?: number[][];
+  ball?: [number, number, number];
 }
 
 const canvas = document.getElementById('scene') as HTMLCanvasElement;
@@ -104,7 +107,7 @@ async function shot(s: Shot): Promise<{ width: number; height: number; cost: unk
   portrait.visible = s.light === 'portrait';
   renderer.toneMappingExposure = 1;
   const [w, h] = s.cell;
-  const frames = s.frames ?? [0];
+  const frames = s.frames ?? (s.faces ? s.faces.map((_, k) => k) : [0]);
   const cells = s.view === 'row' ? frames.length : men.length * frames.length;
   const cols = s.cols ?? cells;
   const zoom = s.zoom ?? 1;
@@ -120,7 +123,7 @@ async function shot(s: Shot): Promise<{ width: number; height: number; cost: unk
   const stands: Stand[] = men.map((_, i) => (s.view === 'row' ? { x: i % 2 ? -0.45 : 0, y: -(i - (men.length - 1) / 2) * 0.62, turn: 0 } : { x: 0, y: 0, turn: 0 }));
   const poseOne = (m: Character, at: Stand, frame: number): THREE.Vector3 => {
     const pose = makePose();
-    if (!s.action || s.action === 'rest') restPose(m.skeleton, pose);
+    if (!s.action || s.action === 'rest' || s.faces) restPose(m.skeleton, pose);
     else def.pose(m.skeleton, frame, s.speed ?? def.defaultSpeed ?? 0, pose);
     const was = new THREE.Vector3(pose.rootPos[0]!, pose.rootPos[1]!, 0);
     pose.rootPos[0] = at.x;
@@ -130,7 +133,8 @@ async function shot(s: Shot): Promise<{ width: number; height: number; cost: unk
     return was;
   };
   scene.onBeforeRender = (_r, _s, cam) => squad?.update(cam as THREE.PerspectiveCamera, s.tall ? (s.tall * 2) : h);
-  const draw = (n: number): void => {
+  const draw = (n: number, f = n): void => {
+    if (squad) { squad.faceHold = s.faces?.[f % s.faces.length] ?? [0, 0, 0, 0, 0] /* a still face unless asked */; if (s.ball) squad.ball.set(...s.ball); }
     renderer.render(scene, camera);
     g.drawImage(canvas, (n % cols) * w * zoom, Math.floor(n / cols) * h * zoom, w * zoom, h * zoom);
   };
@@ -171,7 +175,7 @@ async function shot(s: Shot): Promise<{ width: number; height: number; cost: unk
         l.position.set(head.x + Math.cos(t) * 6, head.y + up, head.z - Math.sin(t) * 6);
       }
       camera.updateProjectionMatrix();
-      draw(n++);
+      draw(n++, f);
     }
   }
   document.querySelector('#sheet')?.remove();

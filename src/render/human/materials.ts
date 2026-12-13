@@ -25,6 +25,14 @@ function swap(source: string, find: string, put: string): string {
   return source.replace(find, () => put);
 }
 
+/**
+ * No point of a player is ever brighter than a lit white shirt: the replay's lens opens every brighter pixel into a white disc, and a
+ * glancing lamp on an ear or a knuckle would come out as a sparkle. `most` is the limit before the film's tone curve.
+ */
+export function capped(shader: Shader, most: string): void {
+  shader.fragmentShader = swap(shader.fragmentShader, '#include <tonemapping_fragment>', `gl_FragColor.rgb = min( gl_FragColor.rgb, vec3( ${most} ) );\n#include <tonemapping_fragment>`);
+}
+
 function withPoint(shader: Shader): void {
   shader.vertexShader = swap(`attribute vec3 color;\nvarying vec3 vPoint;\n${shader.vertexShader}`, '#include <begin_vertex>', '#include <begin_vertex>\nvPoint = color;');
   shader.fragmentShader = `varying vec3 vPoint;\n${shader.fragmentShader}`;
@@ -52,8 +60,10 @@ const SKIN_LIGHT = swap(
  * up it does nothing. `amount` is there to compare with and without.
  */
 export const farLight = { value: 1 };
+/** How many pixels high the picture is drawn: the far light goes by how big a man is on the screen, not by how far he is (a replay's long lens). */
+export const farPixels = { value: 1000 };
 const FAR = `
-  float far = farLight * smoothstep( 8.0, 26.0, length( vViewPosition ) );
+  float far = farLight * smoothstep( 95.0, 32.0, projectionMatrix[ 1 ][ 1 ] * 0.5 * farPixels / max( 0.3, length( vViewPosition ) ) );
   float upward = dot( normal, normalize( ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz ) );
   float farShade = mix( 1.0, 0.62 + 0.5 * smoothstep( -0.75, 0.8, upward ), far );
   float farEdge = far * pow( 1.0 - saturate( dot( normal, normalize( vViewPosition ) ) ), 2.2 ) * smoothstep( -0.35, 0.5, upward );
@@ -70,6 +80,7 @@ export interface Wardrobe {
 const HEAD_SHARE = 736 / 1136; // the head's part of the skin picture's width (tools/humans/lib/person.mjs, SKIN and REGIONS)
 const RATIO = (140 / 255 + 0.055) / 1.055; // the skin pictures hold shares of his tone: this grey means exactly his tone
 const num = (v: number) => v.toFixed(6);
+const CAP_MOST = '1.25';
 
 const ROWS = `
   uniform highp sampler2D rows;
@@ -93,7 +104,8 @@ const PAINT_SKIN = `
       vec3 dark = hair * 0.55 + c * 0.05;
       hairHere = max( cover, beard );
       c = mix( c, dark, clamp( cover * ( 0.62 + 0.62 * strand ) + 0.3 * smoothstep( 0.75, 0.95, cover ), 0.0, 0.97 ) );
-      c = mix( c, dark, clamp( beard * ( 0.42 + 0.85 * strand ) + 0.3 * smoothstep( 0.7, 0.9, beard ), 0.0, 0.93 ) );
+      // a beard is many short hairs in his hair's colour with skin between them, never a painted block
+      c = mix( c, hair * 0.72 + c * 0.1, clamp( beard * mix( 0.5, 1.05, strand ), 0.0, 0.84 ) );
       c = mix( c, hair * 0.42, clamp( maskAt( uv, layers.z ) * brow * 1.25, 0.0, 0.9 ) );
     }
     return c;
@@ -201,7 +213,7 @@ function dressUniforms(shader: Shader, w: Wardrobe): void {
   Object.assign(shader.uniforms, {
     rows: { value: w.rows }, patterns: { value: w.patterns }, numbers: { value: w.numbers }, kitZones: { value: p.kitZones },
     backSpot: toCell(back, CELL_METRES, -0.03), frontSpot: toCell(front, CELL_METRES * 0.42, -0.012),
-    backHalf: { value: (back.at[0] + front.at[0]) / 2 }, farLight,
+    backHalf: { value: (back.at[0] + front.at[0]) / 2 }, farLight, farPixels,
   });
 }
 const backLeft = (w: Wardrobe) => (w.cast.body.meta.numberSpots.back.at[0] < w.cast.body.meta.numberSpots.front.at[0] ? 'true' : 'false');
@@ -231,8 +243,9 @@ export function skinMaterial(w: Wardrobe, who: number, skin: number): THREE.Mesh
   const m = new THREE.MeshStandardMaterial({ map: p.skins[skin]!, normalMap: p.pores, normalScale: new THREE.Vector2(1.5, 1.5), roughness: 1, envMap: w.cast.env, envMapIntensity: 0.7 });
   m.onBeforeCompile = (shader) => {
     withPoint(shader);
-    Object.assign(shader.uniforms, { rows: { value: w.rows }, masks: { value: p.masks }, hairTile: { value: p.hairTile }, who: { value: who }, farLight });
-    let f = `uniform float farLight;\nuniform int who;\n${ROWS}${PAINT_SKIN}${shader.fragmentShader}`;
+    Object.assign(shader.uniforms, { rows: { value: w.rows }, masks: { value: p.masks }, hairTile: { value: p.hairTile }, who: { value: who }, farLight, farPixels });
+    let f = `uniform float farLight, farPixels;
+uniform mat4 projectionMatrix;\nuniform int who;\n${ROWS}${PAINT_SKIN}${shader.fragmentShader}`;
     f = swap(f, '#include <lights_physical_pars_fragment>', SKIN_LIGHT);
     f = swap(f, '#include <map_fragment>', `
       vec4 toneRow = rowAt( who, ${ROW.skin} ), hairRow = rowAt( who, ${ROW.hair} );
@@ -240,12 +253,13 @@ export function skinMaterial(w: Wardrobe, who: number, skin: number): THREE.Mesh
     `);
     f = swap(f, '#include <roughnessmap_fragment>', `
       float poreLight = texture2D( normalMap, vNormalMapUv ).b;
-      float roughnessFactor = mix( 0.64, 0.46, saturate( ( vPoint.g - 0.5 ) * 2.0 ) ) + 0.3 * ( 0.75 - poreLight ) + 0.25 * hairHere;
+      float roughnessFactor = mix( 0.64, 0.46, saturate( ( vPoint.g - 0.5 ) * 2.0 ) ) + 0.3 * ( 0.75 - poreLight ) * smoothstep( 4.0, 1.0, length( fwidth( vNormalMapUv ) ) * 256.0 ) + 0.25 * hairHere;
       diffuseColor.rgb *= 0.9 + 0.13 * poreLight;
     `);
     // the tile's blue is the height of the skin, not part of the slope
     f = swap(f, '#include <normal_fragment_maps>', `
-      vec2 pore = ( texture2D( normalMap, vNormalMapUv ).xy * 2.0 - 1.0 ) * normalScale * smoothstep( 0.1, 0.5, vPoint.g );
+      float poreSize = length( fwidth( vNormalMapUv ) ) * 256.0; // pixels of the pore tile under one screen pixel
+      vec2 pore = ( texture2D( normalMap, vNormalMapUv ).xy * 2.0 - 1.0 ) * normalScale * smoothstep( 0.1, 0.5, vPoint.g ) * smoothstep( 3.0, 1.0, poreSize );
       normal = normalize( tbn * vec3( pore, 1.0 ) );
     `);
     f = swap(f, '#include <aomap_fragment>', `
@@ -257,16 +271,20 @@ export function skinMaterial(w: Wardrobe, who: number, skin: number): THREE.Mesh
       reflectedLight.indirectSpecular *= open * open;
       reflectedLight.directSpecular *= smoothstep( 0.1, 0.7, open ) * ( 1.0 - 0.6 * hairHere );
       reflectedLight.indirectSpecular *= 1.0 - 0.75 * hairHere;
+      // skin and eyes shine softly: no hot pixel the film's lens would blow up into a white disc
+      reflectedLight.directSpecular = min( reflectedLight.directSpecular, vec3( 0.22 ) );
+      reflectedLight.indirectSpecular = min( reflectedLight.indirectSpecular, vec3( 0.22 * 0.8 ) );
       ${FAR}
       ${FAR_LIGHT('1.0 - 0.8 * hairHere')}
     `);
     shader.fragmentShader = f;
+    capped(shader, CAP_MOST);
   };
   return m;
 }
 
 export function eyeMaterial(w: Wardrobe, who: number): THREE.MeshStandardMaterial {
-  const m = new THREE.MeshStandardMaterial({ map: w.cast.pictures.eye, roughness: 1, envMap: w.cast.env, envMapIntensity: 1.15 });
+  const m = new THREE.MeshStandardMaterial({ map: w.cast.pictures.eye, roughness: 1, envMap: w.cast.env, envMapIntensity: 0.75 });
   const look = { value: new THREE.Vector2() };
   m.userData.look = look;
   m.onBeforeCompile = (shader) => {
@@ -288,18 +306,25 @@ export function eyeMaterial(w: Wardrobe, who: number): THREE.MeshStandardMateria
       float inIris = smoothstep( ${num(w.cast.heads.meta.iris * 1.07)}, ${num(w.cast.heads.meta.iris * 0.95)}, fromMiddle );
       vec3 irisTone = rowAt( who, ${ROW.iris} ).rgb;
       // the fibres: darker and lighter round his own colour
-      eyeShade *= mix( 0.66, 1.0, inIris );
+      eyeShade *= mix( 0.6, 1.0, inIris );
       diffuseColor.rgb = mix( eyeShade, eyeShade * irisTone * 5.2 + irisTone * 0.12 * eyeShade.r * 6.0, inIris );
     `);
-    f = swap(f, '#include <roughnessmap_fragment>', 'float roughnessFactor = mix( 0.05, 0.2, smoothstep( 0.12, 0.17, fromMiddle ) );');
+    f = swap(f, '#include <roughnessmap_fragment>', `
+      // small on the screen, the wet shine would be one hot pixel: it widens instead
+      float roughnessFactor = max( mix( 0.06, 0.24, smoothstep( 0.12, 0.17, fromMiddle ) ), smoothstep( 0.004, 0.03, length( fwidth( vMapUv ) ) ) * 0.5 );
+    `);
     f = swap(f, '#include <aomap_fragment>', `
       float open = vPoint.r;
       reflectedLight.indirectDiffuse *= open;
       reflectedLight.directDiffuse *= open;
       reflectedLight.indirectSpecular *= smoothstep( 0.25, 0.85, open );
       reflectedLight.directSpecular *= smoothstep( 0.2, 0.6, open );
+      // skin and eyes shine softly: no hot pixel the film's lens would blow up into a white disc
+      reflectedLight.directSpecular = min( reflectedLight.directSpecular, vec3( 0.3 ) );
+      reflectedLight.indirectSpecular = min( reflectedLight.indirectSpecular, vec3( 0.3 * 0.8 ) );
     `);
     shader.fragmentShader = f;
+    capped(shader, CAP_MOST);
   };
   return m;
 }
@@ -358,8 +383,12 @@ export function hairMaterial(w: Wardrobe, colour: string, pass: HairPass): THREE
     `);
     f = swap(f, '#include <aomap_fragment>', `
       reflectedLight.indirectSpecular *= 0.5 * strandLight * strandShine * ( hairTone * 4.0 + 0.1 );
+      // skin and eyes shine softly: no hot pixel the film's lens would blow up into a white disc
+      reflectedLight.directSpecular = min( reflectedLight.directSpecular, vec3( 0.3 ) );
+      reflectedLight.indirectSpecular = min( reflectedLight.indirectSpecular, vec3( 0.3 * 0.8 ) );
     `);
     shader.fragmentShader = f;
+    capped(shader, CAP_MOST);
   };
   return m;
 }
@@ -368,20 +397,22 @@ export function hairMaterial(w: Wardrobe, colour: string, pass: HairPass): THREE
  * Short, curly and facial hair: the scalp drawn again and again a little further out, each time keeping only the middle of
  * every hair, so a cropped head, an afro or a beard has real depth and a soft outline. `lift` (metres) is how deep it is there.
  */
-export function pileMaterial(w: Wardrobe, colour: string, curly: boolean, layers: number): THREE.MeshStandardMaterial {
-  const m = new THREE.MeshStandardMaterial({ roughness: 0.75, envMap: w.cast.env, envMapIntensity: 0.25 });
-  const u = { pileLayers: { value: layers }, pileCurly: { value: curly ? 1 : 0 }, pileTone: { value: new THREE.Color(colour) }, hairTile: { value: w.cast.pictures.hairTile } };
+export function pileMaterial(w: Wardrobe, colour: string, curly: boolean, layers: number, cutLayer: number): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial({ roughness: 0.95, envMap: w.cast.env, envMapIntensity: 0.12 });
+  const u = { pileLayers: { value: layers }, pileCurly: { value: curly ? 1 : 0 }, pileTone: { value: new THREE.Color(colour) }, hairTile: { value: w.cast.pictures.hairTile }, masks: { value: w.cast.pictures.masks }, cutLayer: { value: cutLayer } };
   m.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, u);
-    shader.vertexShader = swap(`attribute float lift;\nattribute float beardly;\nuniform float pileLayers;\nvarying vec2 vPile;\nvarying float vAt, vDeep, vBeardly;\n${shader.vertexShader}`, '#include <begin_vertex>', `
+    shader.vertexShader = swap(`attribute float lift;\nattribute float beardly;\nuniform float pileLayers, cutLayer;\nuniform lowp sampler2DArray masks;\nvarying vec2 vPile;\nvarying float vAt, vDeep, vBeardly;\n${shader.vertexShader}`, '#include <begin_vertex>', `
       vAt = ( float( gl_InstanceID ) + 1.0 ) / pileLayers;
-      vDeep = lift;
+      // near the hairline the hair lies down: it stands up only where the painted hairline is full
+      float grows = smoothstep( 0.35, 0.97, textureLod( masks, vec3( uv.x / ${num(HEAD_SHARE)}, uv.y, cutLayer ), 1.0 ).r );
+      vDeep = lift * grows;
       vBeardly = beardly;
       vPile = uv;
-      vec3 transformed = position + normal * lift * vAt;
-      transformed.z -= lift * beardly * vAt * vAt * 0.35;
+      vec3 transformed = position + normal * vDeep * vAt;
+      transformed.z -= vDeep * beardly * vAt * vAt * 0.35;
     `);
-    let f = `uniform float pileCurly;\nuniform vec3 pileTone;\nuniform sampler2D hairTile;\nvarying vec2 vPile;\nvarying float vAt, vDeep, vBeardly;\n${shader.fragmentShader}`;
+    let f = `uniform float pileCurly, cutLayer;\nuniform lowp sampler2DArray masks;\nuniform vec3 pileTone;\nuniform sampler2D hairTile;\nvarying vec2 vPile;\nvarying float vAt, vDeep, vBeardly;\n${shader.fragmentShader}`;
     f = swap(f, '#include <map_fragment>', `
       float curl = pileCurly * ( 1.0 - vBeardly );
       vec2 pq = vPile * mix( vec2( 15.0, 19.0 ), vec2( 6.0, 7.6 ), curl );
@@ -390,16 +421,24 @@ export function pileMaterial(w: Wardrobe, colour: string, curly: boolean, layers
       // curls: two sizes of coil, and some tufts taller than others, so the outline is never a clean ball
       float coils = 0.62 * tile.g + 0.5 * texture2D( hairTile, pq * 1.83 + 0.37 ).g;
       float tall = mix( tile.r, coils * ( 0.62 + 0.55 * smoothstep( 0.1, 0.8, broad.g ) ), curl );
+      // where it is short (the hairline, the nape) the hair is thinner too, so its edge fades into the skin
+      tall *= mix( 0.5, 1.0, smoothstep( 0.002, 0.014, vDeep ) );
+      // and only where the painted hairline says hair grows: the two edges are one
+      tall *= smoothstep( 0.2, 0.75, texture( masks, vec3( vPile.x / ${num(HEAD_SHARE)}, vPile.y, cutLayer ) ).r );
       if ( vDeep < 0.0006 || tall < mix( vAt * 0.92, pow( vAt, 1.15 ) * 0.86, curl ) ) discard;
       float inside = mix( 0.2, 1.0, vAt * vAt ) * mix( 1.0, 0.55 + 0.75 * tall, curl );
       diffuseColor.rgb = ( pileTone * ( 0.62 + 0.75 * tile.b ) * mix( 1.0, 1.35, curl ) + 0.006 * max( curl, vBeardly ) ) * inside;
     `);
     f = swap(f, '#include <aomap_fragment>', `
       reflectedLight.indirectDiffuse *= inside;
-      reflectedLight.directSpecular *= 0.35 * inside;
-      reflectedLight.indirectSpecular *= 0.3 * inside;
+      reflectedLight.directSpecular *= 0.15 * inside;
+      reflectedLight.indirectSpecular *= 0.15 * inside;
+      // skin and eyes shine softly: no hot pixel the film's lens would blow up into a white disc
+      reflectedLight.directSpecular = min( reflectedLight.directSpecular, vec3( 0.2 ) );
+      reflectedLight.indirectSpecular = min( reflectedLight.indirectSpecular, vec3( 0.2 * 0.8 ) );
     `);
     shader.fragmentShader = f;
+    capped(shader, CAP_MOST);
   };
   return m;
 }
@@ -415,7 +454,8 @@ export function kitMaterial(w: Wardrobe, who: number): THREE.MeshStandardMateria
       dressPoint( who, int( info.x + 0.5 ), uv, spot );
       vOpen = info.z / 255.0;
     `);
-    let f = `uniform float farLight;\nuniform int who;\nuniform sampler2D kitKnit;\nvarying float vOpen;\n${DRESS}${shader.fragmentShader}`;
+    let f = `uniform float farLight, farPixels;
+uniform mat4 projectionMatrix;\nuniform int who;\nuniform sampler2D kitKnit;\nvarying float vOpen;\n${DRESS}${shader.fragmentShader}`;
     f = swap(f, '#include <map_fragment>', `
       vec2 kuv = vNormalMapUv;
       vec3 base = dress( kuv, who );
@@ -440,6 +480,7 @@ export function kitMaterial(w: Wardrobe, who: number): THREE.MeshStandardMateria
       ${FAR_LIGHT('1.0')}
     `);
     shader.fragmentShader = f;
+    capped(shader, CAP_MOST);
   };
   return m;
 }
@@ -483,7 +524,8 @@ export function squadMaterial(w: Wardrobe, bones: THREE.DataTexture): THREE.Mesh
     `);
     shader.vertexShader = v;
     let f = `
-      uniform float farLight;
+      uniform float farLight, farPixels;
+uniform mat4 projectionMatrix;
       uniform mediump sampler2DArray skinStack;
       flat varying int vWho;
       varying float vOpen;
@@ -501,14 +543,14 @@ export function squadMaterial(w: Wardrobe, bones: THREE.DataTexture): THREE.Mesh
       } else if ( vPart == 2 ) {
         float r = length( vNormalMapUv - 0.5 );
         vec3 irisTone = rowAt( vWho, ${ROW.iris} ).rgb;
-        diffuseColor.rgb = mix( irisTone * 0.8, vec3( 0.5, 0.46, 0.42 ), smoothstep( ${num(w.cast.heads.meta.iris * 0.85)}, ${num(w.cast.heads.meta.iris * 1.1)}, r ) ) * smoothstep( 0.01, 0.06, r );
+        diffuseColor.rgb = mix( irisTone * 0.8, vec3( 0.36, 0.33, 0.3 ), smoothstep( ${num(w.cast.heads.meta.iris * 0.85)}, ${num(w.cast.heads.meta.iris * 1.1)}, r ) ) * smoothstep( 0.01, 0.06, r );
         openAt *= 0.8;
       } else {
         vec4 toneRow = rowAt( vWho, ${ROW.skin} ), hairRow = rowAt( vWho, ${ROW.hair} );
         diffuseColor.rgb = paintSkin( texture( skinStack, vec3( vNormalMapUv, toneRow.a ) ).rgb, vNormalMapUv, toneRow.rgb, hairRow.rgb * rowAt( vWho, ${ROW.hoop} ).a, vec3( hairRow.a, rowAt( vWho, ${ROW.iris} ).a, rowAt( vWho, ${ROW.trim} ).a ), rowAt( vWho, ${ROW.shorts} ).a, 0.35 );
       }
     `);
-    f = swap(f, '#include <roughnessmap_fragment>', 'float roughnessFactor = vPart == 7 ? mix( 0.36, 0.55, trimHere ) : vPart == 2 ? 0.2 : cloth ? mix( 0.78, 0.5, numberHere ) : mix( 0.56, 0.95, hairHere );');
+    f = swap(f, '#include <roughnessmap_fragment>', 'float roughnessFactor = vPart == 7 ? mix( 0.36, 0.55, trimHere ) : vPart == 2 ? 0.5 : cloth ? mix( 0.78, 0.5, numberHere ) : mix( 0.56, 0.95, hairHere );');
     f = swap(f, '#include <normal_fragment_maps>', `
       if ( cloth ) {
         vec2 slope = formAt.xy * 2.0 - 1.0;
@@ -520,11 +562,18 @@ export function squadMaterial(w: Wardrobe, bones: THREE.DataTexture): THREE.Mesh
       ${CLOTH_LIGHT}
       ${FAR}
       farShade *= mix( 1.0, openAt * openAt, far * ( cloth ? 0.6 : 0.25 ) );
+      if ( vPart == 2 ) { farEdge = 0.0; reflectedLight.indirectSpecular *= 0.3; }
+      if ( ! cloth ) {
+      // skin and eyes shine softly: no hot pixel the film's lens would blow up into a white disc
+      reflectedLight.directSpecular = min( reflectedLight.directSpecular, vec3( 0.22 ) );
+      reflectedLight.indirectSpecular = min( reflectedLight.indirectSpecular, vec3( 0.22 * 0.8 ) );
+      }
       reflectedLight.indirectSpecular *= 1.0 - 0.75 * hairHere;
       reflectedLight.directSpecular *= 1.0 - 0.6 * hairHere;
       ${FAR_LIGHT('1.0 - 0.8 * hairHere')}
     `);
     shader.fragmentShader = f;
+    capped(shader, CAP_MOST);
   };
   return m;
 }

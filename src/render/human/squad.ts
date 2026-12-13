@@ -12,7 +12,7 @@ import type { Character, CharacterLook } from '../character';
 import type { MatchLook } from '../kits';
 import { PART, type Cast, type HeadMeta } from './cast';
 import { numbers, patterns, rows } from './dress';
-import { eyeMaterial, hairMaterial, kitMaterial, pileMaterial, skinMaterial, squadMaterial, type Wardrobe } from './materials';
+import { eyeMaterial, farPixels, hairMaterial, kitMaterial, pileMaterial, skinMaterial, squadMaterial, type Wardrobe } from './materials';
 import type { Person } from './people';
 import { BONE_COUNT, BONE_PARENT, H, HELPERS_A_SIDE, boneOffsets, fleshRows, helper, helperTurns, shortsHang } from './rig';
 
@@ -154,6 +154,8 @@ class CloseUp {
   private readonly materials: THREE.Material[] = [];
   readonly triangles: number;
   readonly look: THREE.Vector2;
+  /** The face's movements now (blink, joy, effort, pain, anger), shared by the skin and the brows and lashes on it. */
+  readonly face: number[];
 
   constructor(squad: Squad, man: Human, who: number, keeper: boolean) {
     const { cast, wardrobe } = squad;
@@ -174,12 +176,13 @@ class CloseUp {
       ['skin', parts.skin, () => skinMaterial(wardrobe, who, skin)],
       ['eyes', parts.eyes, () => eye],
       ['kit', parts.kit, () => kitMaterial(wardrobe, who)],
-      ['pile', parts.pile, () => pileMaterial(wardrobe, me.hair, curly, (parts.pile as THREE.InstancedBufferGeometry | null)?.instanceCount ?? 1)],
+      ['pile', parts.pile, () => pileMaterial(wardrobe, me.hair, curly, ((parts.pile?.userData.layers as number | undefined) ?? 1), cast.heads.meta.masks.names.indexOf(`cut-${me.cut}`))],
       ['cards', parts.cards, () => hairMaterial(wardrobe, me.hair, 'core')],
       ['cards', parts.cards, () => hairMaterial(wardrobe, me.hair, 'soft')],
       ['fine', parts.fine, () => hairMaterial(wardrobe, me.hair, 'fine')],
     ];
     let triangles = 0;
+    this.face = new Array<number>(squad.cast.heads.meta.faces.length).fill(0);
     drawn.forEach(([name, geometry, make], i) => {
       if (!geometry) return;
       const material = make();
@@ -191,6 +194,7 @@ class CloseUp {
       m.castShadow = name !== 'eyes' && !material.transparent && name !== 'pile';
       m.receiveShadow = true;
       m.bind(this.skeleton, IDENTITY);
+      if (geometry.morphAttributes.position) m.morphTargetInfluences = this.face;
       this.group.add(m);
       if (!material.transparent || name === 'fine') triangles += ((geometry.index?.count ?? 0) / 3) * ((geometry as THREE.InstancedBufferGeometry).instanceCount === Infinity || !(geometry instanceof THREE.InstancedBufferGeometry) ? 1 : geometry.instanceCount);
     });
@@ -237,12 +241,14 @@ export class Squad {
   private readonly shared = new Map<string, THREE.BufferGeometry | null>();
   private readonly frustum = new THREE.Frustum();
   private readonly tmp = new THREE.Matrix4();
-  private readonly ball = new THREE.Sphere(new THREE.Vector3(), 1.3);
+  private readonly reach = new THREE.Sphere(new THREE.Vector3(), 1.3);
   private readonly at = new THREE.Vector3();
   /** Multiplies every size in SIZES: above 1, the finer versions are kept for nearer men (a weak machine). */
   thrift = 1;
   /** Draw everybody in one version whatever their size (the review page and the tests), or null. */
   hold: number | null = null;
+  /** For pictures and tests: these face movements instead of the live ones. */
+  faceHold: number[] | null = null;
   /** At most this many men close up at once, the largest on the screen first. */
   mostClose = 22;
 
@@ -367,7 +373,8 @@ export class Squad {
       eyes: keep(`eyes/${me.head}`, () => this.eyeGeometry(this.cast.heads.meta.heads[me.head]!)),
       kit: keep(`kit/${keeper}`, () => this.kitGeometry(keeper)),
       cards: this.cast.heads.meta.cuts[me.cut].cards ? keep(`cards/${me.head}/${me.cut}`, () => this.cardGeometry(me.head, me.cut)) : null,
-      pile: keep(`pile/${me.head}/${me.cut}/${me.beard}`, () => this.pileGeometry(me, this.cast.heads.meta.cuts[me.cut].cards ? null : depth.cut, depth.beard)),
+      // beards are painted into the skin; only the hair of the head is built up in layers
+      pile: keep(`pile/${me.head}/${me.cut}`, () => this.pileGeometry(me, this.cast.heads.meta.cuts[me.cut].cards ? null : depth.cut, null)),
       fine: keep(`fine/${me.head}`, () => this.fineGeometry(this.cast.heads.meta.heads[me.head]!)),
     };
   }
@@ -392,6 +399,12 @@ export class Squad {
     for (let i = 0; i < nh; i++) put(i, h.pos, h.nrm, i, hu[i * 2]!, 1 - hu[i * 2 + 1]!, h.open[i]!, oil[i]!, thin[i]!, hb, hs);
     from.forEach((v, i) => put(nh + i, bp, bn, v, bu[v * 2]!, 1 - bu[v * 2 + 1]!, Math.min(1, 0.16 + 0.95 * bo[v]!), 0.5, 0, bb, bs));
     g.setIndex([...heads.whole('level0'), ...idx.map((v) => nh + map.get(v)!)]);
+    g.morphAttributes.position = heads.meta.faces.map((f) => {
+      const d = new Float32Array(n * 3);
+      d.set(heads.real(`face-${f}`));
+      return new THREE.BufferAttribute(d, 3);
+    });
+    g.morphTargetsRelative = true;
     return g;
   }
 
@@ -459,6 +472,19 @@ export class Squad {
     const out = p.map((v, i) => (i % 3 === 0 ? 1 : 0 * v));
     for (let i = 0; i < n; i++) put(i, p, out, i, uv[i * 2]!, 1 - uv[i * 2 + 1]!, i >= head.lashFrom ? 0.3 : 1, tone[i]!, 0, heads.meta.bones, [255, 0, 0, 0], 0);
     g.setIndex(Array.from(heads.whole(`fineidx-${head.id}`)));
+    // each brow and lash point moves as the skin under it does
+    const tri = heads.whole(`finetri-${head.id}`);
+    const bary = heads.real(`finebary-${head.id}`);
+    g.morphAttributes.position = heads.meta.faces.map((f) => {
+      const step = heads.real(`face-${f}`);
+      const d = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) {
+        const w = [bary[i * 2]!, bary[i * 2 + 1]!, 1 - bary[i * 2]! - bary[i * 2 + 1]!];
+        for (let a = 0; a < 3; a++) d[i * 3 + a] = w[0]! * step[tri[i * 3]! * 3 + a]! + w[1]! * step[tri[i * 3 + 1]! * 3 + a]! + w[2]! * step[tri[i * 3 + 2]! * 3 + a]!;
+      }
+      return new THREE.BufferAttribute(d, 3);
+    });
+    g.morphTargetsRelative = true;
     return g;
   }
 
@@ -507,7 +533,10 @@ export class Squad {
     g.setAttribute('lift', new THREE.BufferAttribute(l, 1));
     g.setAttribute('beardly', new THREE.BufferAttribute(isBeard, 1));
     g.setIndex(idx.map((v) => map.get(v)!));
-    g.instanceCount = deep > 0.016 ? 14 : deep > 0.007 ? 8 : 5;
+    // curls get three layers past the end, where only the tallest coils are left: they break the outline
+    const layers = deep > 0.016 ? 14 : deep > 0.007 ? 8 : 5;
+    g.instanceCount = layers + (this.cast.heads.meta.cuts[me.cut].curly ? 3 : 0);
+    g.userData.layers = layers;
     return g;
   }
 
@@ -517,6 +546,7 @@ export class Squad {
    * Call before drawing, when every bone is where it belongs (after the scene's matrices). `pixels`: how many the picture is high.
    */
   update(camera: THREE.PerspectiveCamera, pixels: number): void {
+    farPixels.value = pixels;
     const perMetre = pixels / (2 * Math.tan(((camera.fov * Math.PI) / 180) * 0.5));
     this.frustum.setFromProjectionMatrix(this.tmp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     const e = camera.matrixWorldInverse.elements;
@@ -528,8 +558,8 @@ export class Squad {
       size[i] = -1;
       if (!man.root.visible || !man.root.parent?.parent) continue;
       const m = man.bones[0]!.matrixWorld.elements;
-      this.ball.center.set(m[12]!, m[13]!, m[14]!);
-      if (!this.frustum.intersectsSphere(this.ball)) continue;
+      this.reach.center.set(m[12]!, m[13]!, m[14]!);
+      if (!this.frustum.intersectsSphere(this.reach)) continue;
       const depth = Math.max(0.3, -(e[2]! * m[12]! + e[6]! * m[13]! + e[10]! * m[14]! + e[14]!));
       size[i] = ((man.skeleton.height * perMetre) / depth) / this.thrift;
     }
@@ -553,12 +583,61 @@ export class Squad {
       if (man.close) man.close.group.visible = level === 0;
       if (level !== man.level) { man.level = level; changed = true; }
       if (level > 0) this.writeBones(man, i);
+      else if (level === 0) this.liven(man, i);
     }
     this.closeUps = close;
     if (changed) this.relist();
     if (this.mesh.geometry.drawRange.count) this.boneRows.needsUpdate = true;
   }
   private closeUps = 0;
+
+  /** Where the ball is (three.js axes): close up, everybody's eyes follow it. */
+  readonly ball = new THREE.Vector3(0, 0.11, 0);
+  private readonly mood = new Float32Array(64 * 4);
+  private readonly lastHips = new Float32Array(64 * 4);
+  private readonly v1 = new THREE.Vector3();
+  private readonly m1 = new THREE.Matrix4();
+
+  /**
+   * A close man's face: he blinks now and then; his eyes go to the ball; his face shows what his body is doing (a sprint: effort; arms
+   * up: joy; on the ground: pain). Read from his pose, so a replay shows the same faces as the live moment. Allocates nothing.
+   */
+  private liven(man: Human, i: number): void {
+    const close = man.close!;
+    const now = performance.now() / 1000;
+    const o = i * 4;
+    const dt = Math.min(0.1, Math.max(0, now - this.lastHips[o + 3]!));
+    const hips = man.bones[0]!.matrixWorld.elements;
+    const speed = dt > 0 ? Math.hypot(hips[12]! - this.lastHips[o]!, hips[14]! - this.lastHips[o + 2]!) / dt : 0;
+    this.lastHips.set([hips[12]!, hips[13]!, hips[14]!, now], o);
+    const y = (j: number) => man.bones[j]!.matrixWorld.elements[13]!;
+    const k = man.skeleton.height / 1.8;
+    const want = [
+      Math.min(1, Math.max(0, (Math.max(y(11), y(18)) - Math.max(y(9), y(16))) / (0.3 * k) + 0.5)), // joy: the hands above the shoulders
+      Math.min(1, Math.max(0, (speed - 4.5) / 3.5)), // effort
+      Math.min(1, Math.max(0, (0.62 * man.skeleton.restRootHeight - hips[13]!) / (0.25 * man.skeleton.restRootHeight))), // pain: down
+    ];
+    const ease = 1 - Math.exp(-dt * 5);
+    for (let q = 0; q < 3; q++) this.mood[o + q]! += (want[q]! - this.mood[o + q]!) * ease;
+    const [joy, effort, pain] = [this.mood[o]!, this.mood[o + 1]! * (1 - this.mood[o]!), this.mood[o + 2]!];
+    // a blink every three to five seconds, a seventh of a second long
+    const period = 3 + ((i * 0.618) % 1) * 2.2;
+    const t = (now + i * 1.37) % period;
+    const face = close.face;
+    face[0] = t < 0.14 ? Math.sin((Math.PI * t) / 0.14) : 0;
+    face[1] = joy;
+    face[2] = effort;
+    face[3] = pain;
+    face[4] = 0;
+    if (this.faceHold) for (let q = 0; q < face.length; q++) face[q] = this.faceHold[q] ?? 0;
+    // the eyes: the ball in the head's own frame (x ahead, y to his left, z up)
+    const head = man.bones[4]!;
+    this.v1.copy(this.ball).applyMatrix4(this.m1.copy(head.matrixWorld).invert());
+    const yaw = Math.atan2(this.v1.y, Math.max(0.05, this.v1.x));
+    const pitch = Math.atan2(this.v1.z, Math.hypot(this.v1.x, this.v1.y));
+    const ahead = this.v1.x > 0 ? 1 : 0;
+    close.look.set(Math.max(-0.55, Math.min(0.55, yaw)) * ahead, Math.max(-0.4, Math.min(0.3, pitch)) * ahead);
+  }
 
   /** Where each bone has carried its flesh, into his row. Allocates nothing. */
   private writeBones(man: Human, i: number): void {

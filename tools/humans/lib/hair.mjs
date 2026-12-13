@@ -44,7 +44,7 @@ export const KNOT = [-0.098, 0, 0.052];
  */
 const fadeCover = (q, line) => {
   const i = insideHairline(q, line);
-  return Math.max(smooth(-0.004, 0.062, i) * 0.86 + 0.08 * smooth(-0.002, 0.012, i), smooth(0, 0.012, i) * topness(q) * 0.97);
+  return Math.max(smooth(-0.004, 0.062, i) * 0.86 + 0.08 * smooth(-0.006, 0.012, i), smooth(-0.006, 0.016, i) * topness(q) * 0.97);
 };
 const inAt = (q, line, a = 0, b = 0.008) => smooth(a, b, insideHairline(q, line));
 export const CUTS = {
@@ -63,8 +63,9 @@ export const CUTS = {
     cover: (q) => 0.97 * inAt(q, LINES.usual, -0.002, 0.01), lift: (q) => inAt(q, LINES.usual) * 0.006 + 0.034 * smooth(0.034, 0.012, len(sub(q, KNOT))),
     cards: { seed: 31, line: 'usual', topLength: 0.07, sideLength: 0.06, cardWidth: 0.015, density: 11500, all: 1, knot: 1 },
   },
-  curls: { cover: (q) => fadeCover(q, LINES.usual), lift: (q) => inAt(q, LINES.usual, -0.002, 0.026) * (0.0015 + 0.034 * smooth(0.05, 0.8, topness(q))), curly: 1 },
-  afro: { cover: (q) => 0.97 * inAt(q, LINES.sharp, -0.002, 0.01), lift: (q) => inAt(q, LINES.sharp, -0.002, 0.034) * (0.02 + 0.016 * topness(q)), curly: 1 },
+  curls: { cover: (q) => fadeCover(q, LINES.usual), lift: (q) => inAt(q, LINES.usual, -0.004, 0.032) * (0.0015 + 0.03 * smooth(0.05, 0.85, topness(q))), curly: 1 },
+  // a round outline: the hair reaches out to a ball round the head, so it is deeper where the skull falls away
+  afro: { cover: (q) => 0.95 * inAt(q, LINES.sharp, -0.01, 0.018), lift: (q) => inAt(q, LINES.sharp, -0.004, 0.04) * (0.02 + 0.6 * Math.max(0, 0.1 - len(sub(q, [-0.012, 0, 0.012])))), curly: 1 },
 };
 
 /** Beards: the same two numbers on the jaw. `lip`: 1 on the lips, which stay bare. */
@@ -73,22 +74,26 @@ function jaw(q, soft = 0.03) {
   const th = Math.atan2(Math.abs(q[1]), q[0]);
   let z = 0;
   for (let i = 1; i < JAW.length; i++) if (th >= JAW[i - 1][0] && th <= JAW[i][0]) z = JAW[i - 1][1] + ((th - JAW[i - 1][0]) / (JAW[i][0] - JAW[i - 1][0])) * (JAW[i][1] - JAW[i - 1][1]);
-  return smooth(0.008, 0.008 - soft, q[2] - z) * smooth(-0.142, -0.112, q[2]) * smooth(1.52, 1.1, th);
+  // thins out up the cheek, down the neck and towards the ear: no beard has a drawn edge
+  return smooth(0.01, 0.01 - soft, q[2] - z) * smooth(-0.158, -0.116, q[2]) * smooth(1.56, 1.02, th);
 }
+/** Moustache, the lines beside the mouth and the chin, each fading out over a centimetre or two. */
 const goatee = (q) => {
   const y = Math.abs(q[1]);
-  if (q[0] < 0.04) return 0;
-  const moustache = smooth(0.036, 0.03, y) * smooth(-0.048, -0.053, q[2]) * smooth(-0.072, -0.066, q[2]);
-  const sides = smooth(0.038, 0.033, y) * smooth(0.02, 0.026, y) * smooth(-0.05, -0.056, q[2]) * smooth(-0.112, -0.1, q[2]);
-  const chin = smooth(0.034, 0.026, y) * smooth(-0.083, -0.09, q[2]) * smooth(-0.136, -0.124, q[2]);
+  if (q[0] < 0.035) return 0;
+  const moustache = smooth(0.04, 0.026, y) * smooth(-0.044, -0.053, q[2]) * smooth(-0.075, -0.064, q[2]);
+  const sides = smooth(0.042, 0.03, y) * smooth(0.014, 0.027, y) * smooth(-0.048, -0.058, q[2]) * smooth(-0.116, -0.098, q[2]);
+  const chin = smooth(0.04, 0.02, y) * smooth(-0.078, -0.092, q[2]) * smooth(-0.146, -0.122, q[2]);
   return Math.max(moustache, sides, chin);
 };
+/** Where a beard grows thickest: moustache and chin. */
+const dense = (q) => 0.78 + 0.22 * goatee(q);
 export const BEARDS = {
-  stubble: { cover: (q) => 0.62 * jaw(q), lift: () => 0 },
-  goatee: { cover: (q) => Math.max(0.86 * goatee(q), 0.24 * jaw(q)), lift: (q) => 0.0032 * goatee(q) },
-  trimmed: { cover: (q) => 0.84 * jaw(q, 0.02), lift: (q) => 0.0036 * jaw(q, 0.02) },
-  // thin by the lips, deep on the chin
-  full: { cover: (q) => 0.94 * jaw(q, 0.018), lift: (q) => jaw(q, 0.018) * (0.0042 + 0.0095 * smooth(-0.078, -0.112, q[2])) },
+  stubble: { cover: (q) => 0.55 * jaw(q, 0.03), lift: () => 0 },
+  goatee: { cover: (q) => Math.max(0.8 * goatee(q), 0.2 * jaw(q, 0.03)), lift: (q) => 0.0016 * goatee(q) },
+  trimmed: { cover: (q) => 0.74 * jaw(q, 0.026) * dense(q), lift: (q) => 0.0014 * jaw(q, 0.026) },
+  // thin by the lips and up the cheeks, deep on the chin
+  full: { cover: (q) => 0.9 * jaw(q, 0.03) * dense(q), lift: (q) => jaw(q, 0.03) * (0.002 + 0.004 * smooth(-0.078, -0.112, q[2])) },
 };
 
 export function growHair(ctx, head, o) {

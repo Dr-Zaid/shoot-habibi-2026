@@ -265,6 +265,7 @@ html.tvout #scene { z-index: 26; transform-origin: 0 0; transition: transform 46
 .page { flex: 1; display: flex; flex-direction: column; gap: .8rem; animation: fade 140ms; }
 .page .wide { align-self: start; background: var(--kohl) !important; margin: .4rem 0; font-size: 2.4rem !important; }
 .page .soft { margin-top: .8rem !important; }
+.page[data-k="picture"] { gap: .2rem; } /* four rows and a line: tighter, so it fits with the camera row too */
 .board .foot { display: flex; gap: 1.6rem; }
 .board.controls { position: absolute; inset: 8.6rem 6.4rem auto; padding: 2.6rem 4rem 2.4rem; }
 .controls .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 5rem; margin-top: 1.4rem; }

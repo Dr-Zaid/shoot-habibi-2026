@@ -3,7 +3,7 @@ import { capturesInput, initialState, quickTeams, reduce, rowsOf, startPick, val
 import { DEFAULTS, OptionsStore, parseOptions, withChoice, type Options } from '../src/ui/menu/options';
 
 const facts = (over: Partial<Facts> = {}): Facts => ({
-  room: 'open', phones: [false, false], teams: ['brazil', 'italy', 'spain', 'argentina'], playing: null, canSubstitute: false, graphics: 'Auto',
+  room: 'open', phones: [false, false], teams: ['brazil', 'italy', 'spain', 'argentina'], playing: null, canSubstitute: false, graphics: 'Auto', players: 'realistic',
   sound: [{ id: 'on', kind: 'switch', value: 1 }, { id: 'crowd', kind: 'level', value: 6 }], canZoom: true, canRecolour: true, cup: [], cupMatch: false, ...over,
 });
 const LEARNED: Options = { ...DEFAULTS, learned: true, lastInput: 'keyboard' };
@@ -284,5 +284,14 @@ describe('the remembered choices', () => {
   it('an unknown value changes nothing', () => {
     expect(withChoice(LEARNED, 'half', '45')).toBe(LEARNED);
     expect(withChoice(LEARNED, 'half', '3').half).toBe(3);
+  });
+});
+
+describe('the Players choice in Settings > Picture', () => {
+  it('is offered beside Graphics and changes the drawn players through its own effect', async () => {
+    const m = await import('../src/ui/menu/machine');
+    expect(m.PLAYER_CHOICES).toEqual(['realistic', 'classic']);
+    const { PLAYER_STYLES } = await import('../src/render/human');
+    expect([...m.PLAYER_CHOICES]).toEqual([...PLAYER_STYLES]);
   });
 });

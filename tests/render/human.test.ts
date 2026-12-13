@@ -173,6 +173,23 @@ describe('the realistic players (public/assets/humans/body.bin and heads.bin)', 
     expect(body.whole('part').includes(PART_LIMB)).toBe(true);
   });
 
+  it('carry the five face movements, which move the face and nothing else', () => {
+    expect(heads.meta.faces).toEqual(['blink', 'joy', 'effort', 'pain', 'anger']);
+    const base = heads.real('base');
+    for (const f of heads.meta.faces) {
+      const d = heads.real(`face-${f}`);
+      let most = 0;
+      for (let i = 0; i < d.length; i += 3) {
+        const m = Math.hypot(d[i]!, d[i + 1]!, d[i + 2]!);
+        most = Math.max(most, m);
+        // the neck and the back of the head hardly move (an open mouth pulls the skin under the chin a little)
+        if (base[i + 2]! < -0.16 || base[i]! < -0.03) expect(m, f).toBeLessThan(0.003);
+      }
+      expect(most, f).toBeGreaterThan(0.003);
+      expect(most, f).toBeLessThan(0.03);
+    }
+  });
+
   it('are small enough to download, and every file has its licence written beside it', () => {
     const files = readdirSync(DIR).filter((f) => !f.endsWith('.md'));
     const bytes = files.reduce((n, f) => n + statSync(DIR + f).size, 0);

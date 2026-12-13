@@ -33,6 +33,8 @@ export type Screen =
 export const SETTINGS_TABS = ['match', 'controls', 'picture', 'sound', 'access'] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
 export const GRAPHICS_CHOICES = ['Auto', 'Low', 'Medium', 'High', 'Ultra'] as const;
+/** The players drawn: the realistic people or the first, simpler bodies (src/render/human, `PLAYER_STYLES`). */
+export const PLAYER_CHOICES = ['realistic', 'classic'] as const;
 
 export type NavKey = PauseKey;
 
@@ -54,6 +56,8 @@ export interface Facts {
   playing: 'match' | 'practice' | null;
   canSubstitute: boolean;
   graphics: string;
+  /** Realistic or classic players (src/render/human). */
+  players: string;
   sound: readonly SoundFact[];
   /** The 3D scene can zoom its camera, and can recolour its markers (both need a hook in src/render/stage.ts). */
   canZoom: boolean;
@@ -118,6 +122,7 @@ export type Effect =
   | { e: 'retryRoom' }
   | { e: 'save' }
   | { e: 'graphics'; value: string }
+  | { e: 'players'; value: string }
   | { e: 'sound'; id: string; value: number }
   | { e: 'bench' }
   | { e: 'cup'; id: string }
@@ -159,7 +164,7 @@ function settingsRows(tab: SettingsTab, f: Facts): Row[] {
     case 'controls':
       return [[c('hints')], [b('controls')], ...lesson(f)];
     case 'picture':
-      return [[{ id: 'graphics', kind: 'choice', values: GRAPHICS_CHOICES }], ...(f.canZoom ? [[c('zoom')]] : []), [c('showFps')], [b('bench')]];
+      return [[{ id: 'graphics', kind: 'choice', values: GRAPHICS_CHOICES }], [{ id: 'players', kind: 'choice', values: PLAYER_CHOICES }], ...(f.canZoom ? [[c('zoom')]] : []), [c('showFps')], [b('bench')]];
     case 'sound':
       return f.sound.map((s) => [{ id: `sound:${s.id}`, kind: 'choice', values: s.kind === 'switch' ? ['off', 'on'] : LEVELS }]);
     case 'access':
@@ -228,6 +233,7 @@ export function valueOf(s: MenuState, f: Facts, id: string): string {
   if (isChoice(id)) return choiceValue(s.options, id);
   if (id === 'tab') return s.tab;
   if (id === 'graphics') return f.graphics;
+  if (id === 'players') return f.players;
   const snd = f.sound.find((x) => `sound:${x.id}` === id);
   return snd ? (snd.kind === 'switch' ? (snd.value ? 'on' : 'off') : String(Math.round(snd.value))) : '';
 }
@@ -305,6 +311,7 @@ export function reduce(state: MenuState, ev: MenuEvent, f: Facts): Step {
       effects.push({ e: 'save' });
     } else if (id === 'tab') s = { ...s, tab: value as SettingsTab };
     else if (id === 'graphics') effects.push({ e: 'graphics', value });
+    else if (id === 'players') effects.push({ e: 'players', value });
     else if (id.startsWith('sound:')) effects.push({ e: 'sound', id: id.slice(6), value: value === 'on' ? 1 : value === 'off' ? 0 : Number(value) });
   };
   /** Restart and quit throw a match away, so they ask once more. */

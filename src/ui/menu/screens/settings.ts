@@ -13,7 +13,7 @@ function page(v: View): string {
     case 'controls':
       return `${onoff('hints', s.hints)}${button(v, 'controls', s.seeControls, 'wide')}${v.f.playing === 'match' ? '' : button(v, 'lesson', s.lesson, 'wide')}<p class="soft">${s.tilt}</p>`;
     case 'picture':
-      return `${choice(v, 'graphics', s.graphics, (x) => x, v.f.graphics === 'Auto' && v.level ? s.graphicsAutoNow(v.level) : s.graphicsAuto)}${v.f.canZoom ? choice(v, 'zoom', s.zoom, (x) => s.zooms[x as keyof typeof s.zooms]) : ''}${onoff('showFps', s.showFps)}${button(v, 'bench', s.bench, 'wide')}<p class="soft">${s.benchLine}</p>`;
+      return `${choice(v, 'graphics', s.graphics, (x) => x, v.f.graphics === 'Auto' && v.level ? s.graphicsAutoNow(v.level) : s.graphicsAuto)}${choice(v, 'players', s.players, (x) => s.playerKinds[x as keyof typeof s.playerKinds])}${v.f.canZoom ? choice(v, 'zoom', s.zoom, (x) => s.zooms[x as keyof typeof s.zooms]) : ''}${onoff('showFps', s.showFps)}${button(v, 'bench', s.bench, 'wide')}<p class="soft">${s.benchLine}</p>`;
     case 'sound':
       return v.f.sound.length === 0 ? `<p class="soft large">${s.soundNone}</p>` : v.f.sound.map((x) => choice(v, `sound:${x.id}`, v.soundLabels.get(x.id) ?? x.id, onOff)).join('') + `<p class="soft">${s.soundKey}</p>`;
     case 'access':
