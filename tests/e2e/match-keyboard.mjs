@@ -153,6 +153,8 @@ try {
   await host.keyboard.press('Enter');
   await waitFor(() => g(() => window.__game.started), 3000, 'kick-off by Enter');
   check('Enter kicks off and the start card closes', await menusClosed(host));
+  // (Round 7: a real kick-off; nobody moves until the ball is played, by the person or, 8 s after the whistle, the computer for him)
+  await waitFor(() => g(() => !window.__game.match.kickoffSetup), 20000, 'the kick-off taken');
   const s0 = await sum();
   const x0 = await g((i) => window.__game.match.world.players[i].x, s0.controlled[0]);
   check('the keyboard is the home team\'s human: he controls a home player (index below 11)', s0.controlled.length === 1 && s0.controlled[0] < 11, JSON.stringify(s0.controlled));
@@ -312,7 +314,13 @@ try {
   await pad1.mouse.move(185, 215, { steps: 4 });
   await waitFor(async () => (await sumB()).started, 5000, 'kick-off by the phone\'s stick');
   check('the phone\'s stick closes the start card and kicks off', await menusClosed(hostB));
-  await waitFor(async () => (await sumB()).steps > 120, 60000, 'steps after the phone kick-off');
+  // (Round 7: a real kick-off; the stick moves the man once the ball has been played)
+  await waitFor(() => hostB.evaluate(() => !window.__game.match.kickoffSetup), 20000, 'the kick-off taken');
+  const from = await hostB.evaluate(() => { const m = window.__game.match; const p = m.world.players[m.controlled(0)]; return { i: m.controlled(0), x: p.x, y: p.y, steps: m.steps }; });
+  before.i = from.i;
+  before.x = from.x;
+  before.y = from.y;
+  await waitFor(async () => (await hostB.evaluate(() => window.__game.match.steps)) > from.steps + 120, 60000, 'steps after the kick-off');
   const after = await hostB.evaluate((i) => { const p = window.__game.match.world.players[i]; return { x: p.x, y: p.y, team: window.__game.match.teamOf(i), human: window.__game.match.control.humanOf(i) }; }, before.i);
   await pad1.mouse.up();
   check('the phone moves a HOME player (team 0, human 1)', after.team === 0 && after.human === 0 && Math.hypot(after.x - before.x, after.y - before.y) > 1.5, `moved ${Math.hypot(after.x - before.x, after.y - before.y).toFixed(2)} m`);

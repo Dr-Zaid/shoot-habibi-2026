@@ -603,7 +603,8 @@ try {
     const elapsed = (Date.now() - t0) / 1000;
     const ch = await ownersSince(n0);
     check('5 s sprint: the ball is still the player\'s the whole time', !lost && ch.length === 0 && last.ball.owner === 0 && elapsed >= 5, `${elapsed.toFixed(1)} s, top speed ${maxSpeed.toFixed(2)} m/s, ran ${(last.players[0].x - startX).toFixed(1)} m (x ${startX.toFixed(1)} to ${last.players[0].x.toFixed(1)}), ownership changes ${ch.length}`);
-    check('the sprint really was a full sprint (8.4 m/s or more)', maxSpeed >= 8.4, maxSpeed.toFixed(2));
+    // (Round 7: with the ball at his feet a full sprint is 0.90 of his top at dribbling 75, 7.65 m/s for the 8.5 m/s man; 8.4 before)
+    check('the sprint really was a full sprint with the ball (7.5 m/s or more)', maxSpeed >= 7.5, maxSpeed.toFixed(2));
   }
 
   // 4. pass: the ball leaves, rolls, and is loose
