@@ -80,7 +80,9 @@ describe('the frame rings', () => {
     for (let z = 2.1; z < 2.5 && !found; z += 0.01) {
       for (let y = 3.5; y < 3.75 && !found; y += 0.01) {
         const r = fly(aimed(y, z, 20, 9, -2));
-        if (r.hits.length === 2) found = r;
+        // (two hits on two parts: since a goal needs the whole ball over the line (Law 10, 2026-12-13), a ball just inside the post can
+        // touch that post twice, and the search is for the post then the bar)
+        if (r.hits.length === 2 && r.hits[0]!.part !== r.hits[1]!.part) found = r;
       }
     }
     expect(found).not.toBeNull();

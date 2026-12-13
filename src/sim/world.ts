@@ -2883,8 +2883,11 @@ export class World {
         this.collideSegment(gx, -axisY, 0, gx, -axisY, axisZ, g.post);
         this.collideSegment(gx, axisY, 0, gx, axisY, axisZ, g.post);
         this.collideSegment(gx, -axisY, axisZ, gx, axisY, axisZ, g.post);
-        // crossing the goal line between the posts and under the bar scores
-        const crossed = side === 1 ? prevX < gx && b.x >= gx : prevX > gx && b.x <= gx;
+        // Law 10: the whole of the ball over the whole of the goal line, between the posts and under the bar, scores: its middle a ball's
+        // radius past the line's outer edge (`gx`, as for a ball out of play). A ball a keeper turns away on the line, with part of it still
+        // over the line's edge, is in play: a save.
+        const goalX = gx + side * r;
+        const crossed = side === 1 ? prevX < goalX && b.x >= goalX : prevX > goalX && b.x <= goalX;
         if (crossed && Math.abs(b.y) < halfW && b.z < g.height) {
           b.inNet = side;
           b.netTimer = 0;
