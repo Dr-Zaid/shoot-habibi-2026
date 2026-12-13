@@ -17,7 +17,8 @@
  * touchline has the -x half, the one on the -y touchline the +x half). He runs along his line level with the second-last defender of
  * the team defending that half (the goalkeeper counts), or with the ball if that is nearer the goal line; never behind the halfway line.
  */
-import { J, quatFromAxisAngle, quatFromYawPitchRoll, slerpQuat, type Pose } from '../motion';
+import type { Pose } from '../motion';
+import { officialArms } from '../motion/official';
 import { SIM } from '../sim/config';
 import type { World } from '../sim/world';
 
@@ -623,11 +624,6 @@ export class Officials {
 
 // ------------------------------------------------------------------------------------------------ the flag arm
 
-/** A flag arm raised: the shoulder's turn (pitch, forward and up) and the elbow's bend, for the weight 1 (radians). */
-const FLAG_UP = { pitch: (-168 * Math.PI) / 180, roll: (-8 * Math.PI) / 180, bend: (8 * Math.PI) / 180 } as const;
-/** A flag carried: the arm a little forward, the elbow bent. */
-const FLAG_CARRY = { pitch: (-30 * Math.PI) / 180, bend: (38 * Math.PI) / 180 } as const;
-const q8 = new Float64Array(8);
 
 /**
  * An assistant's right arm in a pose: carrying the flag (`w` 0) or straight up with it (`w` 1), into `out` (a copy of `pose` with the
@@ -637,13 +633,8 @@ export function flagArmPose(pose: Pose, w: number, out: Pose): Pose {
   out.rootPos.set(pose.rootPos);
   out.rootRot.set(pose.rootRot);
   out.local.set(pose.local);
-  const pitch = FLAG_CARRY.pitch + (FLAG_UP.pitch - FLAG_CARRY.pitch) * w;
-  const bend = FLAG_CARRY.bend + (FLAG_UP.bend - FLAG_CARRY.bend) * w;
-  const hold = 0.8 + 0.2 * w; // carried, a little of the arm's swing stays; up, none
-  quatFromYawPitchRoll(q8, 0, 0, pitch, -FLAG_UP.roll * w);
-  slerpQuat(out.local, J.shoulderR * 4, pose.local, J.shoulderR * 4, q8, 0, hold);
-  quatFromAxisAngle(q8, 4, 0, 0, 1, -bend);
-  slerpQuat(out.local, J.elbowR * 4, pose.local, J.elbowR * 4, q8, 4, hold);
+  // Codex's officials' arms (src/motion/official.ts): both arms held in by the body as officials run, the right one raised with the flag
+  officialArms(out.local, clamp(w, 0, 1));
   return out;
 }
 

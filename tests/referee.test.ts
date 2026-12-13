@@ -302,11 +302,11 @@ describe('the assistants and their flags', () => {
     const carried = hand(0);
     expect(up.z).toBeGreaterThan(up.head + 0.2);
     expect(carried.z).toBeLessThan(carried.hip + 0.15);
-    // and the other arm is the solver's own
+    // and the other arm stays near the solver's own (Codex's officials' arms, src/motion/official.ts, only hold it in a little by the body)
     forwardKinematics(skel, loco.pose, fk);
     const left = fk.pos[J.wristL * 3 + 2]!;
     forwardKinematics(skel, flagArmPose(loco.pose, 1, out), fk);
-    expect(fk.pos[J.wristL * 3 + 2]!).toBeCloseTo(left, 9);
+    expect(Math.abs(fk.pos[J.wristL * 3 + 2]! - left)).toBeLessThan(0.05);
   });
 
   it('the flag goes up when the ball is dead out of play on his touchline, and comes down when it is not', () => {

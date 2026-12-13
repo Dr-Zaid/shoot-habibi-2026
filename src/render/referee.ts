@@ -157,7 +157,8 @@ export class Referee {
     const body = this.bodies[i]!;
     body.root.visible = show;
     if (!show) return;
-    body.applyPose(i > 0 ? flagArmPose(pose, flag, this.scratch) : pose);
+    // the referee runs with the officials' arms too (no flag: raise 0)
+    body.applyPose(flagArmPose(pose, i > 0 ? flag : 0, this.scratch));
   }
 
   private readonly scratch = makePose();
