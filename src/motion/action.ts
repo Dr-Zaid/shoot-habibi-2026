@@ -23,6 +23,7 @@
  */
 import {
   DEG,
+  quatConjugate,
   quatFromAxisAngle,
   quatFromYawPitchRoll,
   quatMul,
@@ -308,8 +309,19 @@ export class ActionBody {
         shoulderAngles(from.local, j * 4, this.ang);
         const p0 = this.ang[0]!;
         const r0 = this.ang[1]!;
+        // (Round 7: what the pitch and roll leave out of the drawn shoulder, a twist as hands on the hips have, fades out with
+        // the blend, so the first step starts exactly where he was drawn. Not a half turn: an arm above the head (the fall's)
+        // decomposes with one, which was always left out.)
+        quatFromYawPitchRoll(this.qa, 0, 0, p0, r0);
+        quatConjugate(this.qa, 0, this.qa, 0);
+        quatMul(this.qb, 0, from.local, j * 4, this.qa, 0);
         shoulderAngles(target.local, j * 4, this.ang);
         quatFromYawPitchRoll(out.local, j * 4, 0, p0 + (this.ang[0]! - p0) * e, r0 + (this.ang[1]! - r0) * e);
+        if (Math.abs(this.qb[3]!) < 1 - 1e-9 && Math.abs(this.qb[3]!) > 0.64) {
+          quatSetIdentity(this.qa, 0);
+          slerpQuat(this.qb, 0, this.qb, 0, this.qa, 0, e);
+          quatMul(out.local, j * 4, this.qb, 0, out.local, j * 4);
+        }
       } else slerpQuat(out.local, j * 4, from.local, j * 4, target.local, j * 4, e);
     }
     quatSetIdentity(out.local, 0);
@@ -440,7 +452,16 @@ export class ActionBody {
       shoulderAngles(local, sh * 4, this.ang);
       const p0 = this.ang[0]!;
       const r0 = this.ang[1]!;
+      // (a twist the pitch and roll leave out fades with the weight, as in `blend`)
+      quatFromYawPitchRoll(this.qa, 0, 0, p0, r0);
+      quatConjugate(this.qa, 0, this.qa, 0);
+      quatMul(this.qb, 0, local, sh * 4, this.qa, 0);
       quatFromYawPitchRoll(local, sh * 4, 0, p0 + (pitch - p0) * w, r0 + (sg * roll - r0) * w);
+      if (Math.abs(this.qb[3]!) < 1 - 1e-9 && Math.abs(this.qb[3]!) > 0.64) {
+        quatSetIdentity(this.qa, 0);
+        slerpQuat(this.qb, 0, this.qb, 0, this.qa, 0, w);
+        quatMul(local, sh * 4, this.qb, 0, local, sh * 4);
+      }
       // the elbow: a bend about one axis, blended as an angle
       const b0 = -2 * Math.atan2(local[el * 4 + 1]!, local[el * 4 + 3]!);
       quatFromAxisAngle(local, el * 4, 0, 1, 0, -(b0 + (elbow - b0) * w));

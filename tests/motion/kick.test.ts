@@ -17,6 +17,7 @@ import {
   SPEED,
   TRACE_7_CASES,
   TRACE_8_CASES,
+  TRACE_9_CASES,
   inputForSpeed,
   kickCaseName,
   kickTrace,
@@ -306,4 +307,47 @@ describe('pass and shot (traces 7 and 8)', () => {
       expect(d).toBeLessThan(0.1);
     }
   });
+});
+
+describe('the chip and the finesse (trace 9, Round 7): the same bars as every kick', () => {
+  /** The striking surface: a finesse curled the way the inside of his foot sends it is struck with the side of the foot. */
+  const surface = (c: KickCase, curl: number): KickStyle => (c.finish === 'finesse' && curl === (footOf(c) === 1 ? 1 : -1) ? SIDE_FOOT : styleOf(c.kind));
+  for (const s of [skel, makeSkeleton(1.65, 0.92), makeSkeleton(1.95, 1.1)]) {
+    it(`${s.height} m: one kick each, the contact point within 10 cm of the ball's centre, no joint over 25 degrees, no slip, the lean caps, nothing through the grass`, () => {
+      let worst = 0;
+      let turn = 0;
+      let slip = 0;
+      for (const c of TRACE_9_CASES) {
+        const { rec, steps, release, letGo, name } = run(kickTrace(c), s);
+        expect(release - letGo, name).toBe(contactSteps(c.kind));
+        expect(steps.filter((t) => t.released).length, name).toBe(1);
+        expect(steps[letGo]!.kickStyle === c.finish || steps[release]!.kickStyle === c.finish, `${name}: struck as a ${c.finish}`).toBe(true);
+        const st = steps[release]!;
+        const e = release + 1;
+        const f = footOf(c);
+        contactOffset(s, surface(c, st.kickCurl), f, OFF);
+        rotateVec(P, 0, rec.footRot, e * 8 + f * 4, OFF[0]!, OFF[1]!, OFF[2]!);
+        const d = Math.hypot(P[0]! + rec.ankle[e * 6 + f * 3]! - st.releaseX, P[1]! + rec.ankle[e * 6 + f * 3 + 1]! - st.releaseY, P[2]! + rec.ankle[e * 6 + f * 3 + 2]! - st.releaseZ);
+        worst = Math.max(worst, d);
+        expect(d, `${name}: contact point ${fmt(d * 100)} cm from the ball's centre`).toBeLessThan(0.1);
+        expect(rec.contact[e * 2 + f], name).toBe(0);
+        expect(rec.contact[e * 2 + (1 - f)], name).toBe(1);
+        const m = maxJointTurn(rec);
+        turn = Math.max(turn, m.deg);
+        expect(m.deg, `${name}: ${m.joint} at entry ${m.at}`).toBeLessThanOrEqual(25);
+        for (const k of contacts(rec)) {
+          slip = Math.max(slip, k.slip, k.ballSlip);
+          expect(k.slip, `${name}: ankle, foot ${k.foot} planted ${k.from}..${k.to}`).toBeLessThan(0.03);
+          expect(k.ballSlip, `${name}: ball of foot, foot ${k.foot} planted ${k.from}..${k.to}`).toBeLessThan(0.03);
+        }
+        for (const l of strideLeans(rec)) expect(l.deg, `${name}: stride ${l.from}..${l.to}`).toBeLessThanOrEqual(25);
+        for (let i = 0; i < rec.n; i++) {
+          expect(leanAt(rec, i).deg, `${name}: entry ${i}`).toBeLessThanOrEqual(30);
+          for (let ft = 0; ft < 2; ft++) expect(rec.toeZ[i * 2 + ft]!, `${name}: entry ${i}`).toBeGreaterThan(-0.005);
+        }
+        expect(rec.kickMode[rec.n - 1], `${name}: back in the gait`).toBe(0);
+      }
+      console.log(`[round7] ${s.height} m chip and finesse: worst contact ${fmt(worst * 100, 2)} cm, joint turn ${fmt(turn, 2)} deg, slip ${fmt(slip * 100, 2)} cm`);
+    });
+  }
 });
