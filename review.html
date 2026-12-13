@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Shoot Habibi 2026: movement review</title>
+  <style>:root{--bg:#080b10;--panel:#0e131be0;--line:#263042;--text:#e8edf4;--dim:#8a97a8;--accent:#5ee08a}*{box-sizing:border-box}html,body{background:var(--bg);height:100%;color:var(--text);margin:0;font:14px/1.4 -apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;overflow:hidden}canvas#scene{width:100%;height:100%;display:block;position:fixed;inset:0}#hud{z-index:10;background:var(--panel);border:1px solid var(--line);border-radius:12px;flex-wrap:wrap;align-items:center;gap:10px 14px;max-width:calc(100vw - 24px);padding:10px 14px;display:flex;position:fixed;top:12px;left:12px}#hud label{color:var(--dim);align-items:center;gap:6px;display:flex}#hud select,#hud button{color:var(--text);border:1px solid var(--line);font:inherit;cursor:pointer;background:#18202c;border-radius:8px;padding:6px 10px}#hud input[type=range]{width:160px}#hud .val{min-width:5.5em;font:13px ui-monospace,Menlo,monospace;display:inline-block}#readout{color:var(--dim);font:12px ui-monospace,Menlo,monospace}canvas#sheet{object-fit:contain;z-index:50;background:#05070b;width:100vw;height:100vh;display:none;position:fixed;inset:0}</style>
+  <script type="module" crossorigin src="/shoot-habibi-2026/assets/review-Dz_AeX6k.js"></script>
+  <link rel="modulepreload" crossorigin href="/shoot-habibi-2026/assets/modulepreload-polyfill-P2Xu9kJm.js">
+  <link rel="modulepreload" crossorigin href="/shoot-habibi-2026/assets/preload-helper-z244v9g5.js">
+</head>
+<body>
+  <canvas id="scene"></canvas>
+  <canvas id="sheet"></canvas>
+  <div id="hud">
+    <label>Action <select id="action"></select></label>
+    <label>Speed <input id="speed" type="range" min="0" max="9" step="0.1" value="0" /><span id="speedVal" class="val">0.0 m/s</span></label>
+    <button id="bodies" type="button">Show: new and old</button>
+    <button id="who" type="button">Next player</button>
+    <button id="camera" type="button">Camera: side</button>
+    <button id="mode" type="button">Body</button>
+    <button id="play" type="button">Pause</button>
+    <span id="readout"></span>
+  </div>
+</body>
+</html>

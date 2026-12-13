@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#1c0712" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Shoot Habibi Pad" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="/shoot-habibi-2026/pad/manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="/shoot-habibi-2026/pad/apple-touch-icon.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/shoot-habibi-2026/pad/icon-192.png" />
+  <meta name="format-detection" content="telephone=no" />
+  <title>Shoot Habibi 2026: controller</title>
+  <script type="module" crossorigin src="/shoot-habibi-2026/assets/pad-B5RdBRnB.js"></script>
+  <link rel="modulepreload" crossorigin href="/shoot-habibi-2026/assets/modulepreload-polyfill-P2Xu9kJm.js">
+  <link rel="modulepreload" crossorigin href="/shoot-habibi-2026/assets/rolldown-runtime-BLXQ4ufn.js">
+  <link rel="modulepreload" crossorigin href="/shoot-habibi-2026/assets/transport-Bu1bdFbg.js">
+  <link rel="modulepreload" crossorigin href="/shoot-habibi-2026/assets/config-Dx0sO--D.js">
+  <link rel="stylesheet" crossorigin href="/shoot-habibi-2026/assets/pad-BEO1xTHs.css">
+</head>
+<body data-screen="connect">
+  <div id="rotate">
+    <svg class="turn" viewBox="0 0 120 120" aria-hidden="true"><rect x="36" y="14" width="48" height="92" rx="10"/><path d="M55 96h10"/></svg>
+    <h1>Turn your phone sideways</h1>
+    <p>Not turning? Switch off the rotation lock in your phone's quick settings.</p>
+  </div>
+
+  <section id="connect" class="screen on">
+    <h1 class="title"><span>Shoot</span> <span>Habibi</span></h1>
+    <p id="roomLabel"></p>
+    <div id="roomRow" style="display:none">
+      <p>The 4 letters on the big screen</p>
+      <input id="roomInput" class="room" maxlength="4" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Room letters" />
+    </div>
+    <button id="connectBtn" class="big">Play</button>
+    <div id="connectMsg" class="msg">Your phone is the controller</div>
+    <button id="changeRoom" class="link" type="button" hidden>Another game? Type its letters</button>
+    <p id="motionHelp"></p>
+    <button id="fsConnect" class="link fs" type="button" hidden>Full screen</button>
+    <div id="installTip" role="note" hidden><span id="tipText">For full screen: tap <b>Share</b>, then <b>Add to Home Screen</b></span><button id="tipClose" type="button" aria-label="Close this tip">&times;</button></div>
+  </section>
+
+  <section id="calibrate" class="screen">
+    <div class="hold">
+      <svg class="ring" viewBox="0 0 160 100" aria-hidden="true">
+        <rect class="track" x="6" y="6" width="148" height="88" rx="20"/>
+        <rect id="steadyFill" class="go" x="6" y="6" width="148" height="88" rx="20" pathLength="100"/>
+      </svg>
+      <span id="calBadge">Player<b id="calNumber">1</b></span>
+    </div>
+    <h1 id="calTitle">Hold it the way you like to play</h1>
+    <div id="calMsg" class="msg"></div>
+    <button id="setBtn" class="big">Ready</button>
+  </section>
+
+  <section id="full" class="screen">
+    <h1>Two players are already in</h1>
+    <p>This game has room for two phones. When one leaves, try again.</p>
+    <button id="fullBtn" class="big">Try again</button>
+  </section>
+
+  <section id="play">
+    <div id="tiltBar"><div id="tiltFill"></div><div id="tiltMid"></div></div>
+    <div id="stickZone"></div>
+    <div id="head">
+      <div id="plate">
+        <span id="shirt">1</span>
+        <div>
+          <div id="who">Player 1</div>
+          <div class="state"><div id="stamina"><div id="staminaFill"></div></div><span id="link" aria-label="Connection"><i></i><i></i><i></i></span></div>
+        </div>
+      </div>
+      <div id="topbar">
+        <button id="pauseBtn" class="small ui" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
+        <button id="recalBtn" class="small ui wide" aria-label="Re-centre the tilt: hold the phone the way you play and keep still"><svg viewBox="0 0 24 24"><rect x="7" y="3.5" width="10" height="17" rx="2.4" transform="rotate(-22 12 12)"/><path d="M3 18.5a9.5 9.5 0 0 1 2.4-4.6M21 5.5a9.5 9.5 0 0 1-2.4 4.6"/></svg><span>Re-centre</span></button>
+        <button id="fsPlay" class="small ui" aria-label="Full screen" hidden><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+        <button id="gearBtn" class="small ui" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M3 7h7M16 7h5M3 17h4M13 17h8"/><circle cx="13" cy="7" r="2.6"/><circle cx="10" cy="17" r="2.6"/></svg></button>
+      </div>
+    </div>
+    <div id="stickBase" class="rest"></div><div id="stickKnob" class="rest"></div>
+    <svg id="arrows" viewBox="0 0 240 240" aria-hidden="true">
+      <path class="up" d="M120 20l34 40H86z"/><path class="right" d="M220 120l-40 34V86z"/><path class="down" d="M120 220l-34-40h68z"/><path class="left" d="M20 120l40-34v68z"/>
+    </svg>
+    <div id="buttons">
+      <div id="bThrough" class="btn" data-bit="4"><svg class="gauge"><rect class="track" pathLength="100"/><rect class="fill" pathLength="100"/></svg><i class="icon"></i><b class="word"></b></div>
+      <div id="bLong" class="btn" data-bit="8"><svg class="gauge"><rect class="track" pathLength="100"/><rect class="fill" pathLength="100"/></svg><i class="icon"></i><b class="word"></b></div>
+      <div id="bPass" class="btn" data-bit="1"><svg class="gauge"><rect class="track" pathLength="100"/><rect class="fill" pathLength="100"/></svg><i class="icon"></i><b class="word"></b></div>
+      <div id="bShoot" class="btn" data-bit="2"><svg class="gauge"><rect class="track" pathLength="100"/><rect class="sweet" pathLength="100"/><rect class="fill" pathLength="100"/></svg><i class="icon"></i><b class="word"></b></div>
+    </div>
+    <div id="sprintBtn" class="btn" data-bit="16"><b class="word">Sprint</b></div>
+    <div id="overlayMsg"></div>
+    <div id="overlayLine"></div>
+    <div id="moment"><div class="card"></div><div class="say"><b id="momentWord"></b><span id="momentLine"></span></div></div>
+    <div id="tiltShow">
+      <div class="demo" aria-hidden="true"><div class="phone"><i class="s"></i><i class="b"></i><i class="b"></i><i class="b"></i><i class="b"></i></div><div class="speed"><i></i></div></div>
+      <div class="say"><b>Lay it flatter to sprint</b><span>Tilt the top edge away from you. The flatter, the faster.</span></div>
+    </div>
+    <div id="lostChip">Reconnecting...</div>
+    <div id="lostCard" class="ui"><h1 id="lostHead">Lost the computer</h1><p id="lostText">Your place is kept. This page keeps trying by itself.</p>
+      <div id="newRoomRow"><input id="newRoomInput" class="room ui" maxlength="4" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="The new room letters" /></div>
+      <button id="retryBtn" class="big ui">Try again</button></div>
+  </section>
+
+  <div id="note" role="status"></div>
+
+  <section id="settings" class="ui">
+    <div class="top"><h1>Settings</h1><button id="closeSettings" class="big">Done</button></div>
+    <div class="rows">
+      <div class="row"><label>Tilt sensitivity</label>
+        <div class="seg" id="sensSeg"><button data-v="low">Low</button><button data-v="normal">Normal</button><button data-v="high">High</button></div></div>
+      <div class="row"><label>Sprint by <small id="tiltWhy"></small></label>
+        <div class="seg" id="tiltSeg"><button data-v="on">Tilt</button><button data-v="off">Button</button></div></div>
+      <div class="row"><label>Lift for close control</label>
+        <div class="seg" id="liftSeg"><button data-v="off">Off</button><button data-v="on">On</button></div></div>
+      <div class="row"><label>Stick on the</label>
+        <div class="seg" id="handSeg"><button data-v="left">Left</button><button data-v="right">Right</button></div></div>
+      <div class="row"><label>Button size</label>
+        <div class="seg" id="sizeSeg"><button data-v="normal">Normal</button><button data-v="large">Large</button></div></div>
+      <div class="row"><label>Sound</label>
+        <div class="seg" id="soundSeg"><button data-v="on">On</button><button data-v="off">Off</button></div></div>
+      <div class="row"><label>Twist direction</label>
+        <div class="seg" id="twistSeg"><button data-v="normal">Normal</button><button data-v="flipped">Flipped</button></div></div>
+    </div>
+  </section>
+
+  <div id="zoomMsg">The screen is zoomed. Pinch with two fingers to zoom back out.</div>
+
+</body>
+</html>

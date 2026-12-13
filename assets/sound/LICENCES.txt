@@ -1,0 +1,60 @@
+THE SOUND FILES IN THIS FOLDER: WHERE EACH COMES FROM, AND ITS LICENCE
+All licences were read on each file's own page on 2026-12-13. Every file here was edited: cut, filtered, pitched, layered many times over
+itself and put into the echo of a stadium (tools/sound-build.mjs does all of it). The original recordings are not in the repository.
+
+The kick, the dribble touch, the post, the bar and the net are not files: they are made in code (src/audio/synth.ts, MIT like the rest).
+
+
+THE RECORDINGS
+
+[A] "WWS FootballAustriavs.Sweden.ogg": the crowd at a football match, Vienna, 2014
+    Author:  Work With Sounds / Torsten Nilsson
+    Licence: Creative Commons Attribution 4.0 (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/
+    Link:    https://commons.wikimedia.org/wiki/File:WWS_FootballAustriavs.Sweden.ogg
+    Used:    the quiet stretch 0:17 to 0:45, and three sudden reactions at 0:49.3, 0:58.75 and 2:10.85. Not its chants.
+    THIS LICENCE ASKS FOR A CREDIT THAT PLAYERS CAN SEE, with the licence and the word "edited". It is in the lobby (index.html,
+    #soundCredit). Do not remove it while any file marked [A] below is in the game.
+
+[B] "360703 eguobyte large-crowd-medium-distance-stereo.wav": about a thousand people talking in a big hall
+    Author:  eguobyte
+    Licence: CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/
+    Link:    https://commons.wikimedia.org/wiki/File:360703_eguobyte_large-crowd-medium-distance-stereo.wav
+
+[C] "Sound Effects - Applause after a concert.ogg"
+    Author:  Amada44 (own work)
+    Licence: CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/
+    Link:    https://commons.wikimedia.org/wiki/File:Sound_Effects_-_Applause_after_a_concert.ogg
+
+[D] "Fireworks end of act applause.ogg": an outdoor crowd cheering (the part after the fireworks)
+    Author:  stephan (PDSounds)
+    Licence: public domain, released by the author
+    Link:    https://commons.wikimedia.org/wiki/File:Fireworks_end_of_act_applause.ogg
+
+[E] "Ohhh ahhh.ogg": a few people going "ohhh" and "ahhh"
+    Author:  starlite (PDSounds)
+    Licence: public domain, released by the author
+    Link:    https://commons.wikimedia.org/wiki/File:Ohhh_ahhh.ogg
+
+[F] "Hurray.ogg": a few people cheering
+    Author:  starlite (PDSounds)
+    Licence: public domain, released by the author
+    Link:    https://commons.wikimedia.org/wiki/File:Hurray.ogg
+
+[G] "218318 splicesound referee-whistle-blow-gymnasium.wav": one blast of a referee's whistle
+    Author:  SpliceSound
+    Licence: CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/
+    Link:    https://commons.wikimedia.org/wiki/File:218318_splicesound_referee-whistle-blow-gymnasium.wav
+
+
+WHAT EACH FILE IS MADE OF                                        LICENCE OF THE FILE
+
+bed-murmur.mp3      B                                            CC0
+bed-stadium.mp3     A                                            CC BY 4.0, credit [A]
+bed-lively.mp3      A, D, E                                      CC BY 4.0, credit [A]
+roar-1, 2, 3.mp3    A, C, D, F                                   CC BY 4.0, credit [A]
+ooh-1, 2, 3.mp3     A, E                                         CC BY 4.0, credit [A]
+groan-1, 2.mp3      A, E                                         CC BY 4.0, credit [A]
+protest-1, 2.mp3    A, E                                         CC BY 4.0, credit [A]
+cheer-away.mp3      D, F                                         CC0 / public domain
+applause.mp3        C                                            CC0
+whistle-short, whistle-mid, whistle-long.mp3    G                CC0
