@@ -358,6 +358,17 @@ export class TeamBrain {
     else if (this.engagedAt < 0) this.engagedAt = m.steps;
   }
 
+  /**
+   * The carrier dawdles: slower than `AI.defend.slowSpeed` for `dawdle` seconds (`dawdleBox` near either penalty area, `boxNear` m of its
+   * line). Then he is closed down and challenged, however the side presses: nobody may stand still on the ball unchallenged.
+   */
+  dawdling(m: AiMatch, owner: Player, extra = 0): boolean {
+    if (this.slowAt < 0 || owner.keeper.holding) return false;
+    const D = DEFENCE[levelOf(m, this.team)];
+    const box = SIM.pitch.length / 2 - Math.abs(owner.x) < SIM.keeper.areaDepth + AI.defend.boxNear && Math.abs(owner.y) < SIM.keeper.areaHalfWidth + AI.defend.boxNear;
+    return (m.steps - this.slowAt) * SIM.dt >= (box ? D.dawdleBox : D.dawdle) + extra;
+  }
+
   /** The style the team plays with now. */
   private readStyle(m: AiMatch): void {
     const own = m.teams[this.team].style ?? NEUTRAL_STYLE;
@@ -479,7 +490,8 @@ export class TeamBrain {
     // the strikers stay up as outlets while the ball is behind them: they count as further from it, so the midfield and defence close it down
     const D = DEFENCE[levelOf(m, this.team)];
     const press = clamp((this.style.pressing - 0.5) * 2, 0, 1);
-    const penalty = ball.x * dir < this.frontLine - 3 ? AI.press.strikerPenalty * (1 - STYLE.strikersPress * press) : 0;
+    // (not while the carrier dawdles: then the nearest man goes, a striker too)
+    const penalty = ball.x * dir < this.frontLine - 3 && !this.dawdling(m, owner) ? AI.press.strikerPenalty * (1 - STYLE.strikersPress * press) : 0;
     let near = Infinity;
     for (let s = 1; s < STARTERS; s++) {
       if (!this.eligible(s, human)) continue;

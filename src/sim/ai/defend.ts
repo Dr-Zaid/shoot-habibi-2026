@@ -140,7 +140,8 @@ export function pressDecide(t: TeamBrain, slot: number, pb: PlayerBrain, me: Pla
   const goalDist = Math.hypot(goalX - owner.x, owner.y);
   const danger = goalDist < C.dangerDistance;
   // a side that does not press high lets the other one have the ball far from its own goal: the presser only shadows him there
-  const shadow = owner.x * dir > t.engageU && !danger;
+  // ... but not a man who stands or dawdles on it (`TeamBrain.dawdling`): him every side closes down
+  const shadow = owner.x * dir > t.engageU && !danger && !t.dawdling(m, owner);
   if (owner.keeper.holding) {
     // the ball is in his hands: nothing to win, so cut off the way out
     const s = pressSpot(w, goalX, me, owner, { standOff: C.keeperStandOff, hunt: false });
@@ -189,8 +190,12 @@ export function standTackle(m: AiMatch, t: TeamBrain, slot: number, pb: PlayerBr
   if (Math.hypot(w.ball.x - me.x, w.ball.y - me.y) > C.look) return none();
   const pressing = t.presser === slot || t.helper === slot;
   const see = footMeetsBall(w, me, owner, pb.timing);
-  // an impatient defender goes in from too far out, and is beaten; or through the man, and fouls him
-  const dive = pressing && (pb.dive || (pb.through && !see.open));
+  // an impatient defender goes in from too far out, and is beaten; or without waiting for a clean chance (through the man, from behind, or
+  // short of the ball as they meet): the world's own rules then decide, as for a person's tap, and often it is a foul
+  // a man who has stood on the ball `stuckAfter` seconds past the point he counts as dawdling, his back turned to the presser at his
+  // shoulder, gets a foot put in anyway (through him if need be: then it is a foul, a free kick to him); nobody stands on it for ever
+  const stuck = pressing && see.near < 1 && Math.hypot(owner.x - me.x, owner.y - me.y) < C.stuckNear && t.dawdling(m, owner, C.stuckAfter);
+  const dive = pressing && ((pb.dive || pb.through || stuck) && (pb.dive || see.reach || !see.open));
   if (!dive && (!see.reach || !see.open)) return none();
   if (pb.chanceSince < 0) pb.chanceSince = m.steps;
   const why = cue(t, m, me, owner);
@@ -220,7 +225,7 @@ export function defendDraw(m: AiMatch, t: TeamBrain, pb: PlayerBrain, me: Player
   const v = rng.next();
   pb.timing = u * D.timing;
   const d = Math.hypot(owner.x - me.x, owner.y - me.y);
-  pb.through = v > 1 - D.through && d < AI.defend.throughRange;
+  pb.through = v > 1 - D.through && d < AI.defend.look;
   pb.dive = v < D.dive && d < AI.defend.diveRange && owner.speed > 1;
 }
 

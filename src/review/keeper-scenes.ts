@@ -2,7 +2,10 @@
  * The goalkeeper's scenes: a small real World with a keeper in the goal at the left end, a ball struck at him (or at his feet, or held), and
  * the same feed the game page uses. The review page draws them and tests/motion/keeper.test.ts measures them, so the sheets show what the bars say.
  */
-import type { Pose, Skeleton } from '../motion';
+import { makeSkeleton, type Pose, type Skeleton } from '../motion';
+import { AWAY_TEST, HOME_TEST } from '../data/teams';
+import { matchLooks } from '../render/kits';
+import { Match } from '../sim/match';
 import { KeeperLocomotion } from '../motion/keeper';
 import { SolverFeed } from '../render/feed';
 import { AI } from '../sim/ai/tuning';
@@ -224,4 +227,75 @@ function sceneAction(scene: KeeperScene): ActionDef {
   };
 }
 
-export const KEEPER_ACTIONS: Record<string, ActionDef> = Object.fromEntries(Object.entries(KEEPER_SCENES).map(([k, v]) => [k, sceneAction(v)]));
+/**
+ * A penalty dive from a whole computer match, as the game draws it: the first penalty of `seed` (Normal, 3-minute halves, home kicks off)
+ * whose keeper dives, from a little before the dive. (The step is found where it runs: a browser's sums can differ from node's in the last
+ * digit, and a match drifts from there.)
+ */
+function matchDive(seed: number, length: number): ActionDef {
+  let m: Match | null = null;
+  let feed: SolverFeed | null = null;
+  let skel: Skeleton | null = null;
+  let keeper = 0;
+  let from = -1;
+  let start = { x: 0, y: 0 };
+  const held = new Float64Array(3);
+  const make = () => new Match(HOME_TEST, AWAY_TEST, { seed, halfMinutes: 3, difficulty: 'normal', kickoffTeam: 0 });
+  const find = () => {
+    const s = make();
+    let penalty = -9999;
+    while (!s.finished) {
+      s.step();
+      if (s.setPiece?.kind === 'penalty') {
+        penalty = s.steps;
+        keeper = s.setPiece.keeper;
+      }
+      if (s.steps - penalty < 150 && s.world.players[keeper]!.keeper.mode === 'diving') return s.steps - 12;
+    }
+    return 0;
+  };
+  const at = (sk: Skeleton, frame: number) => {
+    if (from < 0) from = find();
+    const target = from + Math.max(0, Math.floor(frame));
+    if (!m || skel !== sk || m.steps > target) {
+      m = make();
+      const skels = matchLooks(HOME_TEST, AWAY_TEST).map((l, i) => (i === keeper ? sk : makeSkeleton(l.height, l.build)));
+      feed = new SolverFeed(skels);
+      skel = sk;
+      while (m.steps < from - 200) m.step();
+    }
+    while (m.steps < target) {
+      m.step();
+      feed!.step(m.world, m.lastEvents.restart === 'kickoff');
+      if (m.steps === from) start = { x: m.world.players[keeper]!.x, y: m.world.players[keeper]!.y };
+    }
+  };
+  return {
+    label: `Keeper: the first penalty dive of a computer match (seed ${seed})`,
+    defaultSpeed: 0,
+    loopFrames: () => length,
+    pose: (sk, frame, _speed, out) => {
+      at(sk, frame);
+      const pose = feed!.rigs[keeper]!.pose;
+      out.rootPos.set(pose.rootPos);
+      out.rootRot.set(pose.rootRot);
+      out.local.set(pose.local);
+      out.rootPos[0] = out.rootPos[0]! - start.x;
+      out.rootPos[1] = out.rootPos[1]! - start.y;
+    },
+    contact: () => feed?.rigs[keeper]!.loco.contact ?? null,
+    ball: () => {
+      if (!m || !feed) return null;
+      const b = m.world.ball;
+      const [x, y, z] = feed.heldBall(m.world, held) ? (held as unknown as [number, number, number]) : [b.x, b.y, b.z];
+      return { x: x - start.x, y: y - start.y, z };
+    },
+    note: () => (feed ? `step ${m?.steps} ${(feed.rigs[keeper]!.loco as KeeperLocomotion).doing ?? ''}` : ''),
+    sheetFrames: (count) => Array.from({ length: count }, (_, i) => Math.round((i * length) / Math.max(1, count - 1))),
+  };
+}
+
+export const KEEPER_ACTIONS: Record<string, ActionDef> = {
+  ...Object.fromEntries(Object.entries(KEEPER_SCENES).map(([k, v]) => [k, sceneAction(v)])),
+  keeperMatchPenalty: matchDive(3, 110),
+};

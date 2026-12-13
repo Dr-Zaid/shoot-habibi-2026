@@ -809,7 +809,8 @@ export function applyBall(m: AiMatch, t: TeamBrain, slot: number, index: number,
   }
   // step 5: in a scrum (the ball has stayed in one small place for `scrumSeconds`) the defenders hold their tackles, so the carrier can get the ball away:
   // two players taking it off each other every half second, 10 s on end, was the longest stuck state the balance run found
-  if (t.scrum && t.scrumSteps * SIM.dt > B.scrumSeconds) {
+  // ... for `scrumHold` seconds: a carrier who stands on it longer is not in a scrum but standing still with the ball, and gets challenged
+  if (t.scrum && t.scrumSteps * SIM.dt > B.scrumSeconds && t.scrumSteps * SIM.dt <= B.scrumSeconds + B.scrumHold) {
     pb.chanceSince = -1;
     return;
   }

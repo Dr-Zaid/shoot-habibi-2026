@@ -115,6 +115,58 @@ export function carrierTrial(carrier: Carrier, difficulty: Level, seed: number):
   return r;
 }
 
+// ------------------------------------------------------------------ a person who stands still with the ball (the judge's cheat, Track P)
+
+export const ZONES = ['ownBox', 'middle', 'theirBox'] as const;
+export type Zone = (typeof ZONES)[number];
+
+export interface StillResult {
+  away: string;
+  difficulty: Level;
+  zone: Zone;
+  seed: number;
+  /** Seconds until the first challenge on him (a tackle or a slide that reached the ball or the man, or a foul), and until he lost the ball (NaN: not in the time). */
+  challenge: number;
+  lost: number;
+}
+
+/**
+ * A person's man (home, team 0) stands still with the ball and touches nothing, against the computer team `away` at `difficulty`, at his
+ * own penalty area, the halfway line or the opponents' penalty area. How long until he is challenged, and until the ball is off him?
+ */
+export function stillTrial(away: string, difficulty: Level, zone: Zone, seed: number, limit = 12): StillResult {
+  const team = teamById(away) ?? AWAY_TEST;
+  const m = new Match(HOME_TEST, team, { seed, kickoffTeam: 0, difficulty, humans: [{ team: 0 }] });
+  const w = m.world;
+  const rng = new Rng(seed * 104729 + 7);
+  const dir = m.attackDir[0] as number;
+  const me = 3 + rng.int(6);
+  const u = zone === 'ownBox' ? -(L / 2 - 10) : zone === 'middle' ? rng.range(-3, 3) : L / 2 - 12;
+  const x0 = u * dir;
+  const y0 = rng.range(-9, 9);
+  w.placePlayer(me, x0, y0, dir > 0 ? 0 : Math.PI);
+  w.placeBall(x0 + 0.45 * dir, y0);
+  w.ball.lastTouch = me;
+  (m.control as { ctrl: number[] }).ctrl[0] = me;
+  // the judge's situation: two of theirs already near him (4 and 6 m off, goal side), as they were when he stopped
+  const near = [12 + rng.int(9), 0];
+  near[1] = near[0] === 20 ? 19 : (near[0] as number) + 1;
+  near.forEach((i, k) => w.placePlayer(i as number, x0 + dir * (4 + 2 * k) * 0.8, y0 + (k === 0 ? 2.4 : -3.6), dir > 0 ? Math.PI : 0));
+  const r: StillResult = { away: team.id, difficulty, zone, seed, challenge: NaN, lost: NaN };
+  for (let s = 0; s < limit * SPS; s++) {
+    m.step([], [{ ...NO_INPUT }]);
+    const t = (s + 1) / SPS;
+    if (Number.isNaN(r.challenge) && (w.lastChallenges.some((c) => c.victim === me) || m.foulCount > 0)) r.challenge = t;
+    if (s > 5 && w.ball.owner !== me) {
+      r.lost = t;
+      if (Number.isNaN(r.challenge)) r.challenge = t;
+      break;
+    }
+    if (m.state !== 'play') break;
+  }
+  return r;
+}
+
 // ------------------------------------------------------------------ a person who plays a whole match
 
 export interface PersonOptions {

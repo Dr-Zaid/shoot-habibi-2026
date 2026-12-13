@@ -213,8 +213,9 @@ describe('the crowd', () => {
 
 describe('kicks', () => {
   it('are heard once for every ball struck, and a throw is not a kick', () => {
-    // (seed 20, was 19: the test needs a match with a throw-in in it, and since the computer defends (2026-12-13) seed 19 has none; the sim changed, not the ear)
-    const m = new Match(HOME_TEST, AWAY_TEST, options(20));
+    // (seed 22, was 19 then 20: the test needs a match with a throw-in in it; seed 19 had none once the computer defended, seed 20 none once
+    // nobody may stand still on the ball (2026-12-13); the sim changed, not the ear)
+    const m = new Match(HOME_TEST, AWAY_TEST, options(22));
     const ear = new MatchEar(m);
     let struck = 0;
     let thrown = 0;

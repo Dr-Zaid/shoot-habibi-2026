@@ -221,7 +221,7 @@ export class KeeperLocomotion extends Locomotion {
     const legsOwn = !up || (!w.footKick && w.out !== OUT.punt && this.kickMode === 0 && (low || (saving && w.contact < (w.pace > 5 ? 24 : 16)) || this.since < 14 || ((w.alert > 0.02 || w.holding) && speed < (this.legs > 0 ? KEEP.shuffleAbove : KEEP.shuffleBelow))));
     const upperOwn = !up || w.holding || saving || this.since < 24 || (legsOwn && !w.footKick);
     if (this.kickMode !== 0 && !w.holding && !saving) this.since = Math.max(this.since, 24);
-    if (!legsOwn && !upperOwn && this.legs === 0 && this.upper === 0 && this.foot[0] === SOLVER && this.foot[1] === SOLVER) {
+    if (!legsOwn && !upperOwn && this.legs === 0 && this.upper === 0 && this.clear === 0 && this.foot[0] === SOLVER && this.foot[1] === SOLVER) {
       this.doing = '';
       this.hasBall = false;
       this.putOwn();
@@ -552,7 +552,7 @@ export class KeeperLocomotion extends Locomotion {
     this.doing = z > 1.45 ? (w.holdable ? 'high catch' : 'punch') : lowness > 0.6 ? 'low save' : w.holdable ? 'catch' : 'block';
     // (the knees give before the arms arrive: the body has its place a little ahead of the hands)
     const body = Math.max(1, n - 1);
-    const hz = running && lowness > 0.5 ? 0.4 : lerp(z > 1.5 ? 0.93 : 0.86, lerp(0.56, 0.44, across), lowness);
+    const hz = running && lowness > 0.5 ? 0.5 : lerp(z > 1.5 ? 0.93 : 0.86, lerp(0.58, 0.5, across), lowness);
     const off = clamp(d * lerp(0.15, 0.42, lowness), 0, 0.42);
     this.tip(x, y, z, off * k, hz * k, 0.62, 4 * DEG, 78 * DEG, lowness * 30 * DEG, body);
     this.go(SPIN, 0, n);
@@ -763,10 +763,11 @@ export class KeeperLocomotion extends Locomotion {
     this.go(TY, this.diveY * a, n, 0.1);
     this.go(SPIN, 0, n, 0.08);
     this.go(HZ, (first ? 0.36 : rise < 38 ? 0.56 : 0.8) * k, first ? 16 : 14, 0.035);
-    this.trunk((first ? 24 : rise < 38 ? 34 : 20) * DEG, 24 * DEG, 0, 0, n);
+    this.trunk((first ? 16 : rise < 38 ? 30 : 20) * DEG, 24 * DEG, 0, 0, n);
     this.feetAt(0.2);
     // the far foot comes under him first; the near knee stays down until he pushes up from it
-    if (this.foot[far] === AIR && rise > 6) this.stepTo(far, x, y, 15);
+    // (once his trunk is coming up: a foot planted under a body still lying over would fold the hip shut)
+    if (this.foot[far] === AIR && rise > 16) this.stepTo(far, x, y, 15);
     if (this.foot[lead] === AIR) {
       if (rise > 34) this.stepTo(lead, x, y, 14);
       else {
@@ -1055,9 +1056,8 @@ export class KeeperLocomotion extends Locomotion {
         // (the toes at their bone, the ankle at its skin)
         const z = Math.min(this.fk.pos[(ANKLES[f]! + 1) * 3 + 2]!, this.fk.pos[ANKLES[f]! * 3 + 2]! - FLESH[ANKLES[f]!]! * this.size);
         if ((this.foot[f] === AIR && !this.flying()) || z > -0.004) continue;
-        // (a trailing foot bends up a little; past that he is lifted)
-        if (this.foot[f] === AIR && this.raise[f]! >= 0.08) continue;
-        this.raise[f] = this.foot[f] === AIR ? Math.min(0.08, this.raise[f]! - z) : this.raise[f]! - z;
+        // (a trailing foot bends up off the grass: in the air nothing lifts him but his own leap)
+        this.raise[f] = this.raise[f]! - z;
         toes = true;
       }
       if (this.low >= 0 && !toes) break;
@@ -1316,7 +1316,7 @@ export class KeeperLocomotion extends Locomotion {
     for (let j = 0; j < this.skel.count; j++) {
       // (a foot that stands or steps is put on the grass by itself)
       const f = j >= J.ankleL && j <= J.toeL ? 0 : j >= J.ankleR && j <= J.toeR ? 1 : -1;
-      if (f >= 0 && (this.foot[f] !== AIR || (this.flying() && this.raise[f]! < 0.08))) continue;
+      if (f >= 0 && (this.foot[f] !== AIR || this.flying())) continue;
       low = Math.min(low, this.fk.pos[j * 3 + 2]! - FLESH[j]! * this.size);
     }
     for (let f = 0; f < 2; f++) {
@@ -1331,7 +1331,8 @@ export class KeeperLocomotion extends Locomotion {
     const w = this.view;
     const line = w.goalX + POST_R;
     let need = 0;
-    if (Math.abs(this.midX) > w.goalX - 2) {
+    // (only in front of his line: standing in his goal, a post is beside him and drawing him forward would put him somewhere else)
+    if (Math.abs(this.midX) > w.goalX - 2 && this.midX * w.side < w.goalX - 0.05) {
       for (let j = 0; j < this.skel.count; j++) {
         const r = FLESH[j]! * this.size + POST_R + 0.025;
         const y = Math.abs(this.fk.pos[j * 3 + 1]!);
@@ -1343,7 +1344,7 @@ export class KeeperLocomotion extends Locomotion {
         need = Math.max(need, (r - gap) * Math.max(post, bar));
       }
     }
-    this.clear += clamp(need - this.clear, -0.012, 0.05);
+    this.clear += clamp(Math.min(need, 0.35) - this.clear, -0.012, 0.05);
   }
 
   /** The last stage: no joint turns more than `KEEP.maxTurn` from where it was drawn, and what that leaves in the ground is bent out of it. */
@@ -1351,15 +1352,17 @@ export class KeeperLocomotion extends Locomotion {
     const b = this.pose;
     quatNormalize(b.rootRot, 0);
     let legs = this.hold(this.last.rootRot, b.rootRot, 0, KEEP.maxTurn);
+    let any = legs;
     for (let j = 1; j < this.skel.count; j++) {
       const held = this.hold(this.last.local, b.local, j * 4, KEEP.maxTurn);
+      any ||= held;
       legs ||= held && ((j >= J.hipL && j <= J.toeL) || (j >= J.hipR && j <= J.toeR));
     }
     forwardKinematics(this.skel, b, this.fk);
-    if (!legs) return;
-    this.contact[0] = this.contact[1] = 0;
+    if (!any) return;
+    if (legs) this.contact[0] = this.contact[1] = 0;
     const { q, p3, fk } = this;
-    for (let f = 0; f < 2; f++) {
+    for (let f = 0; f < 2 && legs; f++) {
       const h = HIPS[f]!, n = KNEES[f]!, a = ANKLES[f]!;
       const deep = Math.max(-fk.pos[(a + 1) * 3 + 2]!, FLESH[a]! * this.size - fk.pos[a * 3 + 2]!);
       // (bent out of the grass only while the knee has room to fold; past that he is lifted, below)
@@ -1374,10 +1377,11 @@ export class KeeperLocomotion extends Locomotion {
       this.hold(this.last.local, b.local, n * 4, 24.8 * DEG);
     }
     forwardKinematics(this.skel, b, fk);
-    let deep = 0;
-    deep = Math.max(-fk.pos[J.toeL * 3 + 2]!, -fk.pos[J.toeR * 3 + 2]!, FLESH[J.ankleL]! * this.size - Math.min(fk.pos[J.ankleL * 3 + 2]!, fk.pos[J.ankleR * 3 + 2]!));
+    let deep = Math.max(0, -this.lowest());
+    deep = Math.max(deep, -fk.pos[J.toeL * 3 + 2]!, -fk.pos[J.toeR * 3 + 2]!, FLESH[J.ankleL]! * this.size - Math.min(fk.pos[J.ankleL * 3 + 2]!, fk.pos[J.ankleR * 3 + 2]!));
     if (deep < 0.01) return;
     // (the hips come down no faster than the knees can fold)
+    if (deep > 0) this.contact[0] = this.contact[1] = 0;
     b.rootPos[2] = Math.min(b.rootPos[2]! + deep, Math.max(b.rootPos[2]! + (this.asleep ? 0.12 : 0.04), this.last.rootPos[2]!));
     forwardKinematics(this.skel, b, fk);
   }

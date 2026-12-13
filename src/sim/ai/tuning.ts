@@ -360,6 +360,8 @@ export const AI = {
     restartThink: 0.2,
     /** step 5: after the ball has stayed in one small place this long (s), the carrier clears it (see `AI.scrum`). */
     scrumSeconds: 4,
+    /** ... and the defenders hold their tackles for this long after that (s) so he can: a man who still stands on it then (a person who does nothing) is closed down again. */
+    scrumHold: 3,
     /** Value of a goal and of a missed shot, in the same units as the value of a place on the pitch (0 own goal line, about 0.9 the edge of their box). */
     goalValue: 8, // ball physics round (2026-12-13): was 16. 16 was set while the shooter's judge of a blocked lane saw far more blocks than there were, so a goal had to weigh more for anybody to shoot. Now he judges the lane by the ball's flight against real bodies (`bodyRisk` in ball.ts) and at 16 he shot from anywhere (28.7 % on target): back to the 8 of Milestone 4, step 2 (docs/plans/balance-m4.md, tuning log)
     missValue: -0.5, // merge reconciliation: was -0.1 (a bad shot costs more, so fewer are taken: 21.1 to 19.2 a match)
@@ -427,6 +429,11 @@ export const AI = {
     dangerStandOff: 1.2,
     /** How much further off he stands (m) where his side does not press (see `TeamBrain.engageU`), and from a keeper with the ball in his hands (m). */
     shadowStandOff: 2,
+    /** "Near a penalty area" for a dawdling carrier (`DefenceValues.dawdleBox`): within this many metres of it. */
+    boxNear: 6,
+    /** A presser within `stuckNear` m of a man who has stood on the ball `stuckAfter` s past his level's `dawdle` point goes in whatever the angle (see `standTackle`). */
+    stuckAfter: 2,
+    stuckNear: 1.5,
     keeperStandOff: 8,
     /** A defender near the ball sees the chance at each decision with this probability (rises with his tackling rating, 1 to 99): lo + (hi - lo) x rating / 99. */
     tackleChanceLo: 0.25,
@@ -456,7 +463,7 @@ export const AI = {
     /** He must be running at the ball: the ball within this angle (degrees) of where he faces. */
     facing: 50,
     /** A rash defender slides in a chance per decision (while the carrier is within slide range), by difficulty. */
-    rash: { easy: 0.024, normal: 0.012, hard: 0.006, legend: 0.003 },
+    rash: { easy: 0.024, normal: 0.012, hard: 0.02, legend: 0.02 },
     /** A rash defender still does not go in from further round the carrier's back than this angle (degrees from the carrier's front; 180 is any angle). Most rash fouls came from behind at the slide's own speed, which is a yellow every time (Milestone 4, step 5). */
     rashAngle: 125,
     /** ... and only at a carrier who is moving at least this fast (m/s): a rash defender slides at a runner, not at a man standing with the ball. */
@@ -519,12 +526,19 @@ export interface DefenceValues {
   boost: number;
   /** 1: the man in front gets on the line of a shot he sees coming. */
   block: number;
+  /**
+   * No man stands still with the ball unchallenged (the judge's "score once, then stand still" cheat): a carrier slower than
+   * `AI.defend.slowSpeed` for this long (s) is closed down and challenged whatever the side's pressing style, and near either penalty area
+   * after `dawdleBox` (s). Softer on Easy.
+   */
+  dawdle: number;
+  dawdleBox: number;
 }
 export const DEFENCE: Readonly<Record<Difficulty, DefenceValues>> = {
-  easy: { setOff: 0.9, closeSpeed: 6, standOff: 2.1, patience: 2.6, wait: 1.5, react: 0.5, timing: 0.16, again: 1.3, dive: 0.03, through: 0.05, judge: -1, double: 8, lane: 0, markBlend: 0.45, read: 0.7, boost: -0.15, block: 0 },
-  normal: { setOff: 0.4, closeSpeed: 8.5, standOff: 1.5, patience: 1.2, wait: 0.3, react: 0.24, timing: 0.085, again: 0.8, dive: 0.006, through: 0.025, judge: 0, double: 2.2, lane: 0.6, markBlend: 0.55, read: 0.5, boost: 0, block: 1 },
-  hard: { setOff: 0.12, closeSpeed: 8.5, standOff: 1.3, patience: 0.6, wait: 0.12, react: 0.1, timing: 0.035, again: 0.6, dive: 0.002, through: 0.01, judge: 0.15, double: 1, lane: 1.2, markBlend: 0.62, read: 0.2, boost: 0.1, block: 1 },
-  legend: { setOff: 0, closeSpeed: 8.5, standOff: 1.2, patience: 0.3, wait: 0.05, react: 0.04, timing: 0.01, again: 0.5, dive: 0, through: 0.004, judge: 0.25, double: 0.4, lane: 1.8, markBlend: 0.68, read: 0.08, boost: 0.2, block: 1 },
+  easy: { setOff: 0.9, closeSpeed: 6, standOff: 2.1, patience: 2.6, wait: 1.5, react: 0.5, timing: 0.16, again: 1.3, dive: 0.03, through: 0.012, judge: -1, double: 8, lane: 0, markBlend: 0.45, read: 0.7, boost: -0.15, block: 0, dawdle: 5, dawdleBox: 3 },
+  normal: { setOff: 0.4, closeSpeed: 8.5, standOff: 1.5, patience: 1.2, wait: 0.3, react: 0.24, timing: 0.085, again: 0.8, dive: 0.006, through: 0.025, judge: 0, double: 2.2, lane: 0.6, markBlend: 0.55, read: 0.5, boost: 0, block: 1, dawdle: 1.6, dawdleBox: 0.8 },
+  hard: { setOff: 0.12, closeSpeed: 8.5, standOff: 1.3, patience: 0.6, wait: 0.12, react: 0.1, timing: 0.035, again: 0.6, dive: 0.006, through: 0.025, judge: 0.15, double: 1, lane: 1.2, markBlend: 0.62, read: 0.2, boost: 0.1, block: 1, dawdle: 1, dawdleBox: 0.5 },
+  legend: { setOff: 0, closeSpeed: 8.5, standOff: 1.2, patience: 0.3, wait: 0.05, react: 0.04, timing: 0.01, again: 0.5, dive: 0.008, through: 0.04, judge: 0.25, double: 0.4, lane: 1.8, markBlend: 0.68, read: 0.08, boost: 0.2, block: 1, dawdle: 0.6, dawdleBox: 0.3 },
 };
 
 /** How a team's `style` (src/data/team.ts, each 0 to 1, 0.5 neutral) becomes behaviour: the change from neutral to either end. */

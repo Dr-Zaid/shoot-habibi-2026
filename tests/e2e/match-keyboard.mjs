@@ -234,8 +234,8 @@ try {
 
   // ---- to full time, without drawing: the result card and Play again
   await g(() => window.__game.restart(3));
-  await g(() => window.__game.advance(20000, { feed: false }));
-  await g(() => window.__game.advance(20000, { feed: false }));
+  // to full time: a person who does nothing makes the match longer (his team's free kicks wait for him before the computer takes them)
+  for (let i = 0; i < 6 && !(await g(() => window.__game.match.finished)); i++) await g(() => window.__game.advance(20000, { feed: false }));
   const fin = await sum();
   check('the match reaches full time (state fullTime, 90:00 on the clock)', fin.finished && fin.state === 'fullTime' && fin.clock.minute === 90, JSON.stringify(fin.clock));
   await g(() => window.__game.advance(1, { draw: 2 }));
