@@ -117,6 +117,8 @@ export interface SetPiece {
   legalAtGo: boolean;
   /** Where each of the 22 players is sent (null: stays where he is). */
   targets: Array<{ x: number; y: number } | null>;
+  /** A throw-in (Round 8): the teammate who makes a run down the line once the restart is given the go, and where he runs to. */
+  run?: { i: number; x: number; y: number } | null;
   /** Each player is on the move to his spot (the stop and start distances are a hysteresis, not a jitter). */
   moving: boolean[];
   /** A free kick: a goal may be scored from it directly (false: indirect, an offence like offside; a goal straight in is a goal kick). A penalty is direct. */

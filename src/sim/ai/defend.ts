@@ -155,7 +155,9 @@ export function pressDecide(t: TeamBrain, slot: number, pb: PlayerBrain, me: Pla
   const slow = t.slowAt >= 0 ? (m.steps - t.slowAt) * SIM.dt : 0;
   const second = t.helper === slot;
   const away = Math.hypot(w.ball.x - owner.x, w.ball.y - owner.y);
-  const hunt = w.ball.protect <= C.huntProtect && d < C.huntFrom && (engaged >= D.patience * wait || (slow > 0 && engaged >= D.wait * wait) || away > C.exposedFrom + 0.1 || second);
+  // (a man who has stood on the ball `stuckAfter` s past his dawdle point is gone for as well: a presser who waited at his shoulder put a
+  // foot in from 1.4 m with the carrier's body between him and the ball, and missed it for 10 s on end: seed 3, Italy, Normal, Round 8)
+  const hunt = w.ball.protect <= C.huntProtect && d < C.huntFrom && (engaged >= D.patience * wait || (slow > 0 && engaged >= D.wait * wait) || away > C.exposedFrom + 0.1 || second || t.dawdling(m, owner, C.stuckAfter));
   // a shot coming: the man in front throws himself on the line
   const shooting = danger && (owner.hold.shoot > 0 || (owner.kick.active && owner.kick.kind === 'shoot'));
   if (shooting && D.block > 0 && d > 1.5) {

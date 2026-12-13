@@ -315,12 +315,17 @@ function behindRun(t: TeamBrain, m: AiMatch, owner: Player, dir: number, opps: r
   if (m.steps < t.runRestUntil || carrierSlot < 0) return;
   const cu = owner.x * dir;
   if (cu < B.carrierFrom) return;
+  // timed for the passer (Round 8): he goes while the carrier can play it, facing their goal and not closed down (with ball play: without
+  // it there is no passer to time a run for)
+  const play = m.ballPlay === true;
+  const goalA = Math.atan2(-owner.y, (L / 2) * dir - owner.x);
+  if (play && (Math.abs(Math.atan2(Math.sin(owner.heading - goalA), Math.cos(owner.heading - goalA))) > B.readyAngle || nearestOpp(opps, owner.x, owner.y) < B.readyFree)) return;
   // the last outfield defender: the opponent furthest towards his own goal, which is the furthest along our attack
   let lastU = -Infinity;
   for (const o of opps) if (!o.gk) lastU = Math.max(lastU, o.x * dir);
   if (!Number.isFinite(lastU) || lastU > B.spaceLimit) return;
   const targetU = Math.min(lastU + B.past, B.limit);
-  if (targetU - cu < B.minAhead) return;
+  if (targetU - cu < B.minAhead || (play && targetU < lastU + 1)) return;
   // the gaps between the defenders near the last line (across the pitch), and for each wide enough one the striker who could run into it
   const vs: number[] = [-(W / 2 - 4)];
   for (const o of opps) if (!o.gk && o.x * dir > lastU - B.lineDepth) vs.push(o.y * dir);
@@ -343,6 +348,8 @@ function behindRun(t: TeamBrain, m: AiMatch, owner: Player, dir: number, opps: r
       const pb = t.players[s] as PlayerBrain;
       if (s === carrierSlot || !t.eligible(s, human) || pb.runUntil > m.steps) continue;
       const p = m.world.players[t.base + s] as Player;
+      // (a man with too little left in his legs would make the run at a jog: he waits for the next one)
+      if (play && p.stamina < B.fresh) continue;
       const d = Math.hypot(p.x - tx, p.y - ty);
       if (d > B.maxRun) continue;
       const score = -d + 0.5 * Math.min(lane, 8) + 0.2 * (hi - lo);

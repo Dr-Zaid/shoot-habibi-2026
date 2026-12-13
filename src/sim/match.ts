@@ -1380,7 +1380,8 @@ export class Match {
     const w = this.world;
     const p = w.players[i] as (typeof w.players)[number];
     const out = this.dirIn[i] as SimInput;
-    const t = sp.targets[i];
+    // a throw-in's runner goes once the throw is given the go (Round 8)
+    const t = sp.run && sp.run.i === i && sp.goStep >= 0 ? sp.run : sp.targets[i];
     if (!t || p.slide.active || p.knocked > 0 || (i === sp.taker && w.ball.owner === i)) {
       walkInput(p, p.x, p.y, out, false);
       sp.moving[i] = false;

@@ -54,7 +54,7 @@ export const KEEP = {
 } as const;
 
 // (short names for the maths: the goalkeeper's code has a size budget, tools/check-budgets.mjs)
-const { hypot, sin, cos, abs, sqrt, atan2 } = Math;
+const { hypot, sin, cos, abs, sqrt, atan2, sign, acos } = Math;
 const big = Math.max, small = Math.min;
 const F64 = Float64Array, PI = Math.PI;
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
@@ -338,11 +338,14 @@ export class KeeperLocomotion extends Locomotion {
       this.s[HY]! *= KEEP.leash / off;
     }
     this.build(x, y);
+    // the hips move at most 0.235 m a step (about 14 m/s: a shot from a pace away flung them 0.26 m, Round 8; on his feet only: a dive and the ground have their own pace)
+    const r = this.pose.rootPos, l = this.last.rootPos, d = hypot(r[0]! - l[0]!, r[1]! - l[1]!, r[2]! - l[2]!) / 0.235;
+    if (d > 1 && up) for (let c = 0; c < 3; c++) r[c] = l[c]! + (r[c]! - l[c]!) / d;
     this.bound();
     // (a foot is the solver's planted one only while the leg drawn is the solver's, joint for joint)
     if (this.contact[0] || this.contact[1]) {
-      const b = this.pose, o = this.own;
-      let same = hypot(b.rootPos[0]! - o.rootPos[0]!, b.rootPos[1]! - o.rootPos[1]!, b.rootPos[2]! - o.rootPos[2]!) < 1e-6 && quatAngleBetween(b.rootRot, 0, o.rootRot, 0) < 1e-6;
+      const b = this.pose, o = this.own, h = o.rootPos;
+      let same = hypot(r[0]! - h[0]!, r[1]! - h[1]!, r[2]! - h[2]!) < 1e-6 && quatAngleBetween(b.rootRot, 0, o.rootRot, 0) < 1e-6;
       for (let f = 0; f < 2; f++) {
         if (this.foot[f] !== SOLVER) continue;
         for (let j = HIPS[f]!; j <= HIPS[f]! + 3 && same; j++) same = quatAngleBetween(b.local, j * 4, o.local, j * 4) < 1e-6;
@@ -680,8 +683,8 @@ export class KeeperLocomotion extends Locomotion {
     const d = hypot(dx, dy);
     const left = Number.isFinite(w.contact) ? this.side(w.atX - x, w.atY - y) : 1;
     const c = cos(this.s[FACE]!), s = sin(this.s[FACE]!);
-    this.diveX = d > 0.15 ? dx / d : -s * Math.sign(left || 1);
-    this.diveY = d > 0.15 ? dy / d : c * Math.sign(left || 1);
+    this.diveX = d > 0.15 ? dx / d : -s * sign(left || 1);
+    this.diveY = d > 0.15 ? dy / d : c * sign(left || 1);
     this.since = big(this.since, 99);
     this.metIn = 99;
     // (a foot caught in mid-step goes with him)
@@ -1337,7 +1340,7 @@ export class KeeperLocomotion extends Locomotion {
       if (sign * p3[1]! > 0.96) {
         this.strained[f] = 1;
         const r = hypot(p3[0]!, p3[2]!) || 1;
-        quatFromAxisAngle(q, 0, sign * p3[2]! / r, 0, -sign * p3[0]! / r, Math.acos(0.96) - Math.acos(small(1, sign * p3[1]!)));
+        quatFromAxisAngle(q, 0, sign * p3[2]! / r, 0, -sign * p3[0]! / r, acos(0.96) - acos(small(1, sign * p3[1]!)));
         quatMul(pose.local, h * 4, q, 0, pose.local, h * 4);
       }
     }
@@ -1434,7 +1437,7 @@ export class KeeperLocomotion extends Locomotion {
 
   /** Keeps a joint's rotation within `max` of none. True when it had to. */
   private limit(q: Float64Array, o: number, max: number): boolean {
-    const a = 2 * Math.acos(small(1, abs(q[o + 3]!)));
+    const a = 2 * acos(small(1, abs(q[o + 3]!)));
     if (a <= max) return false;
     const none = this.none;
     slerpQuat(q, o, none, 0, q, o, max / a);

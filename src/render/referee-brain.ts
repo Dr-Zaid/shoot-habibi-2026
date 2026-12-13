@@ -318,9 +318,13 @@ export class Officials {
         }
       }
     }
-    // the band again, then the pitch
-    let ox = x - b.x;
-    let oy = y - b.y;
+    // the band again, then the pitch (round where a ball in the air comes down, not where it is now: Round 8, a 40 m clearance kept him
+    // within the band of a ball that was flying away from him, 43 m behind it when it landed)
+    const air = reach === 50;
+    const bx = air ? ax : b.x;
+    const by = air ? ay : b.y;
+    let ox = x - bx;
+    let oy = y - by;
     let od = Math.hypot(ox, oy) || 1;
     const lo = band[0];
     const hi = band[1] + 7 * fast;
@@ -330,8 +334,8 @@ export class Officials {
       oy *= k;
       od *= k;
     }
-    x = clamp(b.x + ox, -REF.inX, REF.inX);
-    y = clamp(b.y + oy, -REF.inY, REF.inY);
+    x = clamp(bx + ox, -REF.inX, REF.inX);
+    y = clamp(by + oy, -REF.inY, REF.inY);
     // the pitch cut the distance short: go the other way round the ball rather than stand on it
     if (Math.hypot(x - b.x, y - b.y) < lo - 1) {
       const sy = -Math.sign(b.y) || 1;
@@ -340,11 +344,11 @@ export class Officials {
     }
     // too far from the ball: the nearest place the band allows, on his side of it
     const r = this.men[0]!;
-    if (Math.hypot(r.x - b.x, r.y - b.y) > REF.leash - 10) {
-      const k = Math.hypot(r.x - b.x, r.y - b.y) || 1;
+    if (Math.hypot(r.x - bx, r.y - by) > REF.leash - 10) {
+      const k = Math.hypot(r.x - bx, r.y - by) || 1;
       const m = Math.min(band[1], band[0] + 3);
-      x = clamp(b.x + ((r.x - b.x) / k) * m, -REF.inX, REF.inX);
-      y = clamp(b.y + ((r.y - b.y) / k) * m, -REF.inY, REF.inY);
+      x = clamp(bx + ((r.x - bx) / k) * m, -REF.inX, REF.inX);
+      y = clamp(by + ((r.y - by) / k) * m, -REF.inY, REF.inY);
     }
     this.setTarget(x, y);
   }
@@ -594,7 +598,7 @@ export class Officials {
     this.lastLevel[i] = tx;
     this.levelV[i] = this.levelV[i]! + (tv - this.levelV[i]!) * 0.08;
     const follow = Math.max(0, this.levelV[i]! * (ex >= 0 ? 1 : -1));
-    let want = d < 0.5 ? 0 : clamp(d * 1.9 + follow, 0, d > 5 ? REF.sprint * 0.95 : REF.jog * 1.2);
+    let want = d < 0.3 ? 0 : clamp(d * 1.9 + follow, 0, d > 5 ? REF.sprint * 0.95 : REF.jog * 1.2);
     const dir = ex >= 0 ? 1 : -1;
     // he runs the way he faces: to turn round he first slows right down, then turns, then goes
     const face = dir > 0 ? 0 : Math.PI;

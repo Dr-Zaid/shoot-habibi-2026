@@ -31,6 +31,12 @@ export const ONSIDE = {
   lookAhead: { easy: 0, normal: 0.12, hard: 0.25, legend: 0.35 } satisfies Record<Difficulty, number>,
   /** A marking defender may not stand higher than the line by more than this (m). */
   markSlack: 0,
+  /**
+   * A run in behind (Round 8): he runs flat out until he is this many seconds of his forward speed (plus half a metre) short of his
+   * limit, then bends along the line, aiming this many metres across.
+   */
+  runCheck: 0.4,
+  runBend: 6,
 };
 
 const marginOf = (m: AiMatch, team: number): number => ONSIDE.margin[levelOf(m, team)];
@@ -74,6 +80,15 @@ export function limitedTarget(t: TeamBrain, slot: number, m: AiMatch): { x: numb
     // an attacker: inside the line (his target's furthest part, not his middle)
     const line = offsideLine(w, t.team, dir);
     const limit = line.u - marginOf(m, t.team) - ONSIDE.bodyReach;
+    if (pb.behind && pb.runUntil > m.steps && pb.tx * dir > limit) {
+      // a run in behind (Round 8): he goes at full speed while he is short of the line by more than he needs to check his run; then, the
+      // ball not played, he bends along the line (across, towards the gap he was running for) instead of pulling up on it
+      const me = w.players[index] as Player;
+      const vu = Math.max(0, Math.cos(me.heading) * me.speed * dir);
+      if (me.x * dir < limit - ONSIDE.runCheck * vu - 0.5) return null;
+      const side = pb.ty - me.y >= 0 ? 1 : -1;
+      return { x: limit * dir, y: me.y + side * ONSIDE.runBend };
+    }
     return pb.tx * dir > limit ? { x: limit * dir, y: pb.ty } : null;
   }
   // the other team has the ball, or it is loose: the back four stand level

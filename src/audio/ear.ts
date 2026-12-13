@@ -9,7 +9,7 @@ import { SIM } from '../sim/config';
 import type { Match } from '../sim/match';
 import type { World } from '../sim/world';
 import { excitementOf } from './excitement';
-import { NetWatch, frameHits, secondsToNet, type BallState, type FramePart } from './goal';
+import { NetWatch, frameHits, secondsToNetAlong, type BallState, type FramePart } from './goal';
 
 export type WhistleCall = 'kickOff' | 'foul' | 'offside' | 'restart' | 'card' | 'penalty' | 'halfTime' | 'fullTime';
 export type Reaction = 'goalHome' | 'goalAway' | 'ooh' | 'protest' | 'applause';
@@ -171,7 +171,7 @@ export class MatchEar {
 
     if (ev.goal >= 0) {
       // ring, then net, then roar: the stands wait for the net, but not for a ball that only rolls over the line
-      const wait = Math.min(0.6, secondsToNet(w.ball) + 0.14);
+      const wait = Math.min(0.6, secondsToNetAlong(w.ball) + 0.14);
       out.push({ kind: 'crowd', reaction: ev.goal === 0 ? 'goalHome' : 'goalAway', strength: 1, delay: Math.max(0.16, wait) });
       this.lastOoh = m.steps;
     } else if (m.state !== 'goal') this.chances(m, out);

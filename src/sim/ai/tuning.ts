@@ -91,9 +91,11 @@ export const AI = {
      * `spaceLimit` (u), the striker nearest the place (within `maxRun` m) runs to `past` m beyond that defender (never past `limit`),
      * in the widest gap of the line (at least `minGap` m wide, the defenders counted within `lineDepth` m of the last), for `seconds`,
      * if the carrier is within `maxPass` m, `minAhead` m or more behind the place, and the lane is clear by `laneNeed` m. He rests
-     * `restSeconds` before the next run.
+     * `restSeconds` before the next run. Round 8: the run is timed for the passer, it starts only while the carrier can play it (facing
+     * their goal within `readyAngle` rad, no opponent within `readyFree` m of him), and a man whose stamina is below `fresh` does not make
+     * one (he would make it at a jog).
      */
-    behind: { carrierFrom: -12, spaceLimit: 40, past: 4, limit: 46, minAhead: 12, lineDepth: 8, minGap: 8, maxRun: 28, maxPass: 38, laneNeed: 2.5, seconds: 3.5, arrived: 2, restSeconds: 5 },
+    behind: { carrierFrom: -12, spaceLimit: 40, past: 4, limit: 46, minAhead: 12, lineDepth: 8, minGap: 8, maxRun: 28, maxPass: 38, laneNeed: 2.5, seconds: 3.5, arrived: 2, restSeconds: 5, readyAngle: 1.2, readyFree: 3, fresh: 0.45 },
     /**
      * Round 7: while the carrier runs at goal (`AI.press.runnerSpeed`, `runnerAngle`) the team's block goes forward with him: its depth
      * follows where the ball will be `pushLook` s on, so the men ahead of him stay ahead (and a striker gets within reach of a run in behind).
@@ -343,6 +345,14 @@ export const AI = {
     anyoneNear: 3.5,
     /** A receiver who could cushion a ball goes up for it instead when a man of theirs is within this many metres of where it comes. */
     challenged: 2.5,
+    /**
+     * The second ball (Round 8): a man of the side that played the ball waits this many metres short of where it comes down (along its
+     * way), where a header or a knock-down drops. Nobody further than `secondReach` m from it is sent. A header that is a pass goes to him
+     * (a knock-down) when no man of theirs is within `secondFree` m of him.
+     */
+    secondBack: 7,
+    secondReach: 30,
+    secondFree: 3,
     /** The cross: the ball is meant to pass the target this far above the middle of his head (m), within `crossBand`. */
     crossAbove: 0.2,
     /** The receiver meets a cross that comes within this many metres of the planned spot (he moves, jumps and leans for it). */

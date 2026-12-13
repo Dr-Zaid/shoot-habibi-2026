@@ -11,7 +11,7 @@ import { pathOf } from '../ballphysics';
 import { SIM } from '../config';
 import type { Rng } from '../rng';
 import { wrapPi, type Player, type SimInput } from '../world';
-import { meetPoint } from './air';
+import { ballUp, meetPoint } from './air';
 import { carrierDecide, considerTackle, isReceiver } from './ball';
 import { defenceOf, pressDecide } from './defend';
 import { keeperDecide } from './keeper';
@@ -20,6 +20,22 @@ import type { PlayerBrain, AiMatch, TeamBrain } from './team';
 import { AI, STYLE } from './tuning';
 
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
+
+/**
+ * Would a man of the other side meet the ball in the air before `at.t` (Round 8)? The outfield opponents near the place (within the
+ * distance a sprinter covers in that time) are asked where they would meet it.
+ */
+function contestedBefore(m: AiMatch, team: number, at: { x: number; y: number; t: number }): boolean {
+  const w = m.world;
+  const reach = SIM.player.sprintSpeed * at.t + 2;
+  for (let s = 1; s < STARTERS; s++) {
+    const q = w.players[(1 - team) * STARTERS + s]!;
+    if (!q.active || Math.hypot(q.x - at.x, q.y - at.y) > reach) continue;
+    const o = meetPoint(m, q);
+    if (o.ok && o.t <= at.t) return true;
+  }
+  return false;
+}
 
 /** Picks the state and the target of player `slot` of the team. */
 export function decide(t: TeamBrain, slot: number, m: AiMatch, rng: Rng): void {
@@ -54,7 +70,14 @@ export function decide(t: TeamBrain, slot: number, m: AiMatch, rng: Rng): void {
   if (play && isReceiver(t, index) && ball.owner !== index) {
     pb.state = 'chase';
     if (ball.owner < 0) {
-      const at = meetPoint(m, w.players[index]!, t.pass?.cross !== true);
+      const me = w.players[index]!;
+      let at = meetPoint(m, me, t.pass?.cross !== true);
+      // a ball in the air that a man of theirs would meet first, up at his head (Round 8): he attacks it at the earliest place he can (his
+      // head too), not where it would come down to his chest
+      if (t.pass?.cross !== true && ballUp(m)) {
+        const head = meetPoint(m, me);
+        if (head.ok && head.t < at.t - 0.05 && contestedBefore(m, t.team, at)) at = head;
+      }
       pb.tx = at.x;
       pb.ty = at.y;
     } else {
@@ -81,6 +104,13 @@ export function decide(t: TeamBrain, slot: number, m: AiMatch, rng: Rng): void {
         pb.tx = clamp(path.x[i] as number, -SIM.pitch.length / 2 - 1, SIM.pitch.length / 2 + 1);
         pb.ty = clamp(path.y[i] as number, -SIM.pitch.width / 2 - 1, SIM.pitch.width / 2 + 1);
       }
+      return;
+    }
+    if (play && t.second === slot) {
+      // a ball in the air: to where the second ball will drop (Round 8)
+      pb.state = 'support';
+      pb.tx = t.secondX;
+      pb.ty = t.secondY;
       return;
     }
     return hold(pb);

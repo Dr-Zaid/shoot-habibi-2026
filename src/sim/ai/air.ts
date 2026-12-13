@@ -76,6 +76,27 @@ export function meetPoint(m: AiMatch, me: Player, cushion = false): { x: number;
   return interceptPoint(m, me);
 }
 
+/**
+ * Where the second ball will be (Round 8): `AI.air.secondBack` m short, along its way, of where the ball in the air comes down through head
+ * height (the first sample of its flight, 0.1 s apart, at most 4 s on, below 2.4 m on its way down). Null when it does not come down in that
+ * time or is not moving.
+ */
+export function secondSpot(m: AiMatch): { x: number; y: number } | null {
+  const b = m.world.ball;
+  const h = Math.hypot(b.vx, b.vy);
+  if (h < 1) return null;
+  const path = pathOf(b);
+  for (let k = 1; k <= 40; k++) {
+    const i = Math.round((k * 0.1) / DT);
+    path.upTo(i);
+    const z = path.z[i] as number;
+    if (z > 2.4 || z >= (path.z[Math.max(0, i - 1)] as number)) continue;
+    const back = AI.air.secondBack;
+    return { x: clamp((path.x[i] as number) - (b.vx / h) * back, -L / 2 + 1, L / 2 - 1), y: clamp((path.y[i] as number) - (b.vy / h) * back, -W / 2 + 1, W / 2 - 1) };
+  }
+  return null;
+}
+
 /** How many steps a computer player holds the button for a touch in the air (the power is a small part of a header: his rating is most of it). */
 const HOLD = 10;
 
@@ -120,6 +141,21 @@ function chooseAirAim(m: AiMatch, t: TeamBrain, index: number, plan: AirPlan, rn
       if (q.active && Math.hypot(q.x - cx, q.y - cy) < AI.air.challenged) challenged = true;
     }
     if (!challenged) return null;
+  }
+  // the knock-down (Round 8): the man waiting for the second ball, when he is free, gets it
+  if (t.second >= 1 && t.base + t.second !== index) {
+    const j = t.base + t.second;
+    const p = w.players[j] as Player;
+    const d = Math.hypot(p.x - cx, p.y - cy);
+    let open = Infinity;
+    for (let o = 0; o < STARTERS; o++) {
+      const q = w.players[(1 - t.team) * STARTERS + o] as Player;
+      if (q.active) open = Math.min(open, Math.hypot(q.x - p.x, q.y - p.y));
+    }
+    if (p.active && d >= 3 && d <= AI.air.passReach && open >= AI.air.secondFree) {
+      const a = Math.atan2(p.y - cy, p.x - cx) + err();
+      return { kind: 'pass', dx: Math.cos(a), dy: Math.sin(a), to: j };
+    }
   }
   // a headed pass: the most forward open teammate within reach of a header, else on towards their goal
   let best = -1;

@@ -14,6 +14,7 @@ import { playSpots, type PlaySpot } from '../shorthanded';
 import type { Rng } from '../rng';
 import { wrapPi, type Player, type SimInput, type World } from '../world';
 import { interceptPoint } from './ball';
+import { ballUp, meetPoint, secondSpot } from './air';
 import { personPresses } from './defend';
 import { AI, DEFENCE, STYLE, type Difficulty } from './tuning';
 import type { KickKind } from '../world';
@@ -22,6 +23,9 @@ import { planSupport } from './support';
 
 /** What a supporting teammate offers the carrier: a forward option, a square one across, a safe one behind. */
 export type SupportRole = 'ahead' | 'square' | 'back';
+
+/** The seconds after he kicks a ball into the air in which the kicker himself is not sent after it (Round 8). */
+const AIR_KICKER_REST = 0.8;
 
 export type PlayerState = 'hold' | 'support' | 'run' | 'mark' | 'press' | 'cover' | 'carry' | 'chase' | 'keeper';
 
@@ -208,6 +212,13 @@ export class TeamBrain {
   presser = -1;
   cover = -1;
   chaser = -1;
+  /**
+   * A ball in the air this side played (Round 8): the man who goes for the second ball (where a header or a knock-down will drop), and the
+   * place he goes to (world). -1: nobody.
+   */
+  second = -1;
+  secondX = 0;
+  secondY = 0;
   /**
    * A second teammate who also presses the carrier (a human's Call help, Milestone 4 step 1): the slot, or -1. While `helpUntil`
    * (a match step) has not passed, `plan` takes the cover and sends him at the carrier too, and gives the cover job to the next nearest.
@@ -467,10 +478,12 @@ export class TeamBrain {
     const prevPresser = this.presser;
     const prevCover = this.cover;
     const prevChaser = this.chaser;
+    const prevSecond = this.second;
     this.owner = ball.owner;
     this.presser = -1;
     this.cover = -1;
     this.chaser = -1;
+    this.second = -1;
     this.helper = -1;
     this.personOn = false;
     this.supports.fill(false);
@@ -484,6 +497,7 @@ export class TeamBrain {
       const to = this.pass ? this.pass.to - this.base : -1;
       if (to >= 1 && to < STARTERS && this.eligible(to, human)) this.chaser = to;
       else this.chaser = this.reader(m, prevChaser, human);
+      this.planSecond(m, prevSecond, human);
       return;
     }
     const owner = w.players[ball.owner]!;
@@ -564,7 +578,10 @@ export class TeamBrain {
     const D = DEFENCE[levelOf(m, this.team)];
     const since = (w.steps - w.lastKick.step) * SIM.dt;
     const theirs = ball.lastTouch >= 0 && (w.players[ball.lastTouch] as Player).team !== this.team;
-    if (m.ballPlay !== true || !theirs || since < D.read || Math.hypot(ball.vx, ball.vy) < 3) return this.nearest(w, ball.x, ball.y, -1, previous, human);
+    // a ball in the air (Round 8): the side that played it knows at once where it comes down, the other side once it has read it (the
+    // difficulty's `read`); both send the man who gets there first, by where it can be met (his head or his chest), not the nearest now
+    const air = m.ballPlay === true && ballUp(m) && Math.hypot(ball.vx, ball.vy) >= 3;
+    if (m.ballPlay !== true || (air ? theirs && since < D.read : !theirs || since < D.read || Math.hypot(ball.vx, ball.vy) < 3)) return this.nearest(w, ball.x, ball.y, -1, previous, human);
     let best = -1;
     let bestT = Infinity;
     let prevT = Infinity;
@@ -572,7 +589,9 @@ export class TeamBrain {
       if (!this.eligible(s, human)) continue;
       const p = w.players[this.base + s] as Player;
       if (p.slide.active || p.knocked > 0) continue;
-      const at = interceptPoint(m, p);
+      // (the man who has just played it is not the one to chase it)
+      if (air && this.base + s === w.lastKick.player && since < AIR_KICKER_REST) continue;
+      const at = air ? meetPoint(m, p) : interceptPoint(m, p);
       const t = at.ok ? at.t : 5 + Math.hypot(p.x - at.x, p.y - at.y) / 8;
       if (s === previous) prevT = t;
       if (t < bestT) {
@@ -581,6 +600,41 @@ export class TeamBrain {
       }
     }
     return previous >= 0 && prevT <= bestT + 0.15 ? previous : best;
+  }
+
+  /**
+   * A ball in the air (Round 8): the second ball. The side that played it sends its best-placed man (not the chaser, not the kicker) to
+   * where a header or a knock-down will drop, `AI.air.secondBack` m short of where the ball comes down along its way. (The other side keeps
+   * its shape: a man of theirs sent goal side of that place stood in the lane of the knock-down, and a person's long ball to a marked
+   * forward was kept 30 % of the time instead of 75 %.)
+   */
+  private planSecond(m: AiMatch, previous: number, human: HumanInputs): void {
+    const w = m.world;
+    const ball = w.ball;
+    if (m.ballPlay !== true || this.chaser < 0 || !ballUp(m) || ball.lastTouch < 0 || Math.hypot(ball.vx, ball.vy) < 6) return;
+    if ((w.players[ball.lastTouch] as Player).team !== this.team) return;
+    const spot = secondSpot(m);
+    if (!spot) return;
+    const x = spot.x;
+    const y = spot.y;
+    let best = -1;
+    let bestD = Infinity;
+    let prevD = Infinity;
+    for (let s = 1; s < STARTERS; s++) {
+      if (s === this.chaser || !this.eligible(s, human) || this.base + s === w.lastKick.player) continue;
+      const p = w.players[this.base + s] as Player;
+      if (p.slide.active || p.knocked > 0) continue;
+      const d = Math.hypot(p.x - x, p.y - y);
+      if (s === previous) prevD = d;
+      if (d < bestD) {
+        bestD = d;
+        best = s;
+      }
+    }
+    if (best < 0 || bestD > AI.air.secondReach) return;
+    this.second = previous >= 0 && prevD <= bestD + AI.press.switchMargin && prevD <= AI.air.secondReach ? previous : best;
+    this.secondX = x;
+    this.secondY = y;
   }
 
   /** The other team's carrier is a runner: at speed, heading for the goal this team defends (Round 7). Null when not. */

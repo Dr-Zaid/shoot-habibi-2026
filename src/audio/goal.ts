@@ -9,6 +9,7 @@
  * forces the simulation may add.
  */
 import { SIM } from '../sim/config';
+import { pathOf, type BallMotion } from '../sim/ballphysics';
 
 export interface BallState {
   x: number;
@@ -143,6 +144,21 @@ const ROOF = G.height - R;
 export function secondsToNet(b: BallState): number {
   const way = (room: number, v: number) => (v > 0.01 ? Math.max(0, room) / v : Infinity);
   return Math.min(way(BACK - Math.abs(b.x), b.vx * Math.sign(b.x)), way(SIDE - Math.abs(b.y), b.vy * Math.sign(b.y)), way(ROOF - b.z, b.vz));
+}
+
+/**
+ * Seconds until a ball that crossed the line reaches the back, a side or the roof of the net, along its own flight (gravity, the bounce, the
+ * grass: `pathOf`), at most a second (Infinity: not in that time). A header or a lob that drops into the goal and bounces there takes
+ * longer than its present speed says (Round 8: a headed goal heard 0.55 s after the line, the stands told 0.32).
+ */
+export function secondsToNetAlong(b: BallMotion): number {
+  const path = pathOf(b);
+  const n = Math.round(1 / SIM.dt);
+  for (let i = 1; i <= n; i++) {
+    path.upTo(i);
+    if (Math.abs(path.x[i] as number) >= BACK || Math.abs(path.y[i] as number) >= SIDE || (path.z[i] as number) >= ROOF) return i * SIM.dt;
+  }
+  return Infinity;
 }
 
 /**

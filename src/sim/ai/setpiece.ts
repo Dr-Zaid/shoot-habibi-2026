@@ -34,6 +34,8 @@ interface Pt {
   y: number;
 }
 
+/** A throw-in's run down the line (Round 8): from a place `fromAlong` m on and `fromIn` m in from the line, he runs to `along` m on and `inField` m in (m, from the throw). */
+const THROW_RUN = { fromAlong: 2, fromIn: 15, along: 14, inField: 3 };
 /** Teammates keep at least this far (m) from the ball at a restart, so they are not in the taker's way. */
 const MATE_CLEAR = 3;
 
@@ -237,14 +239,26 @@ export function planSetPiece(m: AiMatch, sp: SetPiece): void {
       { x: spot.x - 7 * dirT, y: spot.y + 5 * n },
     ];
     const pool = mates.slice();
+    sp.run = null;
     for (const o of opts) {
       const at = inside(o);
       const i = takeNearest(pool, w.players, at);
       if (i < 0) break;
       targets[i] = at;
+
       // an opponent picks him up, goal side
       const j = takeNearest(foes, w.players, at);
       if (j >= 0) targets[j] = inside({ x: at.x - dirO * 0 + dirT * 1.6, y: at.y });
+    }
+    // a fourth man (Round 8) waits further in and, once the throw is given the go, runs diagonally down the line: somebody on the move to
+    // throw to, and the three places above kept
+    const from = inside({ x: spot.x + THROW_RUN.fromAlong * dirT, y: spot.y + THROW_RUN.fromIn * n });
+    // (with ball play only: without it nobody throws to him, and the throw-in passing from side to side on its countdown had him sprint at
+    // every one of them until he was spent)
+    const runner = m.ballPlay === true ? takeNearest(pool, w.players, from) : -1;
+    if (runner >= 0) {
+      targets[runner] = from;
+      sp.run = { i: runner, ...inside({ x: spot.x + THROW_RUN.along * dirT, y: spot.y + THROW_RUN.inField * n }) };
     }
   } else if (sp.kind === 'corner') {
     const gx = sp.side * (L / 2);
