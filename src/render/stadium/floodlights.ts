@@ -12,7 +12,9 @@ export const lamps = [
 ];
 
 /** The light of a lamp, and the glow of the sky that fills in the shadows: the turf works its own light out from these (turf.ts). */
-export const LAMP_POWER = 165;
+// Preserve exposure at midfield while allowing more falloff toward the far corner.
+export const LAMP_DECAY = 1.32;
+export const LAMP_POWER = 165 * lamps[0]!.length() ** (LAMP_DECAY - 1);
 export const SKY = 0xb8d6ff;
 export const SKY_POWER = 1.18;
 /** People and goals get most of that from the picture of the stadium (surroundings.ts); this is the even rest,
@@ -88,7 +90,7 @@ export function addFloodlights(scene: THREE.Scene): void {
     mesh.add(Object.assign(new THREE.Mesh(mast.lenses, shine), { name: 'Floodlight' }));
     mesh.position.set(pos.x, 0, pos.z);
     mesh.lookAt(0, 0, 0);
-    const lamp = new THREE.PointLight(lampColour(pos), LAMP_POWER, 0, 1);
+    const lamp = new THREE.PointLight(lampColour(pos), LAMP_POWER, 0, LAMP_DECAY);
     lamp.position.copy(pos);
     const halo = new THREE.Sprite(new THREE.SpriteMaterial({
       map: glow, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, color: 0xbfe6ff,

@@ -16,3 +16,9 @@ Reviewed headless captures in `making-of/stages/07-codex/shots/02-after/`. Frame
 Alternating set steps, toe roll, limited lateral hip reach, paired punch support, grip and side landing. Reviewed 13 sequences in both views. A 5.58 ms timing spike failed one run. Full fast suite passed on rerun.
 
 Reviewed headless captures in `making-of/stages/07-codex/shots/03c-after/`. Frame ms on M1 Max at 1440×810, DPR 1, uncapped, Minimum through Ultra in order — 3.61 / 3.21 / 3.91 / 4.29 / 4.31. Fast verification including timing, production build and chunk budgets passed.
+
+## 4. Shape floodlight falloff, turf colour and sole shadows · 2026-12-13
+
+Matched turf and player light decay at midfield, varied the cut and sheen, rotated boot shadows along the sole and adjusted haze, leather and skin. Reviewed four angles at Minimum, Medium and Ultra.
+
+Reviewed headless captures in `making-of/stages/07-codex/shots/04-after/`. Frame ms on M1 Max at 1440×810, DPR 1, uncapped, Minimum through Ultra in order — 3.50 / 2.99 / 3.78 / 4.09 / 4.56. Fast verification including timing, production build and chunk budgets passed.

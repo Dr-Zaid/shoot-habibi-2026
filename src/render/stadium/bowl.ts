@@ -117,7 +117,7 @@ export function addStadium(scene: THREE.Scene) {
   around.name = 'Surroundings';
   around.add(terraces(), sky());
   scene.add(around);
-  scene.fog = new THREE.FogExp2(0x667fa1, .00165);
+  scene.fog = new THREE.FogExp2(0x617a9c, .00222);
   const beam = new THREE.ShaderMaterial({
     // (the far wall of each cone only, at twice the strength: the same light as both walls for half the pixels, from inside the cone too)
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.BackSide,

@@ -269,7 +269,7 @@ uniform mat4 projectionMatrix;\nuniform int who;\n${ROWS}${PAINT_SKIN}${shader.f
     `);
     f = swap(f, '#include <roughnessmap_fragment>', `
       float poreLight = texture2D( normalMap, vNormalMapUv ).b;
-      float roughnessFactor = mix( 0.64, 0.46, saturate( ( vPoint.g - 0.5 ) * 2.0 ) ) + 0.3 * ( 0.75 - poreLight ) * smoothstep( 4.0, 1.0, length( fwidth( vNormalMapUv ) ) * 256.0 ) + 0.25 * hairHere;
+      float roughnessFactor = mix( 0.66, 0.41, saturate( ( vPoint.g - 0.5 ) * 2.0 ) ) + 0.3 * ( 0.75 - poreLight ) * smoothstep( 4.0, 1.0, length( fwidth( vNormalMapUv ) ) * 256.0 ) + 0.25 * hairHere;
       diffuseColor.rgb *= 0.9 + 0.13 * poreLight;
     `);
     // the tile's blue is the height of the skin, not part of the slope
@@ -483,7 +483,7 @@ uniform mat4 projectionMatrix;\nuniform int who;\nuniform sampler2D kitKnit;\nva
       diffuseColor.rgb = base;
       float openAt = formAt.b * vOpen;
     `);
-    f = swap(f, '#include <roughnessmap_fragment>', 'float roughnessFactor = vPart == 7 ? mix( 0.36, 0.55, trimHere ) : vPart == 8 ? 0.6 : mix( 0.78, 0.5, numberHere );');
+    f = swap(f, '#include <roughnessmap_fragment>', 'float roughnessFactor = vPart == 7 ? mix( 0.29, 0.58, trimHere ) : vPart == 8 ? 0.6 : mix( 0.78, 0.5, numberHere );');
     f = swap(f, '#include <normal_fragment_maps>', `
       vec2 slope = formAt.xy * 2.0 - 1.0;
       slope.y = - slope.y; // drawn with up as up; the picture is counted from the top
@@ -568,7 +568,7 @@ uniform mat4 projectionMatrix;
         diffuseColor.rgb = paintSkin( texture( skinStack, vec3( vNormalMapUv, toneRow.a ) ).rgb, vNormalMapUv, toneRow.rgb, hairRow.rgb * rowAt( vWho, ${ROW.hoop} ).a, vec3( hairRow.a, rowAt( vWho, ${ROW.iris} ).a, rowAt( vWho, ${ROW.trim} ).a ), rowAt( vWho, ${ROW.shorts} ).a, 0.35 );
       }
     `);
-    f = swap(f, '#include <roughnessmap_fragment>', 'float roughnessFactor = vPart == 7 ? mix( 0.36, 0.55, trimHere ) : vPart == 2 ? 0.5 : cloth ? mix( 0.78, 0.5, numberHere ) : mix( 0.56, 0.95, hairHere );');
+    f = swap(f, '#include <roughnessmap_fragment>', 'float roughnessFactor = vPart == 7 ? mix( 0.29, 0.58, trimHere ) : vPart == 2 ? 0.5 : cloth ? mix( 0.78, 0.5, numberHere ) : mix( 0.53, 0.95, hairHere );');
     f = swap(f, '#include <normal_fragment_maps>', `
       if ( cloth ) {
         vec2 slope = formAt.xy * 2.0 - 1.0;

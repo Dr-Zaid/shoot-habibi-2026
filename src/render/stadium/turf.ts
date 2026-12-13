@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { SIM } from '../../sim/config';
 import { pitchMarkings } from '../field';
 import type { GraphicsLevel } from '../../ui/graphics';
-import { lamps, lampColour, LAMP_POWER, SKY, SKY_POWER } from './floodlights';
+import { lamps, lampColour, LAMP_POWER, LAMP_DECAY, SKY, SKY_POWER } from './floodlights';
 
 /** Metres of grass around the lines. */
 const MARGIN = 6;
@@ -121,7 +121,7 @@ export function groundLight(x: number, z: number, out = new THREE.Color()): THRE
   for (const lamp of lamps) {
     const d = Math.hypot(lamp.x - x, lamp.y, lamp.z - z);
     const c = lampColour(lamp);
-    const e = (LAMP_POWER / d) * (lamp.y / d);
+    const e = (LAMP_POWER / d ** LAMP_DECAY) * (lamp.y / d);
     out.r += c.r * e;
     out.g += c.g * e;
     out.b += c.b * e;
@@ -174,16 +174,18 @@ export function turf(): THREE.Mesh {
         vec3 clump=texture2D(fibre,field*.012).rgb;
         vec3 sward=textureLod(fibre,field*.0016,0.).rgb;
         float chalk=texture2D(chalkMap,abs(field)/quarter).r*.92;
-        float lane=(field.x+.014*(clump.g-.5))/6.5625;
+        float lane=(field.x+.08*(clump.g-.5)+.19*sin(.46*field.x+.04*field.y))/6.5625;
         float cut=smoothstep(-.028,.028,sin(3.141593*lane));
         // the mower lays the grass away from you in one lane and towards you in the next: the far side of the pitch sees it the other way round
         float facing=clamp(eye.z*2.2/(.25+length(eye.xz)),-1.,1.);
-        float lay=.5+(cut-.5)*(.25+.75*facing);
+        float lay=.5+(cut-.5)*(.22+.68*facing)*(.89+.21*sward.r);
         float irregular=.18*(sward.g-.5)+.19*(clump.r-.5)+.46*(grain.r-.5);
         float wear=1.-smoothstep(.21,1.16,length(vec2((abs(field.x)-51.)/4.1,field.y/5.8))
                    +.49*(clump.y-.5)+.48*(grain.z-.5));
         vec3 green=mix(vec3(.031,.094,.024),vec3(.058,.152,.036),lay);
-        green*=1.+irregular+.033*sin(field.y*1.52)+.014*sin(field.x*32.);
+        // Broad cool patches and warm tufts share the existing fibre samples.
+        green*=1.+irregular+.018*sin(field.y*1.52+clump.g*3.);
+        green*=vec3(.97,1.04,1.12)+vec3(.32,.09,-.26)*(sward.b+clump.g-1.);
 
         // single blades, where the camera is near enough to see them
         float near=1.-smoothstep(7.,26.,away);
@@ -206,7 +208,7 @@ export function turf(): THREE.Mesh {
           float k=h.y*h.y/dot(h,h);
           shine+=lampLight[i]*(k*k*k*k*k*k*k/d);
         }
-        col+=shine*(1.-.8*chalk)*(1.-.7*wear)*mix(green*3.2,vec3(.1),.45)*smoothstep(.0,.42,eye.y)*(.55+.9*grain.g)*11.;
+        col+=shine*(1.-.8*chalk)*(1.-.7*wear)*mix(green*3.2,vec3(.1),.45)*smoothstep(.0,.42,eye.y)*(.42+.86*grain.g+.36*clump.b)*12.;
         gl_FragColor=vec4(col,1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
