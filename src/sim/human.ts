@@ -17,9 +17,20 @@
  *    "Best placed" is the distance to the ball plus what it costs him to be on the wrong side of it (`behindCost`), and nobody on the ground.
  *    Control is not taken away while his man is in a tackle, while the Tackle button is down, or while he holds Press within `engaged` m
  *    of the carrier.
- *  - Manual: a press of Through (the PRD's "switch player" button) while the other team holds the ball switches to the best placed
- *    teammate other than the one he has; pressed again within `nextSteps` it goes on to the next best, not back. The press is used up: the
- *    button does nothing until he lets it go. For `manualLockSteps` after it the automatic defending switch is off.
+ *  - Manual: a press of Through (the PRD's "switch player" button) while the other team holds the ball (or it is loose and his buttons
+ *    mean defence) switches player. With the stick held (Round 7) it goes to the teammate in that direction from the man he has: the
+ *    nearest within `switchCone` of the stick (then `switchConeWide`); with the stick at rest, to the best placed teammate other than the
+ *    one he has. Pressed again within `nextSteps` it goes on to the next man (in that direction, or the next best), never back. The press
+ *    is used up: the button does nothing until he lets it go. For `manualLockSteps` after it the automatic defending switch is off.
+ *  - The receiver (Round 7): when his team plays a pass of any kind (a pass, a through ball, a long ball, a cross, a throw-in, a headed
+ *    pass, the keeper's distribution, his own or a computer teammate's) meant for a teammate, control goes to that teammate on the step
+ *    after the ball is struck, and stays with him while the ball is on its way: no automatic switch takes him away before it arrives,
+ *    unless somebody else touches it first (an interception, a deflection) or the pass's time runs out. Until the person moves the stick
+ *    away from where it was at the strike (`receiveStickMove`) or presses a button, the receiver runs onto the ball by himself.
+ *  - His keeper (Round 7): when his team's goalkeeper has the ball in his hands, control goes to him. Pass is the ball put down and played
+ *    along the ground to the teammate the stick points at, Through a driven ball along the ground, Long the kick out of his hands (the
+ *    match puts the ball down: src/sim/match.ts, `keeperPutDown`). If the person touches nothing for `keeperIdleSteps` the keeper's own
+ *    brain plays it out.
  *  - At every kick-off and restart: the outfield player nearest the ball.
  * The defending buttons (PRD section 6), while the other team holds the ball:
  *  - Button 1 Pass is Press, held: his man closes the carrier down by himself and stays at tackling distance, goal side, showing him
@@ -95,6 +106,16 @@ export const CONTROL = {
   airPassCone: (35 * Math.PI) / 180,
   /** How far ahead (s) a ball in the air is looked at when a button is pressed: a little longer than the world's own window, so a press as it comes is read as one. */
   airLook: 1.2,
+  /**
+   * Switch with the stick held (Round 7): the teammate in that direction, seen from the man he controls now, within this half-angle of
+   * the stick (the nearest of those); nobody in it, the wider cone; nobody in that either, the best placed man as with the stick at rest.
+   */
+  switchCone: (35 * Math.PI) / 180,
+  switchConeWide: (65 * Math.PI) / 180,
+  /** The receiver runs onto the pass by himself until the person moves the stick this far (in stick units, 0 to 1) from where it was at the strike, or presses a button. */
+  receiveStickMove: 0.35,
+  /** A person's keeper with the ball in his hands: when the person has touched nothing (stick or button) for this many steps (180 = 3 s), the keeper's own brain plays it out, well inside the 8-second rule. */
+  keeperIdleSteps: 180,
 } as const;
 
 export interface HumanSeat {
@@ -182,6 +203,12 @@ export class HumanControl {
   /** Each human's input as the world gets it (a copy of what he sent, with the assist applied), and the whole list for the match. */
   private readonly given: SimInput[] = [];
   private readonly merged: Array<SimInput | null | undefined> = [];
+  /** The teammate his last assisted kick was meant for (set at the release, used when the ball is struck), per human. */
+  private readonly intended: Array<{ from: number; to: number; until: number } | null> = [];
+  /** Control is on the receiver of his team's pass while the ball is on its way to him (Round 7), per human; null when not. */
+  private readonly receiving: Array<{ from: number; to: number; until: number; sx: number; sy: number; own: boolean } | null> = [];
+  /** Steps since he last moved his stick or pressed a button, per human. */
+  private readonly idle: number[] = [];
 
   constructor(seats: readonly HumanSeat[], seed: number) {
     if (seats.length < 1 || seats.length > 2) throw new Error(`a match has one or two humans, got ${seats.length}`);
@@ -209,6 +236,9 @@ export class HumanControl {
       this.given.push({ ...NO_INPUT });
       this.previews.push({ pass: -1, through: -1, long: -1 });
       this.previewSince.push({ pass: -1e9, through: -1e9, long: -1e9 });
+      this.intended.push(null);
+      this.receiving.push(null);
+      this.idle.push(0);
     }
     for (let i = 0; i < 2 * STARTERS; i++) this.merged.push(null);
   }
@@ -331,10 +361,23 @@ export class HumanControl {
     for (let i = 0; i < this.merged.length; i++) this.merged[i] = inputs[i] ?? null;
     for (let h = 0; h < this.seats.length; h++) {
       const hin = humanInputs[h] ?? NO_INPUT;
+      const acting = Math.hypot(hin.x, hin.y) > SIM.player.stickDeadzone || hin.pass || hin.shoot || hin.through || hin.long;
+      this.idle[h] = acting ? 0 : (this.idle[h] as number) + 1;
       if (this.locked || this.hold) this.holdControl(m, h, hin);
       else this.updateControl(m, h, hin);
       this.updatePreview(m, h, hin);
-      this.merged[this.ctrl[h] as number] = this.build(m, h, hin);
+      const idx = this.ctrl[h] as number;
+      this.merged[idx] = this.build(m, h, hin);
+      // his keeper with the ball, and the person has touched nothing for a while: the keeper's own brain plays it out (no 8-second corner for a person who has not noticed)
+      if (idx % STARTERS === 0 && !this.locked && !this.hold && m.world.ball.owner === idx && (this.idle[h] as number) >= CONTROL.keeperIdleSteps) this.merged[idx] = inputs[idx] ?? null;
+      // the receiver of his team's pass, while the ball is on its way: until the person moves the stick away from where it was when the ball was
+      // struck (or presses a button) he runs onto it by himself (the computer's receiving run, as before control moved at the strike), so the
+      // stick still held from aiming the pass does not send him off the wrong way; after that he is the person's
+      else if (this.receiving[h]) {
+        const rc = this.receiving[h] as { sx: number; sy: number; own: boolean };
+        if (hin.pass || hin.shoot || hin.through || hin.long || Math.hypot(hin.x - rc.sx, hin.y - rc.sy) > CONTROL.receiveStickMove) rc.own = true;
+        if (!rc.own) this.merged[idx] = inputs[idx] ?? null;
+      }
       this.prevThrough[h] = hin.through;
       this.prevLong[h] = hin.long;
     }
@@ -470,22 +513,43 @@ export class HumanControl {
       this.helpHeld[h] = 0;
     }
 
-    // manual switch: Through (the PRD's "switch player" button) pressed while the other team holds the ball
-    if (hin.through && !this.prevThrough[h] && theirs && this.defMeaning.through[h]) {
+    // manual switch: Through (the PRD's "switch player" button) pressed while the other team holds the ball (or it is loose and his buttons mean defence):
+    // with the stick held, the teammate in that direction; at rest, the best placed one
+    const ours = owner !== null && owner.team === team;
+    if (hin.through && !this.prevThrough[h] && !ours && this.defMeaning.through[h]) {
       const seen = this.visited[h] as number[];
       if (m.steps - (this.lastManual[h] as number) > CONTROL.nextSteps) seen.length = 0;
       seen.push(cur);
-      let to = this.bestPlaced(m, h, owner.x, owner.y, seen);
+      const bx = owner ? owner.x : ball.x;
+      const by = owner ? owner.y : ball.y;
+      const stickOn = Math.hypot(hin.x, hin.y) > SIM.player.stickDeadzone;
+      let to = stickOn ? this.inDirection(m, h, pCur, Math.atan2(hin.y, hin.x), seen) : -1;
+      if (to < 0) to = this.bestPlaced(m, h, bx, by, seen);
       if (to < 0 || seen.length > 5) {
         seen.length = 0;
         seen.push(cur);
-        to = this.bestPlaced(m, h, owner.x, owner.y, seen);
+        to = this.bestPlaced(m, h, bx, by, seen);
       }
       if (to >= 0) {
         this.setControl(m, h, to, 'manual');
         this.lastManual[h] = m.steps;
+        this.receiving[h] = null;
       }
       return;
+    }
+
+    // his team's pass was struck on the last step: control goes to the man it is meant for, and stays with him while it is on its way
+    if (this.followPass(m, h, hin)) return;
+    const rc = this.receiving[h];
+    if (rc && (ball.owner >= 0 || ball.lastTouch !== rc.from || m.steps > rc.until || this.ctrl[h] !== rc.to || ball.inNet !== 0)) this.receiving[h] = null;
+    if (this.receiving[h]) return;
+    // his keeper has played the ball out (to nobody in particular) or lost it: control goes back to the best placed outfield man at once
+    if (cur % STARTERS === 0 && ball.owner !== cur && !pCur.kick.active) {
+      const to = this.bestPlaced(m, h, ball.x, ball.y, []);
+      if (to >= 0) {
+        this.setControl(m, h, to, 'receive');
+        return;
+      }
     }
 
     if (this.busy(pCur)) return;
@@ -500,10 +564,11 @@ export class HumanControl {
       }
     }
 
-    // attacking: control goes to the teammate who holds the ball
+    // attacking: control goes to the teammate who holds the ball (his keeper too, once he has it in his hands: the person plays it out)
     if (owner !== null && owner.team === team) {
       const o = ball.owner;
-      if (o !== cur && o % STARTERS !== 0 && !this.heldByOther(h, o) && !this.busy(owner)) this.setControl(m, h, o, 'receive');
+      const takes = o % STARTERS !== 0 || owner.keeper.holding;
+      if (o !== cur && takes && !this.heldByOther(h, o) && !this.busy(owner)) this.setControl(m, h, o, 'receive');
       return;
     }
 
@@ -564,6 +629,68 @@ export class HumanControl {
     return best;
   }
 
+  /**
+   * The teammate in the direction `angle` from `from` (Round 7's directional switch): the nearest within `switchCone` of it, then within
+   * `switchConeWide`; not one of `except`, not held by the other human, not mid-kick, not the keeper. -1: nobody that way.
+   */
+  private inDirection(m: Match, h: number, from: Player, angle: number, except: readonly number[]): number {
+    const base = (this.seats[h] as HumanSeat).team * STARTERS;
+    for (const cone of [CONTROL.switchCone, CONTROL.switchConeWide]) {
+      let best = -1;
+      let bestD = Infinity;
+      for (let slot = 1; slot < STARTERS; slot++) {
+        const i = base + slot;
+        if (except.includes(i) || this.heldByOther(h, i)) continue;
+        const p = m.world.players[i] as Player;
+        if (!p.active || p === from || this.busy(p)) continue;
+        const dx = p.x - from.x;
+        const dy = p.y - from.y;
+        const d = Math.hypot(dx, dy);
+        if (d < 0.5 || Math.abs(wrapAngle(Math.atan2(dy, dx) - angle)) > cone) continue;
+        if (d < bestD) {
+          bestD = d;
+          best = i;
+        }
+      }
+      if (best >= 0) return best;
+    }
+    return -1;
+  }
+
+  /**
+   * A kick by his own team was struck on the last step (the ball left the foot, the head or the hands): if it was meant for a teammate
+   * (his own assisted kick's receiver, or the computer passer's), control goes to that teammate now and is kept on him while the ball is
+   * on its way (`receiving`). A shot, a clearance with nobody in mind, or a ball meant for the keeper: nothing. True when it switched.
+   */
+  private followPass(m: Match, h: number, hin: SimInput): boolean {
+    const w = m.world;
+    const k = w.lastKick;
+    if (k.step < 0 || k.step !== w.steps - 1 || k.kind === 'shoot' || k.player < 0) return false;
+    const team = (this.seats[h] as HumanSeat).team;
+    const kicker = k.player;
+    if ((w.players[kicker] as Player).team !== team) return false;
+    let to = -1;
+    let until = m.steps + 240;
+    const own = this.intended[h];
+    if (own && own.from === kicker && own.until >= m.steps) {
+      to = own.to;
+      until = own.until;
+    } else {
+      const tp = m.brains?.teams[team].pass;
+      if (tp && tp.from === kicker && tp.until >= m.steps) {
+        to = tp.to;
+        until = tp.until;
+      }
+    }
+    this.intended[h] = null;
+    if (to < 0 || to === kicker || to % STARTERS === 0 || this.heldByOther(h, to)) return false;
+    const p = w.players[to] as Player | undefined;
+    if (!p || !p.active || p.team !== team) return false;
+    this.setControl(m, h, to, 'receive');
+    this.receiving[h] = { from: kicker, to, until, sx: hin.x, sy: hin.y, own: false };
+    return true;
+  }
+
   // ------------------------------------------------------------------ what the world gets
 
   private build(m: Match, h: number, hin: SimInput): SimInput {
@@ -608,7 +735,9 @@ export class HumanControl {
       this.assisted++;
       if (a.receiver >= 0) {
         this.assistedToMate++;
-        if (m.brains) m.brains.teams[p.team as 0 | 1].pass = { from: idx, to: a.receiver, x: a.ax, y: a.ay, until: m.steps + passLifeSteps(kind, a.eta) };
+        const until = m.steps + passLifeSteps(kind, a.eta);
+        if (m.brains) m.brains.teams[p.team as 0 | 1].pass = { from: idx, to: a.receiver, x: a.ax, y: a.ay, until };
+        this.intended[h] = { from: idx, to: a.receiver, until };
       }
       break;
     }
@@ -620,7 +749,10 @@ export class HumanControl {
       const len = Math.min(1, Math.max(CONTROL.releaseStick, Math.hypot(out.x, out.y)));
       out.x = a.dx * len;
       out.y = a.dy * len;
-      if (a.to >= 0 && m.brains) m.brains.teams[p.team as 0 | 1].pass = { from: idx, to: a.to, x: (w.players[a.to] as Player).x, y: (w.players[a.to] as Player).y, until: m.steps + 180 };
+      if (a.to >= 0) {
+        if (m.brains) m.brains.teams[p.team as 0 | 1].pass = { from: idx, to: a.to, x: (w.players[a.to] as Player).x, y: (w.players[a.to] as Player).y, until: m.steps + 180 };
+        this.intended[h] = { from: idx, to: a.to, until: m.steps + 180 };
+      }
       break;
     }
     return out;

@@ -3,7 +3,7 @@
  * scenario as `counterAttack` in tests/match-human.test.ts (read that for the reasoning), so the two can be compared:
  *   Home player 9 has the ball at (16, -10) and his partner (10) stands at (27, 2.5); everybody else is in the kick-off shape, all
  *   20 others run by the computer at Easy. The person holds D and W (up and to the right) and taps J for 12 steps; when control has
- *   moved to the partner he holds D (runs at goal) for 1.5 s, then holds D and K (Shoot) for two-thirds of a second and lets go.
+ *   moved to the partner and he has the ball he holds D (runs at goal) for 1.5 s, then holds D and K (Shoot) for two-thirds of a second and lets go.
  *
  * The page is put in manual mode (`__game.manual = true`: it neither steps nor draws by itself, a headless browser being slower
  * than real time) and moved with `__game.advance(1)`, which reads the keyboard once and runs one 60 Hz step, so the keys are
@@ -60,7 +60,8 @@ export async function playCounterAttack(page, hooks = {}) {
   for (let s = 1; s < 900; s++) {
     if (phase === 'pass') {
       await keys.hold(...(s - t0 < 12 ? ['KeyD', 'KeyW', 'KeyJ'] : ['KeyD', 'KeyW']));
-      if (sum.controlled[0] === 10) {
+      // (Round 7: control is on the partner from the strike and he runs onto the ball by himself while the keys stay as they were; the run starts once he has it)
+      if (sum.controlled[0] === 10 && (await page.evaluate(() => window.__game.match.world.ball.owner)) === 10) {
         out.switchStep = s;
         out.passedToMate = true;
         await enter('run', s);

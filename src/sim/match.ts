@@ -16,18 +16,20 @@ import { AI, Brains, type Difficulty } from './ai';
 import { AimState, aimSigma, planAimedShot, type AimedShot } from './aim';
 import { keeperGuess, planTakerShot, FREEKICK, type TakerShot } from './ai/freekick';
 import { aimFrom } from './ai/kickmath';
+import { startPassTo } from './ai/ball';
 import { chooseTaker, planSetPiece, walkInput } from './ai/setpiece';
+import { setMove } from './ai/steer';
 import { FORMATIONS } from './formations';
 import { HumanControl, type HumanSeat, type PassPreview } from './human';
 import { Rng } from './rng';
 import { AdvantagePlay, cardAfterAdvantage, contextFor, judge, offersAdvantage, type Card, type CardReason, type Decision, type FoulContext, type Offence } from './rules/referee';
 import { FK, nearGoal, penaltyMark, restartForFoul, wallGapShort } from './rules/freekick';
 import { OffsideWatch, offsideLine, type OffsideCall } from './rules/offside';
-import { RESTART, cornerFor, goalKickFor, inPenaltyArea, restartForBallOut, shortBy, type RestartKind, type SetPiece } from './rules/restarts';
+import { KICKOFF, RESTART, cornerFor, goalKickFor, inPenaltyArea, restartForBallOut, shortBy, type RestartKind, type SetPiece } from './rules/restarts';
 import { Squads } from './rules/squads';
 import { ADDED } from './rules/stoppage';
 import { Knockout } from './rules/knockout';
-import { NO_INPUT, World, type ChallengeEvent, type PlayerSpec, type SimInput } from './world';
+import { NO_INPUT, World, type ChallengeEvent, type Player, type PlayerSpec, type SimInput } from './world';
 
 export const PLAYERS_PER_TEAM = STARTERS;
 export const HALF_MINUTES_OPTIONS = [3, 5, 8] as const;
@@ -111,7 +113,8 @@ export interface MatchOptions {
  * stopped play for a foul (Milestone 4, step 1) and the restart comes in about a second and a half. 'setPiece': a throw-in, goal kick,
  * corner or dropped ball is being set up (Milestone 4, step 2): the taker walks to the ball and the others take their places; the clock
  * runs. 'stoppage': play is stopped while a man sent off or a man replaced walks off the pitch (steps 5 and 6) and the restart that
- * was coming waits for him; the clock runs. 'fullTime': over; `step` does nothing.
+ * was coming waits for him, or (Round 7) the players walk back to their places for the kick-off after a goal (`kickoffSetup`); the clock
+ * runs. 'fullTime': over; `step` does nothing.
  */
 export type MatchState = 'play' | 'goal' | 'foul' | 'setPiece' | 'stoppage' | 'fullTime';
 
@@ -200,10 +203,18 @@ export class Match {
   readonly offsideWatch: OffsideWatch;
   /** Challenges that made contact and were judged fair (a ball-first slide, a standing tackle). */
   cleanChallenges = 0;
+  /** How often a goalkeeper put the ball down at his feet to play it along the ground (Round 7: never a throw by hand). */
+  keeperPutDowns = 0;
   /** What happens when the ball goes out: 'laws' (the real restarts) or 'standIn' (see `MatchOptions.restarts`). */
   readonly restarts: 'laws' | 'standIn';
   /** The restart being set up (a throw-in, goal kick, corner or dropped ball), or null in open play; read-only outside the match. */
   setPiece: SetPiece | null = null;
+  /** The kick-off being set up and taken (Round 7), or null; its own, not `setPiece` (see `beginKickoff`). */
+  private kickoffSp: SetPiece | null = null;
+  /** The kick-off being set up, until the taker has played the ball (read-only; null otherwise). For the tests and the drawing. */
+  get kickoffSetup(): Readonly<SetPiece> | null {
+    return this.kickoffSp;
+  }
   /** Every restart set up so far, in order (the targets are dropped once it is over). Capped. */
   readonly setPieceLog: SetPiece[] = [];
   /** The cards each player has (index = team * 11 + slot): yellows, and whether a red was shown (a second yellow is a red). Recorded only: sending off is step 5. */
@@ -383,6 +394,18 @@ export class Match {
     if (this.state === 'fullTime') return;
     this.squads.tick();
 
+    // the kick-off (Round 7): until the taker has played the ball the match directs everybody (`stepKickoff`); after a goal the walk back is
+    // a stoppage, the whistle turns it to play. A scene set up by hand (a test or a tool: an input given for a player, the ball put somewhere
+    // else or taken by another man) ends it: play goes on from there
+    if (this.kickoffSp && (this.state === 'play' || this.state === 'stoppage')) {
+      if (this.kickoffInterrupted(inputs)) this.endKickoff('abandoned');
+      else {
+        this.stepKickoff(humanInputs);
+        this.tickClock();
+        return;
+      }
+    }
+
     if (this.state === 'stoppage') {
       this.stepStoppage();
       this.tickClock();
@@ -409,7 +432,9 @@ export class Match {
     if (this.keeperWatch) this.watchKeeper(given, humanInputs);
     const shootout = this.knockout?.inShootout ? this.knockout.shootout : null;
     const moves = shootout ? shootout.inputs(given) : given;
-    this.world.step(this.brains ? this.brains.step(this, moves) : moves);
+    const final = this.brains ? this.brains.step(this, moves) : moves;
+    this.keeperPutDown(final);
+    this.world.step(final);
     this.steps++;
     // the shoot-out (knockout): only the kick is judged, no fouls, no restarts, no clock
     if (shootout) {
@@ -436,7 +461,8 @@ export class Match {
       }
     } else if (this.state === 'goal') {
       this.restartIn--;
-      if (this.restartIn <= 0 && !this.deferForDepartures(() => this.setUpKickoff(this.concedingTeam))) this.setUpKickoff(this.concedingTeam);
+      // (Round 7: the players walk back to their places for the kick-off, nobody is put there)
+      if (this.restartIn <= 0 && !this.deferForDepartures(() => this.setUpKickoff(this.concedingTeam, true))) this.setUpKickoff(this.concedingTeam, true);
     }
     this.tickClock();
   }
@@ -880,8 +906,15 @@ export class Match {
     this.control?.refocus(this);
   }
 
-  /** Kick-off: the ball on the centre spot, both teams in the 4-4-2 shape in their own halves, the kicking team's forwards at the ball. */
-  private setUpKickoff(team: 0 | 1): void {
+  /**
+   * Kick-off: the ball on the centre spot, both teams in the 4-4-2 shape in their own halves, the kicking team's two takers at the ball.
+   * At the start of a half (and of extra time) everybody is put in his place. After a goal (`walk`, Round 7) nobody is put anywhere: the
+   * players walk or jog back to their places from wherever the celebration left them, and the whistle goes when all are legal and there
+   * (`stepSetPiece`). With the laws' restarts the kick-off is a set-up like the other restarts (`SetPiece` kind 'kickoff'): the taker has the
+   * ball pinned until the whistle and must play it, nobody else enters the circle or the other half until he has. A match with the
+   * stand-in restarts (no computer takers) keeps the old kick-off: everybody placed and play on at once.
+   */
+  private setUpKickoff(team: 0 | 1, walk = false): void {
     const w = this.world;
     this.kickoffTeam = team;
     this.finishAdvantage('kept', false);
@@ -895,19 +928,13 @@ export class Match {
     this.state = 'play';
     this.wasOut = false;
     w.placeBall(0, 0);
-    for (let t = 0; t < 2; t++) {
-      const dir = this.attackDir[t] as number;
-      const shape = FORMATIONS[this.teams[t]!.formation];
-      // the kick-off takers are the two most advanced men on the pitch when the slots of the formation's own takers are empty (a sending-off)
-      const takers = t === team ? this.kickoffTakers(t, shape.kickoffTaker) : [];
-      for (let slot = 0; slot < PLAYERS_PER_TEAM; slot++) {
-        if (!w.players[t * PLAYERS_PER_TEAM + slot]!.active) continue;
-        let spot = shape.kickoff[slot]!;
-        if (t === team) {
-          const taker = takers.find(([s]) => s === slot);
-          if (taker) spot = taker[1];
-        }
-        w.placePlayer(t * PLAYERS_PER_TEAM + slot, spot.x * dir, spot.y * dir, dir > 0 ? 0 : Math.PI);
+    const real = this.restarts === 'laws';
+    const spots = this.kickoffSpots(team);
+    const toward = (i: number) => (this.attackDir[this.teamOf(i)] as number) > 0 ? 0 : Math.PI;
+    if (!(real && walk)) {
+      for (let i = 0; i < 2 * PLAYERS_PER_TEAM; i++) {
+        const s = spots[i];
+        if (s) w.placePlayer(i, s.x, s.y, toward(i));
       }
     }
     if (this.keepers) {
@@ -915,10 +942,49 @@ export class Match {
       // made from the match's seed (so it never draws from the match's own sequence, which the brains and the other tests rely on)
       for (let t = 0; t < 2; t++) w.setKeeper(t * PLAYERS_PER_TEAM, (-(this.attackDir[t] as number)) as -1 | 1, this.keeperSeeds.int(0x7fffffff));
     }
-    this.lastEvents.restart = 'kickoff';
     this.offsideWatch.clear(w);
-    this.brains?.kickoff(team);
-    this.control?.refocus(this);
+    if (!real) {
+      this.lastEvents.restart = 'kickoff';
+      this.brains?.kickoff(team);
+      this.control?.refocus(this);
+      return;
+    }
+    const shape = FORMATIONS[this.teams[team]!.formation];
+    const takers = this.kickoffTakers(team, shape.kickoffTaker);
+    const taker = team * PLAYERS_PER_TEAM + (takers[0]?.[0] ?? 9);
+    const partner = takers[1] ? team * PLAYERS_PER_TEAM + takers[1][0] : -1;
+    // the taker stands over the ball looking at his partner (so a Pass with the stick at rest goes to him, as a real kick-off does)
+    if (!walk && partner >= 0) {
+      const t = w.players[taker]!;
+      const q = w.players[partner]!;
+      w.placePlayer(taker, t.x, t.y, Math.atan2(q.y - t.y, q.x - t.x));
+    }
+    this.beginSetPiece('kickoff', team, 0, 0, this.attackDir[team] as -1 | 1, 1, 'awarded', { taker, kickoff: { walk, partner, spots } });
+  }
+
+  /** Where each player stands for a kick-off by `team` (null: off the pitch): the formation's kick-off shape, the kicking team's two takers at the ball. */
+  private kickoffSpots(team: 0 | 1): Array<{ x: number; y: number } | null> {
+    const w = this.world;
+    const out: Array<{ x: number; y: number } | null> = [];
+    for (let t = 0; t < 2; t++) {
+      const dir = this.attackDir[t] as number;
+      const shape = FORMATIONS[this.teams[t]!.formation];
+      // the kick-off takers are the two most advanced men on the pitch when the slots of the formation's own takers are empty (a sending-off)
+      const takers = t === team ? this.kickoffTakers(t, shape.kickoffTaker) : [];
+      for (let slot = 0; slot < PLAYERS_PER_TEAM; slot++) {
+        if (!w.players[t * PLAYERS_PER_TEAM + slot]!.active) {
+          out.push(null);
+          continue;
+        }
+        let spot = shape.kickoff[slot]!;
+        if (t === team) {
+          const taker = takers.find(([s]) => s === slot);
+          if (taker) spot = taker[1];
+        }
+        out.push({ x: spot.x * dir, y: spot.y * dir });
+      }
+    }
+    return out;
   }
 
 
@@ -1002,7 +1068,18 @@ export class Match {
     this.beginSetPiece('penalty', team, mark.x, mark.y, side, 1, 'awarded', { direct: true, taker });
   }
 
-  private beginSetPiece(kind: RestartKind, team: 0 | 1, x: number, y: number, side: -1 | 0 | 1, cornerSide: -1 | 1, cause: SetPiece['cause'] = 'awarded', opts: { direct?: boolean; taker?: number } = {}): void {
+  private beginSetPiece(
+    kind: RestartKind,
+    team: 0 | 1,
+    x: number,
+    y: number,
+    side: -1 | 0 | 1,
+    cornerSide: -1 | 1,
+    cause: SetPiece['cause'] = 'awarded',
+    opts: { direct?: boolean; taker?: number; kickoff?: { walk: boolean; partner: number; spots: ReadonlyArray<{ x: number; y: number } | null> } } = {},
+  ): void {
+    if (kind === 'kickoff') return this.beginKickoff(team, side as -1 | 1, opts.taker as number, opts.kickoff!);
+    this.kickoffSp = null;
     // a man sent off, or to be replaced, leaves first (Milestone 4, steps 5 and 6)
     if (this.deferForDepartures(() => this.beginSetPiece(kind, team, x, y, side, cornerSide, cause, opts))) return;
     if (kind === 'throwIn' || kind === 'goalKick' || kind === 'corner') this.squads.added.add(this.half, ADDED.restart);
@@ -1075,6 +1152,228 @@ export class Match {
     }
   }
 
+  /**
+   * The kick-off as a set-up (Round 7; called by `setUpKickoff`, which has already let the men walking off go and put the ball on the spot).
+   * It is the match's own (`kickoffSetup`), not `setPiece`, and not in `setPieceLog` (the restart statistics are about the ball going out and
+   * fouls). The state is 'stoppage' while the players walk back after a goal and 'play' from the whistle (nothing else is judged until the
+   * ball is played). Placed (the start of a half): the whistle goes at
+   * once, and the 'kickoff' event (the host page waits for a person's first touch on it, the renderer takes it as a placement) is on this step.
+   * Walked back (after a goal): no event now; it comes with the whistle, when everybody is in his place.
+   */
+  private beginKickoff(team: 0 | 1, attack: -1 | 1, taker: number, ko: { walk: boolean; partner: number; spots: ReadonlyArray<{ x: number; y: number } | null> }): void {
+    const w = this.world;
+    const sp: SetPiece = {
+      kind: 'kickoff',
+      team,
+      x: 0,
+      y: 0,
+      side: attack,
+      cornerSide: 1,
+      taker,
+      cause: 'awarded',
+      startStep: this.steps,
+      readyStep: -1,
+      goStep: -1,
+      takenStep: -1,
+      outcome: '',
+      legalAtGo: false,
+      targets: ko.spots.map((s) => (s ? { x: s.x, y: s.y } : null)),
+      moving: new Array<boolean>(2 * PLAYERS_PER_TEAM).fill(false),
+      direct: true,
+      quick: false,
+      wall: [],
+      keeper: -1,
+      kickoff: { walk: ko.walk, partner: ko.partner, playAt: -1, receiver: -1 },
+    };
+    this.direct = null;
+    this.keeperHold[0] = this.keeperHold[1] = 0;
+    this.aim = null;
+    this.kickPlan = { decided: false, shot: null, holdLeft: 0, released: false };
+    this.keeperWatch = null;
+    w.setRestartLock(taker, false);
+    this.kickoffSp = sp;
+    this.offsideWatch.clear(w);
+    // the walk back after a goal is a stoppage (play is stopped, the clock runs, as while a man walks off); the whistle makes it play
+    this.state = ko.walk ? 'stoppage' : 'play';
+    w.setDead(false);
+    this.lastEvents.restart = ko.walk ? null : 'kickoff';
+    this.brains?.kickoff(team);
+    this.control?.beginRestart(this, taker, false, -1);
+  }
+
+  /** A scene set up by hand during a kick-off: a scripted input for any player, or the ball moved off the spot or taken by another man. */
+  private kickoffInterrupted(inputs: ReadonlyArray<SimInput | null | undefined>): boolean {
+    const sp = this.kickoffSp as SetPiece;
+    for (let i = 0; i < inputs.length; i++) if (inputs[i] != null) return true;
+    const b = this.world.ball;
+    if (b.owner >= 0) return b.owner !== sp.taker;
+    return Math.hypot(b.x - sp.x, b.y - sp.y) > 0.01 || b.inNet !== 0;
+  }
+
+  /** The kick-off is over: the ball was played (`taken`), or a scene was set up by hand. Play is on, nobody is directed any more. */
+  private endKickoff(outcome: 'taken' | 'abandoned'): void {
+    const sp = this.kickoffSp as SetPiece;
+    sp.outcome = outcome;
+    if (outcome === 'taken') sp.takenStep = this.steps;
+    sp.targets = [];
+    this.kickoffSp = null;
+    this.state = 'play';
+    this.world.clearRestartLock();
+    this.control?.endRestart();
+    this.wasOut = false;
+    // straight into his own goal from the kick-off is a corner for the other side (Law 8): the same rule as a throw-in's, until somebody else touches it
+    this.direct = outcome === 'taken' ? { kind: 'kickoff', taker: sp.taker, team: sp.team } : null;
+    this.offsideWatch.clear(this.world);
+    this.brains?.resume();
+  }
+
+  /**
+   * One step of a kick-off. Everybody but the taker is walked to his place and kept there (a person's man too) until the ball is played:
+   * nobody crosses into the other half or, of the other side, into the circle. The taker walks to the ball (after a goal), then is his
+   * person's (pinned to it, his buttons live from the whistle) or plays the computer's pass. The whistle goes when everybody is legal and,
+   * after a goal, has come to his place.
+   */
+  private stepKickoff(humanInputs: ReadonlyArray<SimInput | null | undefined>): void {
+    const sp = this.kickoffSp as SetPiece;
+    const ko = sp.kickoff!;
+    const w = this.world;
+    const b = w.ball;
+    if (this.control?.gate) this.control.gate.open = sp.goStep >= 0;
+    const given = this.control ? this.control.apply(this, [], humanInputs) : [];
+    const humanTaker = this.control ? this.control.humanOf(sp.taker) : -1;
+    // the computer's kick-off: once he has looked up, the pass to a teammate (-2: none could be made, his own brain decides). A person who has
+    // not played his kick-off `KICKOFF.humanWait` s after the whistle has it played for him the same way (the host page taps Pass for him sooner)
+    const late = humanTaker >= 0 && sp.goStep >= 0 && this.steps - sp.goStep >= Math.round(KICKOFF.humanWait / SIM.dt);
+    if (sp.goStep >= 0 && (humanTaker < 0 || late) && ko.receiver === -1 && ko.playAt >= 0 && this.steps >= ko.playAt && b.owner === sp.taker && !(w.players[sp.taker] as Player).kick.active) {
+      this.kickoffPass(sp);
+      if (ko.receiver < 0) ko.receiver = -2;
+    }
+    for (let i = 0; i < 2 * PLAYERS_PER_TEAM; i++) {
+      const g = given[i];
+      if (i !== sp.taker) this.plan[i] = this.directInput(sp, i);
+      else if (humanTaker >= 0 && !(late && ko.receiver !== -1)) this.plan[i] = sp.readyStep >= 0 && g != null ? g : this.directInput(sp, i);
+      else this.plan[i] = ko.receiver !== -1 && this.brains !== null ? null : this.directInput(sp, i);
+    }
+    w.step(this.brains ? this.brains.step(this, this.plan) : this.plan);
+    this.steps++;
+    b.outTimer = 0;
+    const k = w.lastKick;
+    const played = k.step >= 0 && k.step === w.steps - 1 ? k.player : -1;
+    if (sp.readyStep < 0 && b.owner === sp.taker) sp.readyStep = this.steps;
+    const elapsed = this.steps - sp.startStep;
+    if (sp.goStep < 0 && sp.readyStep >= 0) {
+      // the whistle: everybody legal (in his own half, the opponents outside the circle) and, after a goal, come to his place; a set-up that
+      // drags on is whistled once all are legal, and one that cannot become legal is whistled anyway at the very end (a safety net)
+      const legal = this.allLegal(sp);
+      const settled = !ko.walk || this.kickoffSettled(sp) || elapsed >= Math.round(KICKOFF.settleSeconds / SIM.dt);
+      if ((legal && settled) || elapsed >= Math.round(KICKOFF.maxSeconds / SIM.dt)) {
+        sp.goStep = this.steps;
+        sp.legalAtGo = legal;
+        this.state = 'play';
+        if (this.control?.gate) this.control.gate.open = true;
+        this.brains?.thinkAgain();
+        this.kickoffWhistle(sp);
+      }
+    }
+    if (played >= 0) return this.endKickoff(sp.goStep >= 0 && played === sp.taker ? 'taken' : 'abandoned');
+    if (sp.goStep >= 0) {
+      const grace = humanTaker >= 0 ? RESTART.humanGraceSeconds : RESTART.graceSeconds;
+      if (this.steps - sp.goStep >= Math.round(grace / SIM.dt)) this.endKickoff('abandoned');
+    } else if (elapsed >= Math.round(KICKOFF.maxSeconds / SIM.dt)) this.endKickoff('abandoned');
+  }
+
+  /** Back to his place for a kick-off after a goal: a run (never a sprint) when he is far from it, a jog nearer, slowing to stop on the spot. */
+  private kickoffWalk(p: Player, tx: number, ty: number, out: SimInput, moving: boolean): boolean {
+    const S = AI.steer;
+    const dx = tx - p.x;
+    const dy = ty - p.y;
+    const d = Math.hypot(dx, dy);
+    out.pass = out.shoot = out.through = out.long = false;
+    out.slide = out.tackle = false;
+    out.close = 0;
+    if (!(moving ? d >= S.stop : d >= S.start)) {
+      setMove(out, 0, 0, 0);
+      return false;
+    }
+    let speed: number = d >= KICKOFF.runFrom ? KICKOFF.backRun : SIM.player.jogSpeed;
+    speed = Math.min(speed, Math.sqrt(2 * S.arriveDecel * Math.max(0, d - S.stop)));
+    setMove(out, dx / d, dy / d, speed);
+    return true;
+  }
+
+  /** Has everybody come to his kick-off place (near it and standing, or nearly)? */
+  private kickoffSettled(sp: SetPiece): boolean {
+    const ps = this.world.players;
+    for (let i = 0; i < ps.length; i++) {
+      const p = ps[i] as Player;
+      const t = sp.targets[i];
+      if (!p.active || !t || i === sp.taker) continue;
+      if (Math.hypot(p.x - t.x, p.y - t.y) > KICKOFF.settleDistance || p.speed > KICKOFF.stillSpeed) return false;
+    }
+    return true;
+  }
+
+  /**
+   * The whistle for a kick-off. Walked back: everybody is stood where he is (the renderer's cut is at this placement; nobody moves) and the
+   * 'kickoff' event comes now. The computer taker's look-up time is drawn.
+   */
+  private kickoffWhistle(sp: SetPiece): void {
+    const w = this.world;
+    const ko = sp.kickoff!;
+    if (ko.walk) {
+      for (let i = 0; i < w.players.length; i++) {
+        const p = w.players[i] as Player;
+        if (!p.active) continue;
+        let heading = p.heading;
+        if (i === sp.taker && ko.partner >= 0) {
+          const q = w.players[ko.partner] as Player;
+          heading = Math.atan2(q.y - p.y, q.x - p.x);
+        }
+        w.placePlayer(i, p.x, p.y, heading);
+      }
+      this.lastEvents.restart = 'kickoff';
+    }
+    ko.playAt = this.steps + Math.round(this.setPieceRng.range(KICKOFF.thinkMin, KICKOFF.thinkMax) / SIM.dt);
+  }
+
+  /**
+   * The computer's kick-off (Round 7): a pass to a teammate, never a ball forward into nobody. To the partner beside the ball, or back to the
+   * nearer central midfielder (a seeded choice); if that pass cannot be made, the other; failing both, the taker's own brain decides.
+   */
+  private kickoffPass(sp: SetPiece): void {
+    const ko = sp.kickoff!;
+    const brains = this.brains;
+    if (!brains) return;
+    const w = this.world;
+    const team = sp.team;
+    const base = team * PLAYERS_PER_TEAM;
+    const me = w.players[sp.taker] as Player;
+    const dir = this.attackDir[team] as number;
+    // the central midfielder: the nearest outfield man behind the taker and within 14 m of the middle (not the partner)
+    let back = -1;
+    let backD = Infinity;
+    for (let s = 1; s < PLAYERS_PER_TEAM; s++) {
+      const i = base + s;
+      const p = w.players[i] as Player;
+      if (i === sp.taker || i === ko.partner || !p.active || Math.abs(p.y) > 14 || (p.x - me.x) * dir > -8) continue;
+      const d = Math.hypot(p.x - me.x, p.y - me.y);
+      if (d < backD) {
+        backD = d;
+        back = i;
+      }
+    }
+    const first = this.setPieceRng.next() < KICKOFF.partnerShare ? ko.partner : back;
+    const order = first === ko.partner ? [ko.partner, back] : [back, ko.partner];
+    const tb = brains.teams[team];
+    for (const r of order) {
+      if (r < 0 || !(w.players[r] as Player).active) continue;
+      if (startPassTo(this, tb, sp.taker - base, r)) {
+        ko.receiver = r;
+        return;
+      }
+    }
+  }
+
   /** The input the set-up gives a computer player who has none: walk to his spot, or stand still. */
   private directInput(sp: SetPiece, i: number): SimInput {
     const w = this.world;
@@ -1088,7 +1387,8 @@ export class Match {
     }
     // the taker walks all the way: standing where he was when the kick was given, a step from his place, he used to stay there out of reach of the
     // ball until the restart was given up (seed 11, step 5920: 0.94 m from the ball, his feet reach 0.9)
-    sp.moving[i] = walkInput(p, t.x, t.y, out, sp.moving[i] === true || i === sp.taker);
+    const moving = sp.moving[i] === true || i === sp.taker;
+    sp.moving[i] = sp.kind === 'kickoff' ? this.kickoffWalk(p, t.x, t.y, out, moving) : walkInput(p, t.x, t.y, out, moving);
     return out;
   }
 
@@ -1162,6 +1462,8 @@ export class Match {
     w.step(this.brains ? this.brains.step(this, this.plan) : this.plan);
     this.steps++;
     b.outTimer = 0;
+    // a goal kick is a placed ball kicked off the ground: the keeper who walks to it does not take it in his hands (Round 7)
+    if (sp.kind === 'goalKick' && b.owner === sp.taker) (w.players[sp.taker] as Player).keeper.holding = false;
 
     const k = w.lastKick;
     const played = k.step >= 0 && k.step === w.steps - 1 ? k.player : -1;
@@ -1395,6 +1697,7 @@ export class Match {
 
   /** Drops whatever is set up: the lock on the ball, the control lock and the set-up itself. */
   private clearSetPiece(): void {
+    this.kickoffSp = null;
     this.world.clearRestartLock();
     this.control?.endRestart();
     this.setPiece = null;
@@ -1420,6 +1723,26 @@ export class Match {
     const r = ownGoal ? cornerFor(attackers, side, y < 0 ? -1 : 1) : goalKickFor((attackers === 0 ? 1 : 0) as 0 | 1, side, y);
     this.beginSetPiece(r.kind, r.team, r.x, r.y, r.side, r.cornerSide, 'noDirectGoal');
     return true;
+  }
+
+  /**
+   * Round 7: a goalkeeper never throws or rolls the ball out by hand. With the ball in his hands, a Pass or a Through pressed (the computer's
+   * or a person's) is first the ball put down at his feet: he plays it along the ground with his foot, and from then on it is an ordinary
+   * ball at his feet (no more hands, no 8-second count; an opponent may challenge for it, which is why the computer only plays short when
+   * nobody is near). Long and Shoot stay a kick out of his hands (the ball is dropped onto the foot as he kicks: a volley or half-volley).
+   * A goal kick is a placed ball (`stepSetPiece`). Counted in `keeperPutDowns`.
+   */
+  private keeperPutDown(inputs: ReadonlyArray<SimInput | null | undefined>): void {
+    if (!this.keepers) return;
+    const w = this.world;
+    const o = w.ball.owner;
+    if (o < 0 || o % PLAYERS_PER_TEAM !== 0) return;
+    const k = w.players[o] as Player;
+    if (!k.keeper.holding || k.keeper.mode !== 'ready' || k.kick.active) return;
+    const inp = inputs[o];
+    if (!inp || !(inp.pass || inp.through)) return;
+    k.keeper.holding = false;
+    this.keeperPutDowns++;
   }
 
   /** The 8-second rule (2026/27): a keeper who has held the ball in his hands in open play for more than 8 seconds concedes a corner. */

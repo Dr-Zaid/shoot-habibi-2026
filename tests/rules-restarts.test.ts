@@ -634,8 +634,11 @@ describe('set-ups in whole matches', () => {
     expect(m.half).toBe(2);
     expect(m.state).toBe('play');
     expect(m.setPiece).toBeNull();
-    expect(m.world.restartLock).toBeNull();
+    // (Round 7: the kick-off pins the ball for its own taker until he plays it; the throw-in's lock is gone)
+    expect(m.world.restartLock).toEqual({ taker: m.kickoffSetup!.taker, throwIn: false });
     expect(m.lastEvents.restart).toBe('kickoff');
+    for (let s = 0; s < 600 && m.kickoffSetup; s++) m.step();
+    expect(m.world.restartLock).toBeNull();
   });
 
   it('is deterministic: the same seed twice gives the same restarts and the same match', () => {

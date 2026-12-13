@@ -17,7 +17,39 @@
  */
 import { SIM } from '../config';
 
-export type RestartKind = 'throwIn' | 'goalKick' | 'corner' | 'droppedBall' | 'freeKick' | 'penalty';
+export type RestartKind = 'throwIn' | 'goalKick' | 'corner' | 'droppedBall' | 'freeKick' | 'penalty' | 'kickoff';
+
+/**
+ * The kick-off (Law 8; Round 7). Every player in his own half; the opponents of the kicking team outside the centre circle (9.15 m from the
+ * ball) until it is in play; two of the kicking team at the ball; the referee's whistle; the taker plays the ball (it may go backwards) and
+ * may not touch it again before somebody else has. At the start of a half (and of extra time) the teams are already in place. After a goal
+ * the players walk or jog back to their own halves from wherever the celebration left them (no jump to their places), and the whistle goes
+ * when everybody is legal and has come to his place.
+ */
+export const KICKOFF = {
+  /** The centre circle's radius (m). */
+  circle: 9.15,
+  /**
+   * Back to his place after a goal: a run at up to this speed (m/s) when he is further than `runFrom` m from it (never a sprint: a sprint is
+   * 8.5), a jog nearer. A striker who scored is 50 to 60 m from his kick-off place: about 10 s back (measured 2026-12-13, seeds 1 to 6).
+   */
+  backRun: 6.5,
+  runFrom: 12,
+  /** The whistle waits until every man is within `settleDistance` m of his place and none moves faster than `stillSpeed` m/s ... */
+  settleDistance: 3,
+  stillSpeed: 1.5,
+  /** ... or, once everybody is legal, at most this long (s from the goal's set-up). */
+  settleSeconds: 16,
+  /** The longest the set-up waits for the taker to have the ball (s): then play goes on from the spot (a safety net only). */
+  maxSeconds: 40,
+  /** The computer taker looks up for this long (s, a seeded draw between the two) after the whistle, then plays the ball to a teammate. */
+  thinkMin: 0.5,
+  thinkMax: 1.2,
+  /** Of the computer's kick-offs, this share go to the partner beside the ball; the rest back to a central midfielder. */
+  partnerShare: 0.5,
+  /** A person who has not played his kick-off this long (s of play) after the whistle has the computer's pass played for him (the host page waits for his first touch, then taps Pass for him after 6 s; this is for a person who moved the stick and then did nothing). */
+  humanWait: 8,
+} as const;
 
 export const RESTART = {
   /** Opponents' distance from the ball (m): a throw-in, a corner (from the arc; the ball is within a metre of its middle), a dropped ball (everybody but the taker). */
@@ -67,7 +99,7 @@ export interface SetPiece {
   /** Where the ball is put. */
   x: number;
   y: number;
-  /** The goal end it belongs to: a goal kick or a corner, -1 or 1 (the x sign of that goal line); 0 for a throw-in and a dropped ball. */
+  /** The goal end it belongs to: a goal kick or a corner, -1 or 1 (the x sign of that goal line); 0 for a throw-in and a dropped ball; for a kick-off, the way the kicking team attacks (-1 or 1). */
   side: -1 | 0 | 1;
   /** Which side of the pitch a corner is on (the sign of y). */
   cornerSide: -1 | 1;
@@ -95,6 +127,8 @@ export interface SetPiece {
   wall: number[];
   /** The goalkeeper who defends the penalty (player index), or -1. */
   keeper: number;
+  /** A kick-off (Round 7): the players walked back to their places after a goal (false: they were put there, at the start of a half), the taker's partner at the ball, and the step a computer taker plays (-1: not yet planned). */
+  kickoff?: { walk: boolean; partner: number; playAt: number; receiver: number };
 }
 
 const L = SIM.pitch.length;
@@ -148,6 +182,13 @@ export function inPenaltyArea(side: number, x: number, y: number): boolean {
 /** How far a player has to go to be legal: the distance he is short of (m), 0 when he stands where the laws allow. */
 export function shortBy(sp: Pick<SetPiece, 'kind' | 'team' | 'x' | 'y' | 'side' | 'taker'>, index: number, team: number, x: number, y: number): number {
   switch (sp.kind) {
+    case 'kickoff': {
+      // in his own half (the ball is on the halfway line, x = 0; `sp.side` is the way the kicking team attacks), and an opponent of the
+      // kicking team outside the circle too
+      const over = Math.max(0, team === sp.team ? x * sp.side : -x * sp.side);
+      if (team === sp.team) return over;
+      return Math.max(over, KICKOFF.circle - Math.hypot(x - sp.x, y - sp.y));
+    }
     case 'throwIn':
       return team === sp.team ? 0 : Math.max(0, RESTART.throwInDistance - Math.hypot(x - sp.x, y - sp.y));
     case 'corner':
